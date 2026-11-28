@@ -57,42 +57,128 @@ export function buildDashboardShareLink(baseUrl, groupId, dateStr, tab = '') {
   return query ? `${cleanBase}/?${query}` : cleanBase;
 }
 
+export function isPrivateAiStudioUrl(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return false;
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(clean) ? clean : `https://${clean}`);
+    const host = parsed.hostname.toLowerCase();
+    return /^ais-dev-[a-z0-9.-]+\.run\.app$/.test(host) || host === 'aistudio.google.com';
+  } catch {
+    return /^https?:\/\/ais-dev-/i.test(clean) || /aistudio\.google\.com/i.test(clean);
+  }
+}
+
+export function rewriteAiStudioDevUrl(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return '';
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(clean) ? clean : `https://${clean}`);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'aistudio.google.com') return '';
+    if (/^ais-dev-/.test(host)) {
+      const sharedHost = parsed.host.replace(/^ais-dev-/i, 'ais-pre-');
+      return `${parsed.protocol}//${sharedHost}`;
+    }
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return '';
+  }
+}
+
+export function sanitizePublicAppUrl(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean || clean.includes('MY_APP_URL')) return '';
+  if (!/^https?:\/\/[^\s]+$/i.test(clean)) return '';
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'aistudio.google.com') return '';
+    if (/^ais-dev-/.test(host)) {
+      const sharedHost = parsed.host.replace(/^ais-dev-/i, 'ais-pre-');
+      return `${parsed.protocol}//${sharedHost}`.slice(0, 300);
+    }
+    const basePath = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname.replace(/\/+$/, '') : '';
+    return `${parsed.protocol}//${parsed.host}${basePath}`.slice(0, 300);
+  } catch {
+    return '';
+  }
+}
+
 /**
- * Resolve public base URL across AI Studio, Render (RENDER_EXTERNAL_URL),
- * Koyeb (KOYEB_PUBLIC_DOMAIN), reverse-proxy request headers, or localhost.
+ * Resolve public base URL across configured group public URL, Render (RENDER_EXTERNAL_URL),
+ * Koyeb (KOYEB_PUBLIC_DOMAIN), APP_URL, client origin, reverse-proxy request headers, or localhost.
+ * Never returns private AI Studio owner-only URLs (`ais-dev-*.run.app` or `aistudio.google.com`).
  */
 export function resolveAppBaseUrl({
+  configuredPublicUrl = '',
   env = {},
   protocol = '',
   host = '',
+  clientOrigin = '',
   port = 3000,
 } = {}) {
   const normalizeHttpUrl = (raw) => {
     const clean = String(raw || '').trim();
     if (!clean || clean.includes('MY_APP_URL')) return '';
-    if (/^https?:\/\//i.test(clean)) return clean.replace(/\/+$/, '');
-    return '';
+    if (!/^https?:\/\//i.test(clean)) return '';
+    try {
+      const parsed = new URL(clean);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      if (parsed.hostname.toLowerCase() === 'aistudio.google.com') return '';
+      const basePath = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname.replace(/\/+$/, '') : '';
+      return `${parsed.protocol}//${parsed.host}${basePath}`;
+    } catch {
+      return clean.replace(/\/+$/, '');
+    }
   };
 
-  const explicitUrl = normalizeHttpUrl(env.APP_URL);
-  if (explicitUrl) return explicitUrl;
-
-  const renderUrl = normalizeHttpUrl(env.RENDER_EXTERNAL_URL);
-  if (renderUrl) return renderUrl;
-
-  const koyebRaw = String(env.KOYEB_PUBLIC_DOMAIN || '').trim();
-  if (koyebRaw) {
-    const withProto = /^https?:\/\//i.test(koyebRaw) ? koyebRaw : `https://${koyebRaw}`;
-    const normalizedKoyeb = normalizeHttpUrl(withProto);
-    if (normalizedKoyeb) return normalizedKoyeb;
-  }
-
-  const cleanHost = String(host || '').split(',')[0].trim();
-  if (cleanHost) {
+  const buildHostUrl = () => {
+    const cleanHost = String(host || '').split(',')[0].trim();
+    if (!cleanHost) return '';
     const cleanProto = String(protocol || 'http').split(',')[0].trim().toLowerCase();
     const safeProto = cleanProto === 'https' ? 'https' : 'http';
-    return `${safeProto}://${cleanHost}`;
+    return normalizeHttpUrl(`${safeProto}://${cleanHost}`);
+  };
+
+  const koyebRaw = String(env.KOYEB_PUBLIC_DOMAIN || '').trim();
+  const koyebUrl = koyebRaw
+    ? normalizeHttpUrl(/^https?:\/\//i.test(koyebRaw) ? koyebRaw : `https://${koyebRaw}`)
+    : '';
+
+  const isLocalhostUrl = (url) => {
+    try {
+      const hostName = new URL(url).hostname.toLowerCase();
+      return hostName === 'localhost' || hostName === '127.0.0.1' || hostName === '0.0.0.0';
+    } catch {
+      return /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?/i.test(url);
+    }
+  };
+
+  const candidates = [
+    normalizeHttpUrl(configuredPublicUrl),
+    normalizeHttpUrl(env.APP_URL),
+    normalizeHttpUrl(env.RENDER_EXTERNAL_URL),
+    koyebUrl,
+    normalizeHttpUrl(clientOrigin),
+    buildHostUrl(),
+  ].filter(Boolean);
+
+  const publicNonDevNonLocal = candidates.find(
+    (url) => !isPrivateAiStudioUrl(url) && !isLocalhostUrl(url)
+  );
+  if (publicNonDevNonLocal) return publicNonDevNonLocal;
+
+  for (const url of candidates) {
+    const rewritten = rewriteAiStudioDevUrl(url);
+    if (rewritten && !isPrivateAiStudioUrl(rewritten) && !isLocalhostUrl(rewritten)) {
+      return rewritten;
+    }
   }
+
+  const localFallback = candidates.find((url) => isLocalhostUrl(url));
+  if (localFallback) return localFallback;
 
   const safePort = Number.isFinite(Number(port)) && Number(port) > 0 ? Number(port) : 3000;
   return `http://localhost:${safePort}`;

@@ -116,8 +116,12 @@ interface SessionPayload {
   exp: number;
 }
 
-function getAppBaseUrl(req?: Request): string {
+function getAppBaseUrl(req?: Request, groupSettings?: Record<string, unknown>): string {
   return resolveAppBaseUrl({
+    configuredPublicUrl:
+      groupSettings && typeof groupSettings.publicAppUrl === 'string'
+        ? groupSettings.publicAppUrl
+        : '',
     env: process.env,
     protocol: req ? String(req.headers['x-forwarded-proto'] || req.protocol || 'http') : '',
     host: req ? String(req.headers['x-forwarded-host'] || req.headers.host || '') : '',
@@ -855,6 +859,7 @@ async function runScheduledTelegramJobs(): Promise<{
       const groupId = groupData.id;
       const groupName = String(groupData.name || groupId);
       const settings = (groupData.settings || {}) as Record<string, any>;
+      const groupBaseUrl = getAppBaseUrl(undefined, settings) || baseUrl;
       const telegramEnabled = Boolean(settings.telegramEnabled);
       const chatId = String(settings.telegramChatId || '').trim();
 
@@ -896,7 +901,7 @@ async function runScheduledTelegramJobs(): Promise<{
               campaigns: eff.campaigns,
               matrix: eff.matrix,
               completionsForDate: (groupData.completions || {})[dateStr] || {},
-              appLink: buildDashboardShareLink(baseUrl, groupId, dateStr),
+              appLink: buildDashboardShareLink(groupBaseUrl, groupId, dateStr),
             });
             if (nudgeText) {
               const sendRes = await sendTelegramMessage(chatId, nudgeText, botCfg.token);
@@ -1096,6 +1101,7 @@ async function startServer(): Promise<void> {
       defaultConfigured,
       encryptionEnvConfigured,
       aiConfigured: isGeminiConfigured(),
+      publicBaseUrl: getAppBaseUrl(req),
       byGroup,
       serverDateVN: dateStr,
       serverTimeVN: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
@@ -1335,8 +1341,8 @@ async function startServer(): Promise<void> {
     }
 
     const { dateStr } = getVietnamDateTimeParts(new Date());
-    const appLink = buildDashboardShareLink(getAppBaseUrl(req), groupId, dateStr);
     const groupSettings = (groupDoc.settings || {}) as Record<string, unknown>;
+    const appLink = buildDashboardShareLink(getAppBaseUrl(req, groupSettings), groupId, dateStr);
     const customTemplates =
       (groupSettings.telegramTemplates as Record<string, unknown> | undefined) || {};
     const testText = formatTelegramTestMessage({

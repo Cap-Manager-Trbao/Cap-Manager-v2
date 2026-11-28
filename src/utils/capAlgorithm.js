@@ -4,21 +4,23 @@
  *
  * Shift & Fairness Rules:
  * 1. CAP Cycle Availability:
- *    - Members whose today Ca 2, Ca 3 AND next-day Ca 1 are ALL OFF are NOT eligible for CAP (0 CAP).
- * 2. Offer Time Window / Shift Matching (`useShiftMatching`):
- *    - `10h`, `21h30`, `23h` are shared group CAP deadlines ("giờ CAP chung").
- *    - Daytime / All-day offers (`10h`, "Cả ngày", e.g. 1769, 1706, 1551): workable all day, prioritized
- *      for Ca 1 next day & Ca 1-2 today.
- *    - Evening-only offers (`21h30`, `23h`, opening ~20h+, e.g. 936, 1132, 1134, 1260, 1257):
- *      require working `Ca 3` today (`!hasTodayCa3` members CANNOT work 20h+ offers when Ca 3 members exist).
- *    - Members working Ca 1, 2 today + Ca 1 tomorrow (no Ca 3 today) focus exclusively on All-day offers
- *      and accept fewer total CAP than full/Ca 3 workers.
- *    - Members working Ca 2, 3 today + Ca 1 tomorrow can work ALL offers normally.
- * 3. Tier Fairness & Leader Priority:
- *    - Non-leader members within the same shift tier receive as equal points & CAP as possible.
- *    - Leader receives only a gentle edge (+10 to +25 pt) when `leaderPriority` is 'medium'/'high'
- *      (not 'normal' or 'low'), unless points among eligible peers divide evenly.
- *    - New members with `newMemberMode === 'less'` receive noticeably fewer CAP (2-3 CAP below peers).
+ *    - Cycle = [today Ca 2, today Ca 3, tomorrow Ca 1].
+ *    - Members off all 3 shifts in cycle OR `active === false` receive 0 CAP.
+ *    - Missing explicit `shiftSchedule[today|tomorrow]` entries are detected & surfaced as warnings.
+ * 2. Offer Open Hour (`openHour`) vs Shared CAP Hour (`capHour`):
+ *    - All-day / Morning shared CAP hour (e.g. `openHour = 'Cả ngày'` or `capHour = '10h'`):
+ *      all 3 cycle shifts eligible; prioritizes `Ca 1` tomorrow.
+ *    - Opens `20h`, shared CAP hour `23h`: `Ca 2` and `Ca 3` today eligible (`Ca 3` prioritized first);
+ *      members working ONLY `Ca 1` tomorrow are excluded when `Ca 2`/`Ca 3` peers exist.
+ *    - Opens `20h`, shared CAP hour != `23h` (e.g. `21h30`): `Ca 3` today AND `Ca 1` tomorrow eligible.
+ * 3. Core Fairness & Spread:
+ *    - Assign 100% of every offer's CAP; target equal points across peers with tight 5–10pt spread.
+ *    - When total points divide evenly across peers (same tier, no new-member reduction), skip Leader priority.
+ *    - When Leader priority applies, Leader edge stays gentle within the 5–10pt ceiling.
+ * 4. Gentle Shift-Tier Adjustment:
+ *    - 3 cycle shifts >~ 2 cycle shifts with Ca 3 >= 2 cycle shifts without Ca 3 (compensated via high-pt all-day) > 1 cycle shift.
+ *    - Within 1-cycle-shift members, rank by (a) total shifts across the 2 days and (b) workable offer types.
+ * 5. New Members: `newMemberMode === 'less'` receives ~half (~45-52%) of same-group peer CAP.
  */
 
 import { addDaysToIso, getTodayDateString } from './storage.js';
@@ -149,18 +151,70 @@ export function getCampaignTimeBucket(capHourStr) {
 }
 
 /**
- * True if an offer is evening/night-only (20h+ / 21h30 / 23h) and NOT an all-day offer.
- * Members without `ca3` today (e.g. Ca 1, 2 today + Ca 1 tomorrow) cannot work these offers.
+ * Resolve an offer's open hour (`openHour`), inferring cleanly from `capHour`/`timeWindow`
+ * for legacy offers stored without an explicit `openHour` field.
  */
-export function isEveningOnlyOffer(campaign) {
+export function getOfferOpenHour(campaign) {
+  const explicit = String(campaign?.openHour || '').trim();
+  if (explicit) return explicit;
+
   const h = parseCapHour(campaign?.capHour);
   const tw = String(campaign?.timeWindow || '').trim().toLowerCase();
-  if (h !== null) {
-    if (h >= 19) return true;
-    return /(?:20|21|22|23)\s*h/.test(tw) && !tw.includes('cả ngày') && !tw.includes('10h');
+  if (tw.includes('cả ngày') || tw.includes('ca ngay') || tw.includes('all day')) {
+    return 'Cả ngày';
   }
-  if (!tw || tw.includes('cả ngày')) return false;
-  return /(?:20|21|22|23)\s*h/.test(tw);
+  if (h !== null && h >= 19) {
+    return '20h';
+  }
+  if (tw && !tw.includes('10h') && /(?:mở|từ|tu|open)?\s*(?:19|20|21|22|23)\s*h/.test(tw) && h === null) {
+    return '20h';
+  }
+  return 'Cả ngày';
+}
+
+function isOpenHourAllDayOrDaytime(openHourStr) {
+  const txt = String(openHourStr || '').trim().toLowerCase();
+  if (!txt) return true;
+  if (txt.includes('cả ngày') || txt.includes('ca ngay') || txt.includes('all') || txt.includes('sáng')) {
+    return true;
+  }
+  const h = parseCapHour(txt);
+  if (h !== null) {
+    return h < 19;
+  }
+  return true;
+}
+
+/**
+ * Classify an offer into one of the 3 CAP distribution rules:
+ * - 'all_day_morning': Open all day / daytime OR shared morning CAP hour (e.g. 10h next day).
+ *   All 3 cycle shifts eligible; prioritizes `Ca 1` tomorrow.
+ * - 'evening_20h_cap23h': Opens ~20h+, shared CAP hour is 23h (e.g. Mylending).
+ *   `Ca 2` and `Ca 3` today eligible (`Ca 3` prioritized first); `Ca 1`-only tomorrow excluded.
+ * - 'evening_20h_other': Opens ~20h+, shared CAP hour != 23h (e.g. 21h30).
+ *   `Ca 3` today AND `Ca 1` tomorrow eligible.
+ */
+export function getOfferRuleCategory(campaign) {
+  const openHour = getOfferOpenHour(campaign);
+  const capH = parseCapHour(campaign?.capHour);
+
+  if (capH !== null && capH >= 5 && capH < 13.5) {
+    return 'all_day_morning';
+  }
+  if (isOpenHourAllDayOrDaytime(openHour)) {
+    return 'all_day_morning';
+  }
+  if (capH !== null && Math.floor(capH) === 23) {
+    return 'evening_20h_cap23h';
+  }
+  return 'evening_20h_other';
+}
+
+/**
+ * True if an offer opens in the evening (~20h+) rather than all-day / morning CAP hour.
+ */
+export function isEveningOnlyOffer(campaign) {
+  return getOfferRuleCategory(campaign) !== 'all_day_morning';
 }
 
 /**
@@ -174,6 +228,39 @@ export function getMemberShiftsOnDate(member, dateStr) {
     return member.shifts;
   }
   return ['ca1', 'ca2', 'ca3'];
+}
+
+/**
+ * Detect active members who are missing explicit shift entries in `shiftSchedule[today]`
+ * or `shiftSchedule[tomorrow]`, so the UI can warn Leaders instead of silently falling back.
+ */
+export function detectMissingShiftSchedules(members, distributionDate = null) {
+  const today = distributionDate || getTodayDateString();
+  const tomorrow = addDaysToIso(today, 1);
+  const missingMembers = [];
+
+  for (const mem of Array.isArray(members) ? members : []) {
+    if (!mem || mem.active === false) continue;
+    const hasToday = Boolean(mem.shiftSchedule && Array.isArray(mem.shiftSchedule[today]));
+    const hasTomorrow = Boolean(mem.shiftSchedule && Array.isArray(mem.shiftSchedule[tomorrow]));
+    if (!hasToday || !hasTomorrow) {
+      missingMembers.push({
+        memberId: mem.id,
+        name: mem.name,
+        missingToday: !hasToday,
+        missingTomorrow: !hasTomorrow,
+        fallbackTodayShifts: getMemberShiftsOnDate(mem, today),
+        fallbackTomorrowShifts: getMemberShiftsOnDate(mem, tomorrow),
+      });
+    }
+  }
+
+  return {
+    hasMissing: missingMembers.length > 0,
+    today,
+    tomorrow,
+    missingMembers,
+  };
 }
 
 /**
@@ -197,9 +284,6 @@ export function isMemberCa3Worker(member, distributionDate = null) {
 
 /**
  * Count how many shifts in the CAP distribution cycle [today Ca2, today Ca3, tomorrow Ca1] a member works.
- * - 0: off entire cycle (0 CAP)
- * - 1: single-shift worker in this CAP cycle (e.g. only today Ca2, or only tomorrow Ca1) -> fewer CAP & points
- * - 2-3: multi-shift worker in this CAP cycle -> full (if Ca3) or daytime 2-shift tier
  */
 export function getCapCycleShiftCount(member, distributionDate = null) {
   if (!member || member.active === false) return 0;
@@ -212,18 +296,85 @@ export function getCapCycleShiftCount(member, distributionDate = null) {
 }
 
 /**
- * Compute shift affinity [0.05 .. 1.0] between an offer's CAP hour and member's shifts:
- * - All-day / 10h offers:
- *   - 1.0 for Ca 1 next day or Ca 1+2 today + Ca 1 next day
- *   - 0.72 for Ca 2,3 today without Ca 1 next day (still workable during today's Ca 2)
- * - Evening 21h30 / 23h offers (20h+):
- *   - 1.0 for Ca 3 today
- *   - < 0.2 for non-Ca3 members (hard-filtered by eligibility whenever any Ca3 member exists)
+ * Check whether a participating member is eligible by shift rules for a specific offer.
  */
-export function getShiftAffinity(capHourStr, shiftsInput) {
-  const bucket = getCampaignTimeBucket(capHourStr);
-  if (bucket === 'any') return 1.0;
+export function isMemberEligibleForOfferByShift(member, campaign, distributionDate = null) {
+  if (!isMemberAvailableForCapCycle(member, distributionDate)) return false;
+  const { todayShifts, nextDayShifts } = getMemberEffectiveShiftsForDay(member, distributionDate);
+  const category = getOfferRuleCategory(campaign);
 
+  if (category === 'evening_20h_cap23h') {
+    return todayShifts.includes('ca3') || todayShifts.includes('ca2');
+  }
+  if (category === 'evening_20h_other') {
+    return todayShifts.includes('ca3') || nextDayShifts.includes('ca1');
+  }
+  return true;
+}
+
+/**
+ * Summarize a member's cycle shift tier, 2-day total shifts, and workable offer categories.
+ */
+export function getMemberShiftTierInfo(member, distributionDate = null, campaigns = []) {
+  const { todayShifts, nextDayShifts } = getMemberEffectiveShiftsForDay(member, distributionDate);
+  const hasTodayCa2 = todayShifts.includes('ca2');
+  const hasTodayCa3 = todayShifts.includes('ca3');
+  const hasNextCa1 = nextDayShifts.includes('ca1');
+  const cycleShiftCount = (hasTodayCa2 ? 1 : 0) + (hasTodayCa3 ? 1 : 0) + (hasNextCa1 ? 1 : 0);
+  const twoDayTotalShifts = todayShifts.length + nextDayShifts.length;
+
+  let tier = 'off';
+  if (cycleShiftCount >= 3) tier = 'full_3';
+  else if (cycleShiftCount === 2 && hasTodayCa3) tier = 'two_with_ca3';
+  else if (cycleShiftCount === 2) tier = 'two_no_ca3';
+  else if (cycleShiftCount === 1) tier = 'single_cycle';
+
+  const workableCategories = new Set(['all_day_morning']);
+  if (hasTodayCa2 || hasTodayCa3) workableCategories.add('evening_20h_cap23h');
+  if (hasTodayCa3 || hasNextCa1) workableCategories.add('evening_20h_other');
+
+  let workableOfferCap = 0;
+  let totalOfferCap = 0;
+  const activeCamps = Array.isArray(campaigns) ? campaigns : [];
+  for (const camp of activeCamps) {
+    const cap = Math.max(0, Math.round(Number(camp?.totalCap) || 0));
+    totalOfferCap += cap;
+    if (isMemberEligibleForOfferByShift(member, camp, distributionDate)) {
+      workableOfferCap += cap;
+    }
+  }
+  const workableCapRatio = totalOfferCap > 0 ? workableOfferCap / totalOfferCap : workableCategories.size / 3;
+
+  // Strength score in [0..1] used to rank 1-cycle-shift members by:
+  // (a) total shifts worked across the 2 days, and (b) workable offer types/coverage.
+  const twoDayNorm = Math.max(0, Math.min(1, (twoDayTotalShifts - 1) / 4));
+  const categoryNorm = workableCategories.size / 3;
+  const offerFlexBonus = hasTodayCa3 ? 1.0 : hasTodayCa2 ? 0.72 : 0.35;
+  const singleStrength =
+    0.58 * twoDayNorm +
+    0.26 * workableCapRatio +
+    0.16 * (0.5 * categoryNorm + 0.5 * offerFlexBonus);
+
+  return {
+    tier,
+    cycleShiftCount,
+    twoDayTotalShifts,
+    hasTodayCa2,
+    hasTodayCa3,
+    hasNextCa1,
+    workableCategoriesCount: workableCategories.size,
+    workableCapRatio,
+    singleStrength,
+  };
+}
+
+/**
+ * Compute shift affinity [0.05 .. 1.0] between an offer (or CAP hour string) and member's shifts:
+ * - All-day / 10h offers: prioritizes `Ca 1` next day (1.0), then today `Ca 2` / `Ca 3` (0.76).
+ * - Evening 20h open + 23h CAP offers: prioritizes `Ca 3` today (1.0), `Ca 2` today (0.78), `Ca 1`-only (0.05).
+ * - Evening 20h open + != 23h CAP offers (e.g. 21h30): `Ca 3` today (1.0), `Ca 1` next day (0.86), `Ca 2`-only (0.05).
+ */
+export function getShiftAffinity(campaignOrHour, shiftsInput) {
   let todayShifts;
   let nextDayShifts;
 
@@ -242,25 +393,58 @@ export function getShiftAffinity(capHourStr, shiftsInput) {
   const hasTodayCa3 = todayShifts.includes('ca3');
   const hasNextCa1 = nextDayShifts.includes('ca1');
 
-  // All-day / 10h offers
+  const isCampObj = campaignOrHour && typeof campaignOrHour === 'object';
+  const capHourStr = isCampObj ? campaignOrHour.capHour : campaignOrHour;
+  const bucket = getCampaignTimeBucket(capHourStr);
+
+  if (isCampObj) {
+    const category = getOfferRuleCategory(campaignOrHour);
+    if (category === 'evening_20h_cap23h') {
+      if (hasTodayCa3) return 1.0;
+      if (hasTodayCa2) return 0.78;
+      return 0.05;
+    }
+    if (category === 'evening_20h_other') {
+      if (hasTodayCa3) return 1.0;
+      if (hasNextCa1) return 0.86;
+      return 0.05;
+    }
+    // all_day_morning
+    if (bucket === 'afternoon') {
+      if (hasTodayCa2) return 1.0;
+      if (hasNextCa1) return 0.88;
+      if (hasTodayCa3) return 0.76;
+      return 0.25;
+    }
+    if (hasNextCa1) return 1.0;
+    if (hasTodayCa2 || hasTodayCa3) return 0.76;
+    return 0.25;
+  }
+
+  if (bucket === 'any') return 1.0;
+
   if (bucket === 'morning') {
     if (hasNextCa1) return 1.0;
     if (hasTodayCa2 || hasTodayCa3) return 0.76;
     return 0.25;
   }
 
-  // Afternoon (13h30-18h59)
   if (bucket === 'afternoon') {
     if (hasTodayCa2) return 1.0;
     if (hasTodayCa3) return 0.65;
     return 0.2;
   }
 
-  // Evening / Night (21h30, 23h — opens ~20h+)
+  const h = parseCapHour(capHourStr);
+  if (h !== null && Math.floor(h) === 23) {
+    if (hasTodayCa3) return 1.0;
+    if (hasTodayCa2) return 0.78;
+    return 0.05;
+  }
+
   if (hasTodayCa3) return 1.0;
-  if (hasTodayCa2 && !hasNextCa1) return 0.45;
-  if (hasNextCa1) return 0.05;
-  return 0.15;
+  if (hasNextCa1) return 0.86;
+  return 0.05;
 }
 
 /**
@@ -281,8 +465,6 @@ export function isMemberAvailableForCapCycle(member, distributionDate = null) {
 
 /**
  * Determine which active, shift-available members are eligible for a given offer.
- * When `useShiftMatching` is true and `campaign` is evening-only (`21h30`, `23h`),
- * restricts eligibility to members working `ca3` today (if at least one Ca3 member is eligible).
  */
 export function getEligibleMembersForCampaign(
   campaign,
@@ -303,9 +485,11 @@ export function getEligibleMembersForCampaign(
 
   const useShiftMatching = options?.useShiftMatching !== false;
   if (useShiftMatching && isEveningOnlyOffer(campaign)) {
-    const ca3Eligible = eligible.filter((m) => isMemberCa3Worker(m, distributionDate));
-    if (ca3Eligible.length > 0) {
-      return ca3Eligible;
+    const shiftEligible = eligible.filter((m) =>
+      isMemberEligibleForOfferByShift(m, campaign, distributionDate)
+    );
+    if (shiftEligible.length > 0) {
+      return shiftEligible;
     }
   }
 
@@ -313,8 +497,7 @@ export function getEligibleMembersForCampaign(
 }
 
 /**
- * Detect whether the currently saved `matrix` conflicts with updated member shifts
- * (e.g. a resting member still holds CAP, or a non-Ca3 member holds 21h30/23h CAP while Ca3 peers exist).
+ * Detect whether the currently saved `matrix` conflicts with updated member shifts.
  */
 export function detectDistributionShiftConflicts(
   matrix,
@@ -349,11 +532,14 @@ export function detectDistributionShiftConflicts(
       const baseEligible = getEligibleMembersForCampaign(camp, participating, targetDate, {
         useShiftMatching: false,
       });
-      const ca3Exists = baseEligible.some((m) => isMemberCa3Worker(m, targetDate));
-      if (!ca3Exists) continue;
+      const anyShiftEligible = baseEligible.some((m) =>
+        isMemberEligibleForOfferByShift(m, camp, targetDate)
+      );
+      if (!anyShiftEligible) continue;
 
+      const category = getOfferRuleCategory(camp);
       for (const mem of participating) {
-        if (isMemberCa3Worker(mem, targetDate)) continue;
+        if (isMemberEligibleForOfferByShift(mem, camp, targetDate)) continue;
         if (isCellLocked(lockedCells, camp.id, mem.id)) continue;
         const qty = Number(matrix?.[camp.id]?.[mem.id] || 0);
         if (qty > 0) {
@@ -362,6 +548,7 @@ export function detectDistributionShiftConflicts(
             name: mem.name,
             offerCode: camp.code,
             cap: qty,
+            category,
           });
         }
       }
@@ -387,7 +574,7 @@ function gcd(a, b) {
 }
 
 /**
- * True when participating members share the same shift tier (no non-Ca3 exclusion split),
+ * True when participating members share the same shift tier (when shift matching is enabled),
  * no active new-member CAP suppression conflicts, and total points divide evenly across participating members.
  */
 export function canDividePointsEqually(
@@ -410,17 +597,20 @@ export function canDividePointsEqually(
   }
 
   if (useShiftMatching && distributionDate) {
-    const ca3Count = participatingMembers.filter((m) => isMemberCa3Worker(m, distributionDate)).length;
-    if (ca3Count > 0 && ca3Count < participatingMembers.length) {
-      // Mixed Ca3 and non-Ca3 members: non-Ca3 members cannot take evening offers and take fewer CAP
+    const tiers = new Set(
+      participatingMembers.map((m) => getMemberShiftTierInfo(m, distributionDate, campaigns).tier)
+    );
+    if (tiers.size > 1) {
       return false;
     }
-    const singleCycleCount = participatingMembers.filter(
-      (m) => getCapCycleShiftCount(m, distributionDate) === 1
-    ).length;
-    if (singleCycleCount > 0 && singleCycleCount < participatingMembers.length) {
-      // Mixed 1-shift vs multi-shift members in the CAP cycle
-      return false;
+    if (tiers.has('single_cycle')) {
+      const sigs = new Set(
+        participatingMembers.map((m) => {
+          const info = getMemberShiftTierInfo(m, distributionDate, campaigns);
+          return `${info.twoDayTotalShifts}:${info.workableCategoriesCount}`;
+        })
+      );
+      if (sigs.size > 1) return false;
     }
   }
 
@@ -449,33 +639,37 @@ export function getMemberTargetWeight(member, config) {
   let weight = 1.0;
 
   if (member.priority === 'high') {
-    weight += 0.08;
+    weight += 0.06;
   } else if (member.priority === 'low') {
-    weight -= 0.08;
+    weight -= 0.06;
   }
 
   if (member.isLeader && !config.skipLeaderPriority) {
     if (config.leaderPriority === 'high') {
-      weight += 0.12;
+      weight += 0.04;
     } else if (config.leaderPriority === 'medium') {
-      weight += 0.06;
-    } else {
-      // 'normal' (Chia bình thường) or 'low': no extra CAP weight for Leader
-      weight += 0.0;
+      weight += 0.02;
     }
   }
 
-  const cycleCount = config.cycleShiftCountById?.[member.id] ?? 2;
-  if (config.hasMixedShiftCount && cycleCount === 1) {
-    // Member works only 1 shift in the entire CAP cycle -> noticeably fewer CAP
-    weight *= 0.56;
-  } else if (config.hasMixedCa3Split && !config.isCa3WorkerById?.[member.id]) {
-    // Member works 2 shifts in cycle (today Ca2 + tomorrow Ca1) without Ca3 -> slightly fewer CAP
-    weight *= 0.74;
+  const tierInfo = config.tierInfoById?.[member.id];
+  if (config.useShiftMatching !== false && config.hasTierSplit && tierInfo) {
+    if (tierInfo.tier === 'full_3') {
+      weight *= 1.04;
+    } else if (tierInfo.tier === 'two_with_ca3') {
+      weight *= 1.0;
+    } else if (tierInfo.tier === 'two_no_ca3') {
+      // Slightly fewer CAPs, compensated with higher-point all-day offers
+      weight *= 0.86;
+    } else if (tierInfo.tier === 'single_cycle') {
+      // 1 shift in cycle -> noticeably fewer, scaled by 2-day shifts & workable offer types
+      const singleCapFactor = 0.54 + 0.28 * tierInfo.singleStrength;
+      weight *= singleCapFactor;
+    }
   }
 
   if (member.isNew && !member.isLeader && config.newMemberMode === 'less') {
-    weight *= 0.44;
+    weight *= 0.46;
   }
 
   const aiDir = config.memberDirectivesById?.[member.id];
@@ -489,36 +683,42 @@ export function getMemberTargetWeight(member, config) {
 
 /**
  * Target relative POINTS weight for an active member.
- * - Single-cycle-shift members (cycleShiftCount === 1 when mixed with multi-shift peers) take lower points (0.64)
- * - 2-shift daytime members (today Ca2 + tomorrow Ca1, no Ca3) keep ~0.96 so they match Ca3 peers via high-pt all-day offers
- * - New members in 'less' mode use 0.44 so point optimization does not pull their CAP count back up
+ * - Base goal: equal points across standard peers, with gentle adjustments by shift tier:
+ *   - full_3: slightly higher (1.03)
+ *   - two_with_ca3: baseline (1.00)
+ *   - two_no_ca3: near baseline (0.97) via high-point all-day offers
+ *   - single_cycle: noticeably lower (~0.60..0.85) differentiated by 2-day total shifts & workable offer types
+ * - New members in 'less' mode keep ~0.46 so point optimization respects half-CAP target.
  */
 export function getMemberPointWeight(member, config) {
   let weight = 1.0;
-  const cycleCount = config.cycleShiftCountById?.[member.id] ?? 2;
+  const tierInfo = config.tierInfoById?.[member.id];
 
   if (member.isNew && !member.isLeader && config.newMemberMode === 'less') {
-    weight = 0.44;
-  } else if (config.hasMixedShiftCount && cycleCount === 1) {
-    weight = 0.64;
-  } else if (member.isLeader) {
-    if (
-      config.skipLeaderPriority ||
-      config.leaderPriority === 'low' ||
-      config.leaderPriority === 'normal'
-    ) {
+    weight = 0.46;
+  } else if (config.useShiftMatching !== false && config.hasTierSplit && tierInfo) {
+    if (tierInfo.tier === 'full_3') {
+      weight = 1.03;
+    } else if (tierInfo.tier === 'two_with_ca3') {
       weight = 1.0;
-    } else if (config.leaderPriority === 'high') {
-      weight = 1.08;
-    } else {
-      weight = 1.05;
+    } else if (tierInfo.tier === 'two_no_ca3') {
+      weight = 0.97;
+    } else if (tierInfo.tier === 'single_cycle') {
+      weight = 0.60 + 0.25 * tierInfo.singleStrength;
     }
-  } else if (config.hasMixedCa3Split && !config.isCa3WorkerById?.[member.id]) {
-    weight = 0.96;
-  } else if (member.priority === 'high') {
-    weight = 1.02;
-  } else if (member.priority === 'low') {
-    weight = 0.98;
+  }
+
+  if (
+    !(member.isNew && !member.isLeader && config.newMemberMode === 'less') &&
+    member.isLeader &&
+    !config.skipLeaderPriority &&
+    config.leaderPriority !== 'low' &&
+    config.leaderPriority !== 'normal'
+  ) {
+    weight *= config.leaderPriority === 'high' ? 1.03 : 1.02;
+  } else if (!member.isLeader && !(member.isNew && config.newMemberMode === 'less')) {
+    if (member.priority === 'high') weight *= 1.02;
+    else if (member.priority === 'low') weight *= 0.98;
   }
 
   const aiDir = config.memberDirectivesById?.[member.id];
@@ -699,557 +899,1268 @@ export function computeDistributionStats(matrix, campaigns, members, distributio
   };
 }
 
-function evaluateCandidateCost(
-  matrix,
-  campaigns,
-  activeMembers,
-  eligibleByCampaignId,
-  targetsByMemberId,
-  effectiveShiftsByMemberId,
-  config
-) {
-  const capWeightFactor = config.capBalanceLevel === 'high' ? 1.15 : 0.6;
-  const pointWeightFactor = config.pointBalanceLevel === 'high' ? 2.8 : 1.15;
-  const useShifts = config.useShiftMatching !== false;
-
-  const memberCaps = {};
-  const memberPoints = {};
-  for (const mem of activeMembers) {
-    memberCaps[mem.id] = 0;
-    memberPoints[mem.id] = 0;
+function cellConcPenalty(idealPerCamp, smallPenaltyFlag, qty) {
+  const excess = qty - idealPerCamp;
+  let penalty = excess * excess * 0.28;
+  if (smallPenaltyFlag && qty >= 3) {
+    penalty += (qty - 2) * 1.1;
   }
-
-  let concentrationPenalty = 0;
-  let shiftMismatchPenalty = 0;
-
-  for (const camp of campaigns) {
-    const eligible = eligibleByCampaignId[camp.id];
-    const k = eligible.length || 1;
-    const idealPerCamp = camp.totalCap / k;
-    const pts = camp.pointsPerCap;
-
-    for (const mem of eligible) {
-      const qty = matrix[camp.id][mem.id] || 0;
-      memberCaps[mem.id] += qty;
-      memberPoints[mem.id] += qty * pts;
-
-      const excess = qty - idealPerCamp;
-      concentrationPenalty += excess * excess * 0.28;
-      if (camp.totalCap <= 8 && k >= 4 && qty >= 3) {
-        concentrationPenalty += (qty - 2) * 1.1;
-      }
-
-      if (useShifts && qty > 0) {
-        const affinity = getShiftAffinity(camp.capHour, effectiveShiftsByMemberId[mem.id]);
-        const penaltyScale = affinity < 0.2 ? 9.0 : affinity < 0.5 ? 2.5 : 0.65;
-        shiftMismatchPenalty += qty * (1 - affinity) * penaltyScale;
-      }
-    }
-  }
-
-  const pointUnit = 25;
-  const rolloverOffsets = config.useRolloverFairness ? config.rolloverOffsets || {} : {};
-  const memberDirectivesById = config.memberDirectivesById || {};
-  const effectivePointsById = {};
-  let capDeviationCost = 0;
-  let pointDeviationCost = 0;
-
-  const capsArray = [];
-  for (const mem of activeMembers) {
-    const cap = memberCaps[mem.id];
-    const pts = memberPoints[mem.id];
-    const target = targetsByMemberId[mem.id];
-    const rolloverDelta = Number(rolloverOffsets[mem.id]) || 0;
-    const hasAiOverride = Boolean(memberDirectivesById[mem.id]);
-    effectivePointsById[mem.id] = pts + rolloverDelta;
-    capsArray.push(cap);
-
-    const normCapDiff = (cap - target.targetCap) / Math.max(1, target.avgCap * 0.65);
-    const normPtsDiff = (pts - target.targetPoints) / pointUnit;
-
-    const dirMultiplier = hasAiOverride
-      ? memberDirectivesById[mem.id]?.kind === 'exact_cap' || memberDirectivesById[mem.id]?.kind === 'delta_cap'
-        ? 4.2
-        : 2.4
-      : 1.0;
-    capDeviationCost += normCapDiff * normCapDiff * dirMultiplier;
-    pointDeviationCost += normPtsDiff * normPtsDiff * (hasAiOverride ? 1.8 : 1.0);
-  }
-
-  const avgCap = capsArray.reduce((a, b) => a + b, 0) / Math.max(1, capsArray.length);
-  const isCa3Worker = (m) => !config.hasMixedCa3Split || Boolean(config.isCa3WorkerById?.[m.id]);
-  const isSingleShiftWorker = (m) =>
-    Boolean(config.hasMixedShiftCount) && (config.cycleShiftCountById?.[m.id] ?? 2) === 1;
-  const includeLeaderInMainPool =
-    config.skipLeaderPriority ||
-    config.leaderPriority === 'low' ||
-    config.leaderPriority === 'normal';
-
-  // Multi-shift standard peers (exclude members with explicit AI quantity overrides from peer spread penalty)
-  const multiShiftStandardPeers = activeMembers.filter(
-    (m) =>
-      !memberDirectivesById[m.id] &&
-      !isSingleShiftWorker(m) &&
-      (includeLeaderInMainPool || !m.isLeader) &&
-      (config.newMemberMode !== 'less' || !m.isNew)
-  );
-  const ca3Peers = multiShiftStandardPeers.filter((m) => isCa3Worker(m));
-  const twoShiftNonCa3Peers = config.hasMixedCa3Split
-    ? multiShiftStandardPeers.filter((m) => !isCa3Worker(m))
-    : [];
-  const singleShiftPeers = config.hasMixedShiftCount
-    ? activeMembers.filter(
-        (m) =>
-          !memberDirectivesById[m.id] &&
-          isSingleShiftWorker(m) &&
-          (includeLeaderInMainPool || !m.isLeader) &&
-          (config.newMemberMode !== 'less' || !m.isNew)
-      )
-    : [];
-
-  const allStandardPeers =
-    multiShiftStandardPeers.length > 0 ? multiShiftStandardPeers : singleShiftPeers;
-
-  const primaryPool = ca3Peers.length > 0 ? ca3Peers : allStandardPeers;
-  const peerEffPts = primaryPool.map((m) => effectivePointsById[m.id]);
-  const peerCaps = primaryPool.map((m) => memberCaps[m.id]);
-  const peerMaxPts = peerEffPts.length > 0 ? Math.max(...peerEffPts) : 0;
-  const peerMinPts = peerEffPts.length > 0 ? Math.min(...peerEffPts) : 0;
-  const peerAvgPts =
-    peerEffPts.length > 0 ? peerEffPts.reduce((a, b) => a + b, 0) / peerEffPts.length : 0;
-  const peerAvgCap =
-    peerCaps.length > 0 ? peerCaps.reduce((a, b) => a + b, 0) / peerCaps.length : avgCap;
-
-  const mainSpreadPts = peerMaxPts - peerMinPts;
-  const mainCapSpread =
-    peerCaps.length > 1 ? Math.max(...peerCaps) - Math.min(...peerCaps) : 0;
-
-  // Quadratic penalty on spread within multi-shift Ca3 peers
-  const spreadNorm = mainSpreadPts / pointUnit;
-  let spreadCost = spreadNorm * 3.4 + spreadNorm * spreadNorm * 2.2;
-
-  // 2-shift non-Ca3 members (today Ca2 + tomorrow Ca1) match multi-shift peer points via high-pt all-day offers
-  if (twoShiftNonCa3Peers.length > 0 && ca3Peers.length > 0) {
-    const maxBudget =
-      config.allDayPointsTotal > 0
-        ? (config.allDayPointsTotal * 0.85) / (twoShiftNonCa3Peers.length + singleShiftPeers.length * 0.55)
-        : Infinity;
-    const targetCrossPts = Math.min(peerAvgPts * 0.96, maxBudget);
-
-    for (const m of twoShiftNonCa3Peers) {
-      const gapNorm = Math.abs(effectivePointsById[m.id] - targetCrossPts) / pointUnit;
-      spreadCost += gapNorm * 2.8 + gapNorm * gapNorm * 1.9;
-    }
-
-    if (twoShiftNonCa3Peers.length > 1) {
-      const ptsList = twoShiftNonCa3Peers.map((m) => effectivePointsById[m.id]);
-      const sNorm = (Math.max(...ptsList) - Math.min(...ptsList)) / pointUnit;
-      spreadCost += sNorm * 2.8 + sNorm * sNorm * 1.8;
-    }
-  }
-
-  // Single-shift peers (only 1 shift in the CAP cycle, e.g. Uyen or Long) stay balanced with EACH OTHER,
-  // and remain strictly below multi-shift peers in both CAP and points.
-  if (singleShiftPeers.length > 1) {
-    const ssPts = singleShiftPeers.map((m) => effectivePointsById[m.id]);
-    const ssCaps = singleShiftPeers.map((m) => memberCaps[m.id]);
-    const ssSpreadNorm = (Math.max(...ssPts) - Math.min(...ssPts)) / pointUnit;
-    spreadCost += ssSpreadNorm * 3.0 + ssSpreadNorm * ssSpreadNorm * 2.0;
-    const ssCapDiff = Math.max(...ssCaps) - Math.min(...ssCaps);
-    if (ssCapDiff > 1) {
-      spreadCost += (ssCapDiff - 1) * 2.2;
-    }
-  }
-
-  let roleOrderPenalty = 0;
-  for (const mem of activeMembers) {
-    if (memberDirectivesById[mem.id]) continue;
-    const cap = memberCaps[mem.id];
-    const pts = effectivePointsById[mem.id];
-    const isCa3 = isCa3Worker(mem);
-    const isSingle = isSingleShiftWorker(mem);
-
-    // 1. Leader gentle margin (only when !skipLeaderPriority && leaderPriority not 'normal'/'low' && full-cycle peer)
-    if (mem.isLeader && !includeLeaderInMainPool && isCa3 && !isSingle) {
-      if (cap < peerAvgCap - 0.1) {
-        roleOrderPenalty += (peerAvgCap - cap) * 1.5;
-      }
-      const desiredMin = peerMaxPts + (config.leaderPriority === 'high' ? 10 : 5);
-      if (pts < desiredMin) {
-        const deficit = (desiredMin - pts) / pointUnit;
-        roleOrderPenalty += deficit * 1.8 + deficit * deficit * 2.5;
-      }
-      const maxExtra = config.leaderPriority === 'high' ? 30 : 22;
-      if (pts - peerAvgPts > maxExtra) {
-        const over = (pts - peerAvgPts - maxExtra) / pointUnit;
-        roleOrderPenalty += over * 3.2 + over * over * 5.0;
-      }
-    }
-
-    // 2A. Single-cycle-shift standard member (e.g. only 1 shift in [today Ca2, today Ca3, tomorrow Ca1]):
-    // Receives noticeably fewer CAP (~2-3.5 fewer) AND lower points than multi-shift members like Hoai/Hieu/Huy Bao.
-    if (isSingle && !mem.isNew && multiShiftStandardPeers.length > 0) {
-      const desiredMaxSingleCap = Math.max(2, Math.floor(peerAvgCap * 0.65));
-      if (cap > desiredMaxSingleCap) {
-        const overCap = cap - desiredMaxSingleCap;
-        roleOrderPenalty += overCap * 5.0 + overCap * overCap * 2.5;
-      }
-      if (cap >= peerAvgCap - 1.2) {
-        roleOrderPenalty += (cap - (peerAvgCap - 1.2)) * 3.5;
-      }
-      const desiredMaxSinglePts = peerAvgPts * 0.78;
-      if (pts > desiredMaxSinglePts) {
-        const overPts = (pts - desiredMaxSinglePts) / pointUnit;
-        roleOrderPenalty += overPts * 3.5 + overPts * overPts * 2.2;
-      }
-      if (cap < 2 && peerAvgCap >= 4) {
-        roleOrderPenalty += (2 - cap) * 5.0;
-      }
-    } else if (config.hasMixedCa3Split && !isCa3 && !mem.isNew) {
-      // 2B. 2-shift non-Ca3 member (today Ca2 + tomorrow Ca1, no Ca3): fewer CAP than Ca3 peers while keeping point balance
-      const targetMaxNonCa3Cap = Math.max(1, peerAvgCap - 1.2);
-      if (cap > targetMaxNonCa3Cap) {
-        roleOrderPenalty += (cap - targetMaxNonCa3Cap) * 3.6;
-      }
-    }
-
-    // 3. New member with 'less' receives clearly fewer CAP (~45-52% of multi-shift standard peers, at least 3 CAP lower)
-    if (mem.isNew && !mem.isLeader && config.newMemberMode === 'less') {
-      const stdAvgCap =
-        allStandardPeers.length > 0
-          ? allStandardPeers.reduce((s, m) => s + memberCaps[m.id], 0) / allStandardPeers.length
-          : peerAvgCap;
-      const desiredMaxCap =
-        stdAvgCap >= 6
-          ? Math.max(2, Math.min(Math.floor(stdAvgCap * 0.52), Math.floor(stdAvgCap - 3)))
-          : stdAvgCap >= 4
-            ? Math.max(1, Math.min(Math.floor(stdAvgCap * 0.55), Math.floor(stdAvgCap - 2)))
-            : 1;
-      if (cap > desiredMaxCap) {
-        const excessCap = cap - desiredMaxCap;
-        roleOrderPenalty += excessCap * 6.5 + excessCap * excessCap * 3.5;
-      }
-      const minNewCap = stdAvgCap >= 7 ? 3 : stdAvgCap >= 4 ? 2 : 1;
-      if (cap < minNewCap) {
-        roleOrderPenalty += (minNewCap - cap) * 6.0;
-      }
-    }
-  }
-
-  const capSpreadPenalty =
-    mainCapSpread > 1 ? (mainCapSpread - 1) * 1.4 + (mainCapSpread - 1) * (mainCapSpread - 1) * 0.8 : mainCapSpread * 0.25;
-
-  return (
-    capWeightFactor * (capDeviationCost * 1.7 + capSpreadPenalty) +
-    pointWeightFactor * (pointDeviationCost * 1.3 + spreadCost) +
-    concentrationPenalty +
-    shiftMismatchPenalty +
-    roleOrderPenalty
-  );
+  return penalty;
 }
 
-function runSingleTrial(
+function prepareFastModel(
   campaigns,
   activeMembers,
   allMembers,
   eligibleByCampaignId,
   targetsByMemberId,
   effectiveShiftsByMemberId,
-  config,
-  seed
+  config
 ) {
-  const rng = createRng(seed);
-  const matrix = createEmptyMatrix(campaigns, allMembers);
+  const M = activeMembers.length;
+  const C = campaigns.length;
   const useShifts = config.useShiftMatching !== false;
   const lockedCells = config.lockedCells || {};
   const baseMatrix = config.baseMatrix || {};
+  const rolloverOffsets = config.useRolloverFairness ? config.rolloverOffsets || {} : {};
+  const memberDirectivesById = config.memberDirectivesById || {};
+  const tierInfoById = config.tierInfoById || {};
 
-  const memberCaps = {};
-  const memberPoints = {};
-  for (const mem of activeMembers) {
-    memberCaps[mem.id] = 0;
-    memberPoints[mem.id] = 0;
+  const capWeightFactor = config.capBalanceLevel === 'high' ? 1.15 : 0.6;
+  const pointWeightFactor = config.pointBalanceLevel === 'high' ? 2.8 : 1.15;
+  const greedyCapWeightFactor = config.capBalanceLevel === 'high' ? 1.15 : 0.6;
+  const greedyPointWeightFactor = config.pointBalanceLevel === 'high' ? 2.5 : 1.1;
+
+  const mIdxById = new Map();
+  for (let m = 0; m < M; m++) {
+    mIdxById.set(activeMembers[m].id, m);
   }
 
-  for (const camp of campaigns) {
+  const mTargetCap = new Float64Array(M);
+  const mTargetPts = new Float64Array(M);
+  const mAvgCap = new Float64Array(M);
+  const mAvgPts = new Float64Array(M);
+  const mCapDenom = new Float64Array(M);
+  const mRolloverDelta = new Float64Array(M);
+  const mCapDirMult = new Float64Array(M);
+  const mPtsDirMult = new Float64Array(M);
+  const mTierCode = new Uint8Array(M); // 0: full_3, 1: two_with_ca3, 2: two_no_ca3, 3: single_cycle
+  const mSingleStrength = new Float64Array(M);
+
+  const includeLeaderInMainPool =
+    config.skipLeaderPriority ||
+    config.leaderPriority === 'low' ||
+    config.leaderPriority === 'normal';
+
+  const standardIdx = [];
+  const multiShiftStdIdx = [];
+  const full3Idx = [];
+  const twoWithCa3Idx = [];
+  const twoNoCa3Idx = [];
+  const singleIdx = [];
+  const bridgeEligibleIdx = [];
+  const newLessCheckIdx = [];
+  const leaderRawList = [];
+  const singleRawList = [];
+
+  for (let m = 0; m < M; m++) {
+    const mem = activeMembers[m];
+    const target = targetsByMemberId[mem.id];
+    const aiDir = memberDirectivesById[mem.id];
+    const hasAiOverride = Boolean(aiDir);
+    const rolloverDelta = Number(rolloverOffsets[mem.id]) || 0;
+
+    mTargetCap[m] = target.targetCap;
+    mTargetPts[m] = target.targetPoints;
+    mAvgCap[m] = Math.max(1, target.avgCap);
+    mAvgPts[m] = Math.max(1, target.avgPoints);
+    mCapDenom[m] = Math.max(1, target.avgCap * 0.65);
+    mRolloverDelta[m] = rolloverDelta;
+    mCapDirMult[m] = hasAiOverride
+      ? aiDir?.kind === 'exact_cap' || aiDir?.kind === 'delta_cap'
+        ? 4.2
+        : 2.4
+      : 1.0;
+    mPtsDirMult[m] = hasAiOverride ? 1.8 : 1.0;
+
+    const tierStr = tierInfoById[mem.id]?.tier || 'two_with_ca3';
+    const tCode =
+      tierStr === 'full_3'
+        ? 0
+        : tierStr === 'two_with_ca3'
+          ? 1
+          : tierStr === 'two_no_ca3'
+            ? 2
+            : 3;
+    mTierCode[m] = tCode;
+    mSingleStrength[m] = tierInfoById[mem.id]?.singleStrength ?? 0.4;
+
+    if (!(config.newMemberMode === 'less' && mem.isNew && !mem.isLeader)) {
+      bridgeEligibleIdx.push(m);
+    }
+
+    if (hasAiOverride) continue;
+
+    if (mem.isNew && !mem.isLeader && config.newMemberMode === 'less') {
+      newLessCheckIdx.push(m);
+    }
+    if (mem.isLeader && !includeLeaderInMainPool && tCode !== 3) {
+      leaderRawList.push({ m, tCode });
+    }
+
+    const isStd =
+      (includeLeaderInMainPool || !mem.isLeader) &&
+      (config.newMemberMode !== 'less' || !mem.isNew);
+    if (isStd) {
+      standardIdx.push(m);
+      if (tCode !== 3) {
+        multiShiftStdIdx.push(m);
+        if (tCode === 0) full3Idx.push(m);
+        else if (tCode === 1) twoWithCa3Idx.push(m);
+        else if (tCode === 2) twoNoCa3Idx.push(m);
+      } else {
+        singleIdx.push(m);
+      }
+    }
+
+    if (useShifts && tCode === 3 && !mem.isNew) {
+      singleRawList.push(m);
+    }
+  }
+
+  const allStandardIdx = multiShiftStdIdx.length > 0 ? multiShiftStdIdx : singleIdx;
+  const primaryPoolIdx =
+    twoWithCa3Idx.length > 0
+      ? twoWithCa3Idx
+      : full3Idx.length > 0
+        ? full3Idx
+        : allStandardIdx;
+
+  // Group single-shift standard peers by (twoDayTotalShifts, workableCategoriesCount)
+  const singleRankMap = new Map();
+  for (const m of singleIdx) {
+    const info = tierInfoById[activeMembers[m].id];
+    const key = `${info?.twoDayTotalShifts ?? 1}:${info?.workableCategoriesCount ?? 1}`;
+    if (!singleRankMap.has(key)) singleRankMap.set(key, []);
+    singleRankMap.get(key).push(m);
+  }
+  const singleRankGroups = Array.from(singleRankMap.values());
+
+  // Precompute pairwise single-shift ordering checks
+  const singlePairwise = [];
+  if (useShifts && singleIdx.length > 1) {
+    for (let i = 0; i < singleIdx.length; i++) {
+      for (let j = i + 1; j < singleIdx.length; j++) {
+        const mA = singleIdx[i];
+        const mB = singleIdx[j];
+        const sA = tierInfoById[activeMembers[mA].id]?.singleStrength ?? 0;
+        const sB = tierInfoById[activeMembers[mB].id]?.singleStrength ?? 0;
+        if (Math.abs(sA - sB) < 0.08) continue;
+        const hIdx = sA > sB ? mA : mB;
+        const lIdx = sA > sB ? mB : mA;
+        const minAdvantage = Math.max(10, Math.round((Math.abs(sA - sB) * 55) / 5) * 5);
+        singlePairwise.push({ hIdx, lIdx, minAdvantage });
+      }
+    }
+  }
+
+  const desiredLeaderBonus = config.leaderPriority === 'high' ? 10 : 5;
+  const leaderChecks = leaderRawList.map(({ m, tCode }) => ({
+    mIdx: m,
+    poolIdx:
+      tCode === 0 && full3Idx.length > 0
+        ? full3Idx
+        : tCode === 2 && twoNoCa3Idx.length > 0
+          ? twoNoCa3Idx
+          : primaryPoolIdx,
+    desiredBonus: desiredLeaderBonus,
+  }));
+
+  const singleCycleChecks =
+    multiShiftStdIdx.length > 0
+      ? singleRawList.map((m) => {
+          const strength = mSingleStrength[m];
+          return {
+            mIdx: m,
+            maxPtsRatio: 0.72 + 0.17 * strength,
+            capRatio: 0.68 + 0.16 * strength,
+          };
+        })
+      : [];
+
+  const twoNoCa3CheckIdx =
+    useShifts && twoWithCa3Idx.length > 0
+      ? twoNoCa3Idx
+      : [];
+
+  // Campaign-level precomputation
+  const cPts = new Float64Array(C);
+  const cTotalCap = new Int32Array(C);
+  const cIdeal = new Float64Array(C);
+  const cSmallFlag = new Uint8Array(C);
+  const cCat = new Uint8Array(C); // 0: all_day_morning, 1: evening_20h_cap23h, 2: evening_20h_other
+  const cRemainingNeeded = new Int32Array(C);
+
+  const cEligIdx = new Array(C);
+  const cUnlockedEligIdx = new Array(C);
+  const cEligMask = new Uint8Array(C * M);
+  const cLockedMask = new Uint8Array(C * M);
+  const cShiftUnitPen = new Float64Array(C * M);
+  const cShiftGreedyCost = new Float64Array(C * M);
+
+  const lockedInitMatrix = new Int32Array(C * M);
+  const lockedInitCaps = new Int32Array(M);
+  const lockedInitPts = new Float64Array(M);
+
+  for (let c = 0; c < C; c++) {
+    const camp = campaigns[c];
+    const totalCap = Math.max(0, Math.round(Number(camp.totalCap) || 0));
+    const pts = Math.max(0, Number(camp.pointsPerCap) || 0);
+    const eligible = eligibleByCampaignId[camp.id] || [];
+    const k = eligible.length || 1;
+    const catStr = getOfferRuleCategory(camp);
+
+    cPts[c] = pts;
+    cTotalCap[c] = totalCap;
+    cIdeal[c] = totalCap / k;
+    cSmallFlag[c] = totalCap <= 8 && k >= 4 ? 1 : 0;
+    cCat[c] = catStr === 'all_day_morning' ? 0 : catStr === 'evening_20h_cap23h' ? 1 : 2;
+
+    const eligList = [];
+    const unlockedList = [];
+
+    for (const mem of eligible) {
+      const m = mIdxById.get(mem.id);
+      if (m === undefined) continue;
+      const cellIdx = c * M + m;
+      eligList.push(m);
+      cEligMask[cellIdx] = 1;
+
+      const affinity = getShiftAffinity(camp, effectiveShiftsByMemberId[mem.id]);
+      const penaltyScale = affinity < 0.2 ? 9.0 : affinity < 0.5 ? 2.5 : 0.75;
+      cShiftUnitPen[cellIdx] = useShifts ? (1 - affinity) * penaltyScale : 0;
+      cShiftGreedyCost[cellIdx] = useShifts ? (1 - affinity) * 0.95 : 0;
+
+      if (isCellLocked(lockedCells, camp.id, mem.id)) {
+        cLockedMask[cellIdx] = 1;
+      } else {
+        unlockedList.push(m);
+      }
+    }
+
+    let lockedSum = 0;
     for (const mem of allMembers) {
       if (isCellLocked(lockedCells, camp.id, mem.id)) {
         const lockedVal = Math.max(0, Math.floor(Number(baseMatrix?.[camp.id]?.[mem.id]) || 0));
-        matrix[camp.id][mem.id] = lockedVal;
-        if (memberCaps[mem.id] !== undefined) {
-          memberCaps[mem.id] += lockedVal;
-          memberPoints[mem.id] += lockedVal * camp.pointsPerCap;
+        lockedSum += lockedVal;
+        const m = mIdxById.get(mem.id);
+        if (m !== undefined) {
+          cLockedMask[c * M + m] = 1;
+          lockedInitMatrix[c * M + m] = lockedVal;
+          lockedInitCaps[m] += lockedVal;
+          lockedInitPts[m] += lockedVal * pts;
         }
       }
     }
+
+    cEligIdx[c] = eligList;
+    cUnlockedEligIdx[c] = unlockedList;
+    cRemainingNeeded[c] = Math.max(0, totalCap - lockedSum);
   }
 
-  // Distribute tightest-eligibility & highest-point offers first
-  const sortedCampaigns = [...campaigns].sort((a, b) => {
-    const eligDiff = eligibleByCampaignId[a.id].length - eligibleByCampaignId[b.id].length;
+  // Greedy campaign order (tightest eligibility, then highest pointsPerCap, then highest totalCap)
+  const greedyOrder = Array.from({ length: C }, (_, idx) => idx).sort((a, b) => {
+    const eligDiff = cEligIdx[a].length - cEligIdx[b].length;
     if (eligDiff !== 0) return eligDiff;
-    const ptsDiff = b.pointsPerCap - a.pointsPerCap;
+    const ptsDiff = cPts[b] - cPts[a];
     if (ptsDiff !== 0) return ptsDiff;
-    return b.totalCap - a.totalCap;
+    return cTotalCap[b] - cTotalCap[a];
   });
 
-  const capWeightFactor = config.capBalanceLevel === 'high' ? 1.15 : 0.6;
-  const pointWeightFactor = config.pointBalanceLevel === 'high' ? 2.5 : 1.1;
+  // Reusable scratch buffer for effective points in evalFast (single-threaded JS)
+  const effPtsScratch = new Float64Array(M);
 
-  // Phase 1: Greedy unit-by-unit assignment
-  for (const camp of sortedCampaigns) {
-    const eligibleAll = eligibleByCampaignId[camp.id];
-    const unlockedEligible = eligibleAll.filter((m) => !isCellLocked(lockedCells, camp.id, m.id));
-    const totalNeeded = Math.max(0, Math.round(Number(camp.totalCap) || 0));
-    let lockedSum = 0;
-    for (const m of allMembers) {
-      if (isCellLocked(lockedCells, camp.id, m.id)) {
-        lockedSum += matrix[camp.id][m.id] || 0;
+  const evalFast = (mCap, mPts, concSum, shiftSum) => {
+    const pointUnit = 25;
+    let capDeviationCost = 0;
+    let pointDeviationCost = 0;
+
+    for (let m = 0; m < M; m++) {
+      const cap = mCap[m];
+      const pts = mPts[m];
+      effPtsScratch[m] = pts + mRolloverDelta[m];
+      const normCapDiff = (cap - mTargetCap[m]) / mCapDenom[m];
+      const normPtsDiff = (pts - mTargetPts[m]) / pointUnit;
+      capDeviationCost += normCapDiff * normCapDiff * mCapDirMult[m];
+      pointDeviationCost += normPtsDiff * normPtsDiff * mPtsDirMult[m];
+    }
+
+    let capSumAll = 0;
+    for (let m = 0; m < M; m++) capSumAll += mCap[m];
+    const avgCapAll = capSumAll / Math.max(1, M);
+
+    let peerMaxPts = 0;
+    let peerMinPts = 0;
+    let peerAvgPts = 0;
+    let peerAvgCap = avgCapAll;
+    let mainCapSpread = 0;
+
+    const pLen = primaryPoolIdx.length;
+    if (pLen > 0) {
+      let sumP = 0;
+      let sumC = 0;
+      let maxP = -Infinity;
+      let minP = Infinity;
+      let maxC = -Infinity;
+      let minC = Infinity;
+      for (let i = 0; i < pLen; i++) {
+        const m = primaryPoolIdx[i];
+        const p = effPtsScratch[m];
+        const c = mCap[m];
+        sumP += p;
+        sumC += c;
+        if (p > maxP) maxP = p;
+        if (p < minP) minP = p;
+        if (c > maxC) maxC = c;
+        if (c < minC) minC = c;
+      }
+      peerMaxPts = maxP;
+      peerMinPts = minP;
+      peerAvgPts = sumP / pLen;
+      peerAvgCap = sumC / pLen;
+      mainCapSpread = pLen > 1 ? maxC - minC : 0;
+    }
+
+    let spreadCost = 0;
+    const addPoolSpread = (pool, weightScale) => {
+      const len = pool.length;
+      if (len <= 1) return;
+      let minP = Infinity;
+      let maxP = -Infinity;
+      for (let i = 0; i < len; i++) {
+        const p = effPtsScratch[pool[i]];
+        if (p < minP) minP = p;
+        if (p > maxP) maxP = p;
+      }
+      const spread = maxP - minP;
+      const spreadNorm = spread / pointUnit;
+      spreadCost += (spreadNorm * 2.8 + spreadNorm * spreadNorm * 2.2) * weightScale;
+      if (spread > 10) {
+        const over10 = (spread - 10) / 5;
+        spreadCost += (over10 * 4.5 + over10 * over10 * 3.8) * weightScale;
+      }
+    };
+
+    if (useShifts && config.hasTierSplit) {
+      addPoolSpread(full3Idx, 1.0);
+      addPoolSpread(twoWithCa3Idx, 1.05);
+      addPoolSpread(twoNoCa3Idx, 0.95);
+      for (let g = 0; g < singleRankGroups.length; g++) {
+        addPoolSpread(singleRankGroups[g], 0.95);
+      }
+    } else {
+      addPoolSpread(allStandardIdx, 1.1);
+    }
+
+    if (useShifts && full3Idx.length > 0 && twoWithCa3Idx.length > 0) {
+      let sumF = 0;
+      for (let i = 0; i < full3Idx.length; i++) sumF += effPtsScratch[full3Idx[i]];
+      const avgFull3 = sumF / full3Idx.length;
+      if (avgFull3 < peerAvgPts) {
+        spreadCost += ((peerAvgPts - avgFull3) / pointUnit) * 2.4;
+      } else if (avgFull3 - peerAvgPts > 15) {
+        const over = (avgFull3 - peerAvgPts - 15) / 5;
+        spreadCost += over * 2.5 + over * over * 1.5;
       }
     }
-    const remainingNeeded = Math.max(0, totalNeeded - lockedSum);
-    if (remainingNeeded === 0 || unlockedEligible.length === 0) continue;
 
-    const idealPerCamp = totalNeeded / Math.max(1, eligibleAll.length);
+    if (useShifts && twoNoCa3Idx.length > 0 && twoWithCa3Idx.length > 0) {
+      const targetTwoNoCa3Pts = peerAvgPts * 0.97;
+      for (let i = 0; i < twoNoCa3Idx.length; i++) {
+        const p = effPtsScratch[twoNoCa3Idx[i]];
+        const gapNorm = Math.abs(p - targetTwoNoCa3Pts) / pointUnit;
+        spreadCost += gapNorm * 2.6 + gapNorm * gapNorm * 1.8;
+        if (p > peerMaxPts + 5) {
+          spreadCost += ((p - peerMaxPts - 5) / 5) * 2.5;
+        }
+      }
+    }
+
+    let roleOrderPenalty = 0;
+    for (let i = 0; i < singlePairwise.length; i++) {
+      const { hIdx, lIdx, minAdvantage } = singlePairwise[i];
+      const ptsH = effPtsScratch[hIdx];
+      const ptsL = effPtsScratch[lIdx];
+      if (ptsH < ptsL + minAdvantage) {
+        const gap = (ptsL + minAdvantage - ptsH) / 5;
+        roleOrderPenalty += gap * 3.0 + gap * gap * 1.6;
+      }
+      if (mCap[hIdx] < mCap[lIdx]) {
+        roleOrderPenalty += (mCap[lIdx] - mCap[hIdx]) * 3.5;
+      }
+    }
+
+    for (let i = 0; i < leaderChecks.length; i++) {
+      const { mIdx, poolIdx, desiredBonus } = leaderChecks[i];
+      const cap = mCap[mIdx];
+      const pts = effPtsScratch[mIdx];
+      let lMax = peerMaxPts;
+      let lMin = peerMinPts;
+      let lAvg = peerAvgPts;
+      let lAvgCap = peerAvgCap;
+      if (poolIdx.length > 0) {
+        let sP = 0;
+        let sC = 0;
+        lMax = -Infinity;
+        lMin = Infinity;
+        for (let k = 0; k < poolIdx.length; k++) {
+          const pm = poolIdx[k];
+          const pp = effPtsScratch[pm];
+          sP += pp;
+          sC += mCap[pm];
+          if (pp > lMax) lMax = pp;
+          if (pp < lMin) lMin = pp;
+        }
+        lAvg = sP / poolIdx.length;
+        lAvgCap = sC / poolIdx.length;
+      }
+      if (cap < lAvgCap - 0.1) {
+        roleOrderPenalty += (lAvgCap - cap) * 1.4;
+      }
+      const desiredMin = Math.min(lMin + 10, lMax + desiredBonus);
+      if (pts < desiredMin) {
+        const deficit = (desiredMin - pts) / 5;
+        roleOrderPenalty += deficit * 1.8 + deficit * deficit * 1.6;
+      }
+      const maxCapPts = Math.max(lMax + 10, lMin + 10);
+      if (pts > maxCapPts) {
+        const over = (pts - maxCapPts) / 5;
+        roleOrderPenalty += over * 4.2 + over * over * 3.5;
+      }
+      if (pts - lAvg > 10) {
+        const overAvg = (pts - lAvg - 10) / 5;
+        roleOrderPenalty += overAvg * 3.5 + overAvg * overAvg * 2.5;
+      }
+    }
+
+    if (singleCycleChecks.length > 0) {
+      let multiSumPts = 0;
+      let multiSumCap = 0;
+      for (let i = 0; i < multiShiftStdIdx.length; i++) {
+        const mm = multiShiftStdIdx[i];
+        multiSumPts += effPtsScratch[mm];
+        multiSumCap += mCap[mm];
+      }
+      const multiAvgPts = multiSumPts / multiShiftStdIdx.length;
+      const multiAvgCap = multiSumCap / multiShiftStdIdx.length;
+
+      for (let i = 0; i < singleCycleChecks.length; i++) {
+        const { mIdx, maxPtsRatio, capRatio } = singleCycleChecks[i];
+        const cap = mCap[mIdx];
+        const pts = effPtsScratch[mIdx];
+        const desiredMaxSinglePts = multiAvgPts * maxPtsRatio;
+        if (pts > desiredMaxSinglePts) {
+          const overPts = (pts - desiredMaxSinglePts) / 5;
+          roleOrderPenalty += overPts * 2.6 + overPts * overPts * 1.8;
+        }
+        if (pts >= multiAvgPts - 10) {
+          roleOrderPenalty += ((pts - (multiAvgPts - 10)) / 5) * 3.2;
+        }
+        const desiredMaxCap = Math.max(2, Math.floor(multiAvgCap * capRatio));
+        if (cap > desiredMaxCap) {
+          const overCap = cap - desiredMaxCap;
+          roleOrderPenalty += overCap * 3.2 + overCap * overCap * 1.5;
+        }
+        if (cap < 2 && multiAvgCap >= 4) {
+          roleOrderPenalty += (2 - cap) * 4.5;
+        }
+      }
+    }
+
+    if (twoNoCa3CheckIdx.length > 0) {
+      const targetMaxNonCa3Cap = Math.max(1, peerAvgCap - 0.8);
+      for (let i = 0; i < twoNoCa3CheckIdx.length; i++) {
+        const cap = mCap[twoNoCa3CheckIdx[i]];
+        if (cap > targetMaxNonCa3Cap) {
+          roleOrderPenalty += (cap - targetMaxNonCa3Cap) * 2.4;
+        }
+      }
+    }
+
+    if (newLessCheckIdx.length > 0) {
+      let stdCapSum = 0;
+      for (let i = 0; i < allStandardIdx.length; i++) stdCapSum += mCap[allStandardIdx[i]];
+      const stdAvgCap =
+        allStandardIdx.length > 0 ? stdCapSum / allStandardIdx.length : peerAvgCap;
+      const desiredMaxCap =
+        stdAvgCap >= 6
+          ? Math.max(2, Math.min(Math.floor(stdAvgCap * 0.52), Math.floor(stdAvgCap - 3)))
+          : stdAvgCap >= 4
+            ? Math.max(1, Math.min(Math.floor(stdAvgCap * 0.55), Math.floor(stdAvgCap - 2)))
+            : 1;
+      const minNewCap = stdAvgCap >= 7 ? 3 : stdAvgCap >= 4 ? 2 : 1;
+
+      for (let i = 0; i < newLessCheckIdx.length; i++) {
+        const cap = mCap[newLessCheckIdx[i]];
+        if (cap > desiredMaxCap) {
+          const excessCap = cap - desiredMaxCap;
+          roleOrderPenalty += excessCap * 6.5 + excessCap * excessCap * 3.5;
+        }
+        if (cap < minNewCap) {
+          roleOrderPenalty += (minNewCap - cap) * 6.0;
+        }
+      }
+    }
+
+    const capSpreadPenalty =
+      mainCapSpread > 1
+        ? (mainCapSpread - 1) * 1.4 + (mainCapSpread - 1) * (mainCapSpread - 1) * 0.8
+        : mainCapSpread * 0.25;
+
+    return (
+      capWeightFactor * (capDeviationCost * 1.7 + capSpreadPenalty) +
+      pointWeightFactor * (pointDeviationCost * 1.3 + spreadCost) +
+      concSum +
+      shiftSum +
+      roleOrderPenalty
+    );
+  };
+
+  return {
+    M,
+    C,
+    useShifts,
+    activeMembers,
+    allMembers,
+    campaigns,
+    greedyOrder,
+    greedyCapWeightFactor,
+    greedyPointWeightFactor,
+    mTargetCap,
+    mTargetPts,
+    mAvgCap,
+    mAvgPts,
+    mRolloverDelta,
+    bridgeEligibleIdx,
+    cPts,
+    cIdeal,
+    cSmallFlag,
+    cCat,
+    cRemainingNeeded,
+    cEligIdx,
+    cUnlockedEligIdx,
+    cEligMask,
+    cLockedMask,
+    cShiftUnitPen,
+    cShiftGreedyCost,
+    lockedInitMatrix,
+    lockedInitCaps,
+    lockedInitPts,
+    evalFast,
+  };
+}
+
+function buildMatrixObjectFromFlat(flatMat, model) {
+  const { C, M, campaigns, activeMembers, allMembers, lockedInitMatrix } = model;
+  const matrix = createEmptyMatrix(campaigns, allMembers);
+
+  for (let c = 0; c < C; c++) {
+    const campId = campaigns[c].id;
+    const row = matrix[campId];
+    for (let m = 0; m < M; m++) {
+      row[activeMembers[m].id] = flatMat[c * M + m];
+    }
+    // Preserve locked values for inactive/unavailable members if any existed
+    if (lockedInitMatrix.length > 0) {
+      for (const mem of allMembers) {
+        if (row[mem.id] === undefined) row[mem.id] = 0;
+      }
+    }
+  }
+  return matrix;
+}
+
+function runFastGreedyAndBasicPolish(model, seed) {
+  const {
+    M,
+    C,
+    useShifts,
+    greedyOrder,
+    greedyCapWeightFactor,
+    greedyPointWeightFactor,
+    mTargetCap,
+    mTargetPts,
+    mAvgCap,
+    mAvgPts,
+    cPts,
+    cIdeal,
+    cSmallFlag,
+    cCat,
+    cRemainingNeeded,
+    cEligIdx,
+    cUnlockedEligIdx,
+    cEligMask,
+    cLockedMask,
+    cShiftUnitPen,
+    cShiftGreedyCost,
+    lockedInitMatrix,
+    lockedInitCaps,
+    lockedInitPts,
+    evalFast,
+  } = model;
+
+  const rng = createRng(seed);
+  const mat = new Int32Array(lockedInitMatrix);
+  const mCap = new Int32Array(lockedInitCaps);
+  const mPts = new Float64Array(lockedInitPts);
+
+  // Phase 1: Fast randomized greedy unit assignment
+  for (let oi = 0; oi < greedyOrder.length; oi++) {
+    const c = greedyOrder[oi];
+    const remainingNeeded = cRemainingNeeded[c];
+    const unlocked = cUnlockedEligIdx[c];
+    const uLen = unlocked.length;
+    if (remainingNeeded === 0 || uLen === 0) continue;
+
+    const pts = cPts[c];
+    const idealPerCamp = cIdeal[c];
+    const rowBase = c * M;
 
     for (let unit = 0; unit < remainingNeeded; unit++) {
-      let bestMember = unlockedEligible[0];
+      let bestM = unlocked[0];
       let bestScore = Infinity;
 
-      for (const mem of unlockedEligible) {
-        const target = targetsByMemberId[mem.id];
-        const nextCap = memberCaps[mem.id] + 1;
-        const nextPts = memberPoints[mem.id] + camp.pointsPerCap;
-        const currentInCamp = matrix[camp.id][mem.id];
-
-        const capRatio = (nextCap - target.targetCap) / Math.max(1, target.avgCap);
-        const ptsRatio = (nextPts - target.targetPoints) / Math.max(1, target.avgPoints);
-        const campSpreadPenalty = (currentInCamp + 1 - idealPerCamp) * 0.4;
-        const shiftCost = useShifts
-          ? (1 - getShiftAffinity(camp.capHour, effectiveShiftsByMemberId[mem.id])) * 0.95
-          : 0;
+      for (let i = 0; i < uLen; i++) {
+        const m = unlocked[i];
+        const cellIdx = rowBase + m;
+        const capRatio = (mCap[m] + 1 - mTargetCap[m]) / mAvgCap[m];
+        const ptsRatio = (mPts[m] + pts - mTargetPts[m]) / mAvgPts[m];
+        const campSpreadPenalty = (mat[cellIdx] + 1 - idealPerCamp) * 0.4;
+        const shiftCost = cShiftGreedyCost[cellIdx];
         const tieNoise = rng() * 0.04;
 
         const score =
-          capWeightFactor * capRatio +
-          pointWeightFactor * ptsRatio +
+          greedyCapWeightFactor * capRatio +
+          greedyPointWeightFactor * ptsRatio +
           campSpreadPenalty +
           shiftCost +
           tieNoise;
 
         if (score < bestScore) {
           bestScore = score;
-          bestMember = mem;
+          bestM = m;
         }
       }
 
-      matrix[camp.id][bestMember.id] += 1;
-      memberCaps[bestMember.id] += 1;
-      memberPoints[bestMember.id] += camp.pointsPerCap;
+      mat[rowBase + bestM] += 1;
+      mCap[bestM] += 1;
+      mPts[bestM] += pts;
     }
   }
 
-  let currentCost = evaluateCandidateCost(
-    matrix,
-    campaigns,
-    activeMembers,
-    eligibleByCampaignId,
-    targetsByMemberId,
-    effectiveShiftsByMemberId,
-    config
-  );
+  // Compute initial concentration & shift totals once
+  let concSum = 0;
+  let shiftSum = 0;
+  for (let c = 0; c < C; c++) {
+    const elig = cEligIdx[c];
+    const ideal = cIdeal[c];
+    const smallFlag = cSmallFlag[c];
+    const rowBase = c * M;
+    for (let i = 0; i < elig.length; i++) {
+      const m = elig[i];
+      const cellIdx = rowBase + m;
+      const qty = mat[cellIdx];
+      concSum += cellConcPenalty(ideal, smallFlag, qty);
+      if (useShifts && qty > 0) {
+        shiftSum += qty * cShiftUnitPen[cellIdx];
+      }
+    }
+  }
 
-  const evalCurrent = () =>
-    evaluateCandidateCost(
-      matrix,
-      campaigns,
-      activeMembers,
-      eligibleByCampaignId,
-      targetsByMemberId,
-      effectiveShiftsByMemberId,
-      config
-    );
+  let currentCost = evalFast(mCap, mPts, concSum, shiftSum);
 
-  // Phase 2: Iterative Local Search (1-transfer, 1-for-1 cross swap, 2-for-1 swap, and 2-pair bridge)
-  for (let pass = 0; pass < 10; pass++) {
+  // Stage A local search: fast 2A (1-transfer) + bounded 2B (cross 1-for-1)
+  const aHolders = new Int32Array(M);
+  const bHolders = new Int32Array(M);
+  const stageAMaxPasses = C > 18 ? 4 : 6;
+  const max2BEvalsPerPass = 3500;
+
+  for (let pass = 0; pass < stageAMaxPasses; pass++) {
     let improved = false;
 
     // 2A: Same-offer 1-CAP transfer
-    for (const camp of campaigns) {
-      const eligible = eligibleByCampaignId[camp.id];
-      if (eligible.length < 2) continue;
+    for (let c = 0; c < C; c++) {
+      const uElig = cUnlockedEligIdx[c];
+      const uLen = uElig.length;
+      if (uLen < 2) continue;
+      const pts = cPts[c];
+      const ideal = cIdeal[c];
+      const smallFlag = cSmallFlag[c];
+      const rowBase = c * M;
 
-      for (let i = 0; i < eligible.length; i++) {
-        const a = eligible[i];
-        if (isCellLocked(lockedCells, camp.id, a.id) || matrix[camp.id][a.id] <= 0) continue;
+      for (let i = 0; i < uLen; i++) {
+        const a = uElig[i];
+        const idxA = rowBase + a;
+        if (mat[idxA] <= 0) continue;
 
-        for (let j = 0; j < eligible.length; j++) {
-          if (i === j || matrix[camp.id][a.id] <= 0) continue;
-          const b = eligible[j];
-          if (isCellLocked(lockedCells, camp.id, b.id)) continue;
+        for (let j = 0; j < uLen; j++) {
+          if (i === j) continue;
+          const qA = mat[idxA];
+          if (qA <= 0) break;
+          const b = uElig[j];
+          const idxB = rowBase + b;
+          const qB = mat[idxB];
 
-          matrix[camp.id][a.id] -= 1;
-          matrix[camp.id][b.id] += 1;
-          const newCost = evalCurrent();
+          const dConc =
+            cellConcPenalty(ideal, smallFlag, qA - 1) -
+            cellConcPenalty(ideal, smallFlag, qA) +
+            cellConcPenalty(ideal, smallFlag, qB + 1) -
+            cellConcPenalty(ideal, smallFlag, qB);
+          const dShift = useShifts ? cShiftUnitPen[idxB] - cShiftUnitPen[idxA] : 0;
+
+          mCap[a] -= 1;
+          mCap[b] += 1;
+          mPts[a] -= pts;
+          mPts[b] += pts;
+
+          const newCost = evalFast(mCap, mPts, concSum + dConc, shiftSum + dShift);
           if (newCost < currentCost - 1e-6) {
+            mat[idxA] = qA - 1;
+            mat[idxB] = qB + 1;
+            concSum += dConc;
+            shiftSum += dShift;
             currentCost = newCost;
             improved = true;
           } else {
-            matrix[camp.id][a.id] += 1;
-            matrix[camp.id][b.id] -= 1;
+            mCap[a] += 1;
+            mCap[b] -= 1;
+            mPts[a] += pts;
+            mPts[b] -= pts;
+          }
+        }
+      }
+    }
+
+    // 2B: Cross-offer 1-for-1 swap (pre-filtered to non-zero unlocked cells)
+    let evalCount2B = 0;
+    outer2B: for (let c1 = 0; c1 < C; c1++) {
+      const uElig1 = cUnlockedEligIdx[c1];
+      if (uElig1.length < 2) continue;
+      const pts1 = cPts[c1];
+      const ideal1 = cIdeal[c1];
+      const small1 = cSmallFlag[c1];
+      const cat1 = cCat[c1];
+      const base1 = c1 * M;
+
+      for (let c2 = c1 + 1; c2 < C; c2++) {
+        const pts2 = cPts[c2];
+        if (pts1 === pts2 && cat1 === cCat[c2]) continue;
+        const uElig2 = cUnlockedEligIdx[c2];
+        if (uElig2.length < 2) continue;
+
+        const ideal2 = cIdeal[c2];
+        const small2 = cSmallFlag[c2];
+        const base2 = c2 * M;
+
+        let aCount = 0;
+        for (let i = 0; i < uElig1.length; i++) {
+          const a = uElig1[i];
+          if (mat[base1 + a] > 0 && cEligMask[base2 + a] && !cLockedMask[base2 + a]) {
+            aHolders[aCount++] = a;
+          }
+        }
+        if (aCount === 0) continue;
+
+        let bCount = 0;
+        for (let j = 0; j < uElig2.length; j++) {
+          const b = uElig2[j];
+          if (mat[base2 + b] > 0 && cEligMask[base1 + b] && !cLockedMask[base1 + b]) {
+            bHolders[bCount++] = b;
+          }
+        }
+        if (bCount === 0) continue;
+
+        const ptsDelta = pts2 - pts1;
+        for (let ai = 0; ai < aCount; ai++) {
+          const a = aHolders[ai];
+          const idx1A = base1 + a;
+          if (mat[idx1A] <= 0) continue;
+          const idx2A = base2 + a;
+
+          for (let bi = 0; bi < bCount; bi++) {
+            const b = bHolders[bi];
+            if (a === b) continue;
+            const q1A = mat[idx1A];
+            if (q1A <= 0) break;
+            const idx2B = base2 + b;
+            const q2B = mat[idx2B];
+            if (q2B <= 0) continue;
+            const idx1B = base1 + b;
+            const q1B = mat[idx1B];
+            const q2A = mat[idx2A];
+
+            const dConc =
+              cellConcPenalty(ideal1, small1, q1A - 1) -
+              cellConcPenalty(ideal1, small1, q1A) +
+              cellConcPenalty(ideal1, small1, q1B + 1) -
+              cellConcPenalty(ideal1, small1, q1B) +
+              cellConcPenalty(ideal2, small2, q2B - 1) -
+              cellConcPenalty(ideal2, small2, q2B) +
+              cellConcPenalty(ideal2, small2, q2A + 1) -
+              cellConcPenalty(ideal2, small2, q2A);
+
+            const dShift = useShifts
+              ? cShiftUnitPen[idx1B] -
+                cShiftUnitPen[idx1A] +
+                cShiftUnitPen[idx2A] -
+                cShiftUnitPen[idx2B]
+              : 0;
+
+            if (ptsDelta === 0 && dConc + dShift >= -1e-9) continue;
+
+            mPts[a] += ptsDelta;
+            mPts[b] -= ptsDelta;
+
+            evalCount2B++;
+            const newCost = evalFast(mCap, mPts, concSum + dConc, shiftSum + dShift);
+            if (newCost < currentCost - 1e-6) {
+              mat[idx1A] = q1A - 1;
+              mat[idx1B] = q1B + 1;
+              mat[idx2B] = q2B - 1;
+              mat[idx2A] = q2A + 1;
+              concSum += dConc;
+              shiftSum += dShift;
+              currentCost = newCost;
+              improved = true;
+            } else {
+              mPts[a] -= ptsDelta;
+              mPts[b] += ptsDelta;
+            }
+            if (evalCount2B >= max2BEvalsPerPass) break outer2B;
+          }
+        }
+      }
+    }
+
+    if (!improved) break;
+  }
+
+  return { mat, mCap, mPts, concSum, shiftSum, cost: currentCost };
+}
+
+function polishTopCandidateDeep(candidate, model) {
+  const {
+    M,
+    C,
+    useShifts,
+    mRolloverDelta,
+    bridgeEligibleIdx,
+    cPts,
+    cIdeal,
+    cSmallFlag,
+    cCat,
+    cEligMask,
+    cLockedMask,
+    cUnlockedEligIdx,
+    cShiftUnitPen,
+    evalFast,
+  } = model;
+
+  const { mat, mCap, mPts } = candidate;
+  let { concSum, shiftSum, cost: currentCost } = candidate;
+
+  const aHolders = new Int32Array(M);
+  const bHolders = new Int32Array(M);
+  const maxDeepPasses = 6;
+
+  for (let pass = 0; pass < maxDeepPasses; pass++) {
+    let improved = false;
+
+    // 2A: Same-offer 1-CAP transfer
+    for (let c = 0; c < C; c++) {
+      const uElig = cUnlockedEligIdx[c];
+      const uLen = uElig.length;
+      if (uLen < 2) continue;
+      const pts = cPts[c];
+      const ideal = cIdeal[c];
+      const smallFlag = cSmallFlag[c];
+      const rowBase = c * M;
+
+      for (let i = 0; i < uLen; i++) {
+        const a = uElig[i];
+        const idxA = rowBase + a;
+        if (mat[idxA] <= 0) continue;
+
+        for (let j = 0; j < uLen; j++) {
+          if (i === j) continue;
+          const qA = mat[idxA];
+          if (qA <= 0) break;
+          const b = uElig[j];
+          const idxB = rowBase + b;
+          const qB = mat[idxB];
+
+          const dConc =
+            cellConcPenalty(ideal, smallFlag, qA - 1) -
+            cellConcPenalty(ideal, smallFlag, qA) +
+            cellConcPenalty(ideal, smallFlag, qB + 1) -
+            cellConcPenalty(ideal, smallFlag, qB);
+          const dShift = useShifts ? cShiftUnitPen[idxB] - cShiftUnitPen[idxA] : 0;
+
+          mCap[a] -= 1;
+          mCap[b] += 1;
+          mPts[a] -= pts;
+          mPts[b] += pts;
+
+          const newCost = evalFast(mCap, mPts, concSum + dConc, shiftSum + dShift);
+          if (newCost < currentCost - 1e-6) {
+            mat[idxA] = qA - 1;
+            mat[idxB] = qB + 1;
+            concSum += dConc;
+            shiftSum += dShift;
+            currentCost = newCost;
+            improved = true;
+          } else {
+            mCap[a] += 1;
+            mCap[b] -= 1;
+            mPts[a] += pts;
+            mPts[b] -= pts;
           }
         }
       }
     }
 
     // 2B: Cross-offer 1-for-1 swap
-    for (let c1Idx = 0; c1Idx < campaigns.length; c1Idx++) {
-      const c1 = campaigns[c1Idx];
-      const elig1 = eligibleByCampaignId[c1.id];
-      if (elig1.length < 2) continue;
+    let evalCount2B = 0;
+    const max2BEvalsDeep = 8000;
+    outerDeep2B: for (let c1 = 0; c1 < C; c1++) {
+      const uElig1 = cUnlockedEligIdx[c1];
+      if (uElig1.length < 2) continue;
+      const pts1 = cPts[c1];
+      const ideal1 = cIdeal[c1];
+      const small1 = cSmallFlag[c1];
+      const cat1 = cCat[c1];
+      const base1 = c1 * M;
 
-      for (let c2Idx = c1Idx + 1; c2Idx < campaigns.length; c2Idx++) {
-        const c2 = campaigns[c2Idx];
-        if (
-          c1.pointsPerCap === c2.pointsPerCap &&
-          getCampaignTimeBucket(c1.capHour) === getCampaignTimeBucket(c2.capHour)
-        ) {
-          continue;
+      for (let c2 = c1 + 1; c2 < C; c2++) {
+        const pts2 = cPts[c2];
+        if (pts1 === pts2 && cat1 === cCat[c2]) continue;
+        const uElig2 = cUnlockedEligIdx[c2];
+        if (uElig2.length < 2) continue;
+
+        const ideal2 = cIdeal[c2];
+        const small2 = cSmallFlag[c2];
+        const base2 = c2 * M;
+
+        let aCount = 0;
+        for (let i = 0; i < uElig1.length; i++) {
+          const a = uElig1[i];
+          if (mat[base1 + a] > 0 && cEligMask[base2 + a] && !cLockedMask[base2 + a]) {
+            aHolders[aCount++] = a;
+          }
         }
-        const elig2Set = new Set(eligibleByCampaignId[c2.id].map((m) => m.id));
+        if (aCount === 0) continue;
 
-        for (let i = 0; i < elig1.length; i++) {
-          const a = elig1[i];
-          if (isCellLocked(lockedCells, c1.id, a.id) || isCellLocked(lockedCells, c2.id, a.id)) continue;
-          if (!elig2Set.has(a.id) || matrix[c1.id][a.id] <= 0) continue;
+        let bCount = 0;
+        for (let j = 0; j < uElig2.length; j++) {
+          const b = uElig2[j];
+          if (mat[base2 + b] > 0 && cEligMask[base1 + b] && !cLockedMask[base1 + b]) {
+            bHolders[bCount++] = b;
+          }
+        }
+        if (bCount === 0) continue;
 
-          for (let j = 0; j < elig1.length; j++) {
-            if (i === j || matrix[c1.id][a.id] <= 0) continue;
-            const b = elig1[j];
-            if (isCellLocked(lockedCells, c1.id, b.id) || isCellLocked(lockedCells, c2.id, b.id)) continue;
-            if (!elig2Set.has(b.id) || matrix[c2.id][b.id] <= 0) continue;
+        const ptsDelta = pts2 - pts1;
+        for (let ai = 0; ai < aCount; ai++) {
+          const a = aHolders[ai];
+          const idx1A = base1 + a;
+          if (mat[idx1A] <= 0) continue;
+          const idx2A = base2 + a;
 
-            matrix[c1.id][a.id] -= 1;
-            matrix[c1.id][b.id] += 1;
-            matrix[c2.id][b.id] -= 1;
-            matrix[c2.id][a.id] += 1;
+          for (let bi = 0; bi < bCount; bi++) {
+            const b = bHolders[bi];
+            if (a === b) continue;
+            const q1A = mat[idx1A];
+            if (q1A <= 0) break;
+            const idx2B = base2 + b;
+            const q2B = mat[idx2B];
+            if (q2B <= 0) continue;
+            const idx1B = base1 + b;
+            const q1B = mat[idx1B];
+            const q2A = mat[idx2A];
 
-            const newCost = evalCurrent();
+            const dConc =
+              cellConcPenalty(ideal1, small1, q1A - 1) -
+              cellConcPenalty(ideal1, small1, q1A) +
+              cellConcPenalty(ideal1, small1, q1B + 1) -
+              cellConcPenalty(ideal1, small1, q1B) +
+              cellConcPenalty(ideal2, small2, q2B - 1) -
+              cellConcPenalty(ideal2, small2, q2B) +
+              cellConcPenalty(ideal2, small2, q2A + 1) -
+              cellConcPenalty(ideal2, small2, q2A);
+
+            const dShift = useShifts
+              ? cShiftUnitPen[idx1B] -
+                cShiftUnitPen[idx1A] +
+                cShiftUnitPen[idx2A] -
+                cShiftUnitPen[idx2B]
+              : 0;
+
+            if (ptsDelta === 0 && dConc + dShift >= -1e-9) continue;
+
+            mPts[a] += ptsDelta;
+            mPts[b] -= ptsDelta;
+
+            evalCount2B++;
+            const newCost = evalFast(mCap, mPts, concSum + dConc, shiftSum + dShift);
             if (newCost < currentCost - 1e-6) {
+              mat[idx1A] = q1A - 1;
+              mat[idx1B] = q1B + 1;
+              mat[idx2B] = q2B - 1;
+              mat[idx2A] = q2A + 1;
+              concSum += dConc;
+              shiftSum += dShift;
               currentCost = newCost;
               improved = true;
             } else {
-              matrix[c1.id][a.id] += 1;
-              matrix[c1.id][b.id] -= 1;
-              matrix[c2.id][b.id] += 1;
-              matrix[c2.id][a.id] -= 1;
+              mPts[a] -= ptsDelta;
+              mPts[b] += ptsDelta;
             }
+            if (evalCount2B >= max2BEvalsDeep) break outerDeep2B;
           }
         }
       }
     }
 
-    // 2C: 2-for-1 cross swap (e.g., 1 high-pt CAP <-> 2 low-pt CAP) to equalize points across non-divisible tiers
-    if (!improved && campaigns.length >= 2) {
-      outer21: for (const cHigh of campaigns) {
-        const eligH = eligibleByCampaignId[cHigh.id];
-        if (eligH.length < 2) continue;
-        for (const cLow of campaigns) {
-          if (cHigh.id === cLow.id || cHigh.pointsPerCap <= cLow.pointsPerCap) continue;
-          const eligLSet = new Set(eligibleByCampaignId[cLow.id].map((m) => m.id));
+    // 2C: 2-for-1 cross swap (e.g., 1 high-pt CAP <-> 2 low-pt CAP)
+    if (!improved && C >= 2) {
+      let evalBudget2C = 1200;
+      outer21: for (let cH = 0; cH < C; cH++) {
+        const uH = cUnlockedEligIdx[cH];
+        if (uH.length < 2) continue;
+        const ptsH = cPts[cH];
+        const idealH = cIdeal[cH];
+        const smallH = cSmallFlag[cH];
+        const baseH = cH * M;
 
-          for (const a of eligH) {
-            if (isCellLocked(lockedCells, cHigh.id, a.id) || isCellLocked(lockedCells, cLow.id, a.id)) continue;
-            if (!eligLSet.has(a.id) || matrix[cHigh.id][a.id] < 1) continue;
+        let aCount = 0;
+        for (let i = 0; i < uH.length; i++) {
+          const a = uH[i];
+          if (mat[baseH + a] >= 1) aHolders[aCount++] = a;
+        }
+        if (aCount === 0) continue;
 
-            for (const b of eligH) {
-              if (a.id === b.id || !eligLSet.has(b.id)) continue;
-              if (isCellLocked(lockedCells, cHigh.id, b.id) || isCellLocked(lockedCells, cLow.id, b.id)) continue;
-              if (matrix[cLow.id][b.id] < 2) continue;
+        for (let cL = 0; cL < C; cL++) {
+          if (cH === cL || ptsH <= cPts[cL]) continue;
+          const uL = cUnlockedEligIdx[cL];
+          if (uL.length < 2) continue;
+          const ptsL = cPts[cL];
+          const idealL = cIdeal[cL];
+          const smallL = cSmallFlag[cL];
+          const baseL = cL * M;
 
-              matrix[cHigh.id][a.id] -= 1;
-              matrix[cHigh.id][b.id] += 1;
-              matrix[cLow.id][b.id] -= 2;
-              matrix[cLow.id][a.id] += 2;
+          let bCount = 0;
+          for (let j = 0; j < uL.length; j++) {
+            const b = uL[j];
+            if (mat[baseL + b] >= 2 && cEligMask[baseH + b] && !cLockedMask[baseH + b]) {
+              bHolders[bCount++] = b;
+            }
+          }
+          if (bCount === 0) continue;
 
-              const newCost = evalCurrent();
+          const ptsDeltaA = 2 * ptsL - ptsH;
+          const ptsDeltaB = ptsH - 2 * ptsL;
+
+          for (let ai = 0; ai < aCount; ai++) {
+            const a = aHolders[ai];
+            if (!cEligMask[baseL + a] || cLockedMask[baseL + a]) continue;
+            const idxHA = baseH + a;
+            const qHA = mat[idxHA];
+            const idxLA = baseL + a;
+            const qLA = mat[idxLA];
+
+            for (let bi = 0; bi < bCount; bi++) {
+              const b = bHolders[bi];
+              if (a === b) continue;
+              const idxHB = baseH + b;
+              const idxLB = baseL + b;
+              const qHB = mat[idxHB];
+              const qLB = mat[idxLB];
+
+              const dConc =
+                cellConcPenalty(idealH, smallH, qHA - 1) -
+                cellConcPenalty(idealH, smallH, qHA) +
+                cellConcPenalty(idealH, smallH, qHB + 1) -
+                cellConcPenalty(idealH, smallH, qHB) +
+                cellConcPenalty(idealL, smallL, qLB - 2) -
+                cellConcPenalty(idealL, smallL, qLB) +
+                cellConcPenalty(idealL, smallL, qLA + 2) -
+                cellConcPenalty(idealL, smallL, qLA);
+
+              const dShift = useShifts
+                ? cShiftUnitPen[idxHB] -
+                  cShiftUnitPen[idxHA] +
+                  2 * (cShiftUnitPen[idxLA] - cShiftUnitPen[idxLB])
+                : 0;
+
+              mCap[a] += 1;
+              mCap[b] -= 1;
+              mPts[a] += ptsDeltaA;
+              mPts[b] += ptsDeltaB;
+
+              evalBudget2C--;
+              const newCost = evalFast(mCap, mPts, concSum + dConc, shiftSum + dShift);
               if (newCost < currentCost - 1e-6) {
+                mat[idxHA] = qHA - 1;
+                mat[idxHB] = qHB + 1;
+                mat[idxLB] = qLB - 2;
+                mat[idxLA] = qLA + 2;
+                concSum += dConc;
+                shiftSum += dShift;
                 currentCost = newCost;
                 improved = true;
                 break outer21;
               }
 
-              matrix[cHigh.id][a.id] += 1;
-              matrix[cHigh.id][b.id] -= 1;
-              matrix[cLow.id][b.id] += 2;
-              matrix[cLow.id][a.id] -= 2;
+              mCap[a] -= 1;
+              mCap[b] += 1;
+              mPts[a] -= ptsDeltaA;
+              mPts[b] -= ptsDeltaB;
+              if (evalBudget2C <= 0) break outer21;
             }
           }
         }
       }
     }
 
-    // 2D: 2-pair intermediate bridge swap (high -> mid -> low) to close residual 5-15pt gaps
-    if (!improved && campaigns.length >= 2 && activeMembers.length >= 3) {
-      const ptsMap = {};
-      for (const m of activeMembers) {
-        let sum = Number(config.useRolloverFairness ? config.rolloverOffsets?.[m.id] : 0) || 0;
-        for (const c of campaigns) sum += (matrix[c.id][m.id] || 0) * c.pointsPerCap;
-        ptsMap[m.id] = sum;
-      }
-      const sorted = [...activeMembers].sort((a, b) => ptsMap[b.id] - ptsMap[a.id]);
-      const highList = sorted.slice(0, Math.min(2, sorted.length));
-      const lowList = sorted.slice(Math.max(0, sorted.length - 2));
+    // 2D: 2-pair intermediate bridge swap (high -> mid -> low) to close residual >10pt gaps
+    if (!improved && C >= 2 && bridgeEligibleIdx.length >= 3) {
+      const sortedBridge = [...bridgeEligibleIdx].sort(
+        (a, b) => mPts[b] + mRolloverDelta[b] - (mPts[a] + mRolloverDelta[a])
+      );
+      const highList = sortedBridge.slice(0, Math.min(2, sortedBridge.length));
+      const lowList = sortedBridge.slice(Math.max(0, sortedBridge.length - 2));
+      let evalBudget = 100;
 
       outerBridge: for (const highM of highList) {
         for (const lowM of lowList) {
-          if (highM.id === lowM.id) continue;
-          for (const mid of activeMembers) {
-            if (mid.id === highM.id || mid.id === lowM.id) continue;
-            for (const c1 of campaigns) {
-              if (isCellLocked(lockedCells, c1.id, highM.id) || isCellLocked(lockedCells, c1.id, mid.id)) continue;
-              if (matrix[c1.id][highM.id] <= 0 || !eligibleByCampaignId[c1.id].some((m) => m.id === mid.id)) continue;
-              for (const c2 of campaigns) {
-                if (c1.id === c2.id || c2.pointsPerCap >= c1.pointsPerCap) continue;
-                if (isCellLocked(lockedCells, c2.id, mid.id) || isCellLocked(lockedCells, c2.id, highM.id)) continue;
-                if (matrix[c2.id][mid.id] <= 0 || !eligibleByCampaignId[c2.id].some((m) => m.id === highM.id)) continue;
+          if (highM === lowM) continue;
+          const effHigh = mPts[highM] + mRolloverDelta[highM];
+          const effLow = mPts[lowM] + mRolloverDelta[lowM];
+          if (effHigh - effLow <= 5) continue;
 
-                matrix[c1.id][highM.id] -= 1;
-                matrix[c1.id][mid.id] += 1;
-                matrix[c2.id][mid.id] -= 1;
-                matrix[c2.id][highM.id] += 1;
+          for (const mid of bridgeEligibleIdx) {
+            if (mid === highM || mid === lowM) continue;
 
-                for (const c3 of campaigns) {
-                  if (isCellLocked(lockedCells, c3.id, mid.id) || isCellLocked(lockedCells, c3.id, lowM.id)) continue;
-                  if (matrix[c3.id][mid.id] <= 0 || !eligibleByCampaignId[c3.id].some((m) => m.id === lowM.id)) continue;
-                  for (const c4 of campaigns) {
-                    if (c3.id === c4.id || c4.pointsPerCap >= c3.pointsPerCap) continue;
-                    if (isCellLocked(lockedCells, c4.id, lowM.id) || isCellLocked(lockedCells, c4.id, mid.id)) continue;
-                    if (matrix[c4.id][lowM.id] <= 0 || !eligibleByCampaignId[c4.id].some((m) => m.id === mid.id)) continue;
+            for (let c1 = 0; c1 < C; c1++) {
+              const b1 = c1 * M;
+              if (cLockedMask[b1 + highM] || cLockedMask[b1 + mid]) continue;
+              if (mat[b1 + highM] <= 0 || !cEligMask[b1 + mid]) continue;
 
-                    matrix[c3.id][mid.id] -= 1;
-                    matrix[c3.id][lowM.id] += 1;
-                    matrix[c4.id][lowM.id] -= 1;
-                    matrix[c4.id][mid.id] += 1;
+              for (let c2 = 0; c2 < C; c2++) {
+                if (c1 === c2 || cPts[c2] >= cPts[c1]) continue;
+                const b2 = c2 * M;
+                if (cLockedMask[b2 + mid] || cLockedMask[b2 + highM]) continue;
+                if (mat[b2 + mid] <= 0 || !cEligMask[b2 + highM]) continue;
 
-                    const newCost = evalCurrent();
+                // Apply first pair (c1: highM -> mid, c2: mid -> highM)
+                const q1H = mat[b1 + highM];
+                const q1M = mat[b1 + mid];
+                const q2M = mat[b2 + mid];
+                const q2H = mat[b2 + highM];
+                mat[b1 + highM] = q1H - 1;
+                mat[b1 + mid] = q1M + 1;
+                mat[b2 + mid] = q2M - 1;
+                mat[b2 + highM] = q2H + 1;
+
+                const dP12 = cPts[c1] - cPts[c2];
+                mPts[highM] -= dP12;
+                mPts[mid] += dP12;
+
+                const dConc12 =
+                  cellConcPenalty(cIdeal[c1], cSmallFlag[c1], q1H - 1) -
+                  cellConcPenalty(cIdeal[c1], cSmallFlag[c1], q1H) +
+                  cellConcPenalty(cIdeal[c1], cSmallFlag[c1], q1M + 1) -
+                  cellConcPenalty(cIdeal[c1], cSmallFlag[c1], q1M) +
+                  cellConcPenalty(cIdeal[c2], cSmallFlag[c2], q2M - 1) -
+                  cellConcPenalty(cIdeal[c2], cSmallFlag[c2], q2M) +
+                  cellConcPenalty(cIdeal[c2], cSmallFlag[c2], q2H + 1) -
+                  cellConcPenalty(cIdeal[c2], cSmallFlag[c2], q2H);
+
+                const dShift12 = useShifts
+                  ? cShiftUnitPen[b1 + mid] -
+                    cShiftUnitPen[b1 + highM] +
+                    cShiftUnitPen[b2 + highM] -
+                    cShiftUnitPen[b2 + mid]
+                  : 0;
+
+                for (let c3 = 0; c3 < C; c3++) {
+                  const b3 = c3 * M;
+                  if (cLockedMask[b3 + mid] || cLockedMask[b3 + lowM]) continue;
+                  if (mat[b3 + mid] <= 0 || !cEligMask[b3 + lowM]) continue;
+
+                  for (let c4 = 0; c4 < C; c4++) {
+                    if (c3 === c4 || cPts[c4] >= cPts[c3]) continue;
+                    const b4 = c4 * M;
+                    if (cLockedMask[b4 + lowM] || cLockedMask[b4 + mid]) continue;
+                    if (mat[b4 + lowM] <= 0 || !cEligMask[b4 + mid]) continue;
+
+                    const q3M = mat[b3 + mid];
+                    const q3L = mat[b3 + lowM];
+                    const q4L = mat[b4 + lowM];
+                    const q4M = mat[b4 + mid];
+
+                    const dP34 = cPts[c3] - cPts[c4];
+                    mPts[mid] -= dP34;
+                    mPts[lowM] += dP34;
+
+                    const dConc34 =
+                      cellConcPenalty(cIdeal[c3], cSmallFlag[c3], q3M - 1) -
+                      cellConcPenalty(cIdeal[c3], cSmallFlag[c3], q3M) +
+                      cellConcPenalty(cIdeal[c3], cSmallFlag[c3], q3L + 1) -
+                      cellConcPenalty(cIdeal[c3], cSmallFlag[c3], q3L) +
+                      cellConcPenalty(cIdeal[c4], cSmallFlag[c4], q4L - 1) -
+                      cellConcPenalty(cIdeal[c4], cSmallFlag[c4], q4L) +
+                      cellConcPenalty(cIdeal[c4], cSmallFlag[c4], q4M + 1) -
+                      cellConcPenalty(cIdeal[c4], cSmallFlag[c4], q4M);
+
+                    const dShift34 = useShifts
+                      ? cShiftUnitPen[b3 + lowM] -
+                        cShiftUnitPen[b3 + mid] +
+                        cShiftUnitPen[b4 + mid] -
+                        cShiftUnitPen[b4 + lowM]
+                      : 0;
+
+                    evalBudget--;
+                    const totalConc = concSum + dConc12 + dConc34;
+                    const totalShift = shiftSum + dShift12 + dShift34;
+                    const newCost = evalFast(mCap, mPts, totalConc, totalShift);
                     if (newCost < currentCost - 1e-6) {
+                      mat[b3 + mid] = q3M - 1;
+                      mat[b3 + lowM] = q3L + 1;
+                      mat[b4 + lowM] = q4L - 1;
+                      mat[b4 + mid] = q4M + 1;
+                      concSum = totalConc;
+                      shiftSum = totalShift;
                       currentCost = newCost;
                       improved = true;
                       break outerBridge;
                     }
 
-                    matrix[c3.id][mid.id] += 1;
-                    matrix[c3.id][lowM.id] -= 1;
-                    matrix[c4.id][lowM.id] += 1;
-                    matrix[c4.id][mid.id] -= 1;
+                    mPts[mid] += dP34;
+                    mPts[lowM] -= dP34;
+                    if (evalBudget <= 0) break;
                   }
+                  if (evalBudget <= 0) break;
                 }
 
-                matrix[c1.id][highM.id] += 1;
-                matrix[c1.id][mid.id] -= 1;
-                matrix[c2.id][mid.id] += 1;
-                matrix[c2.id][highM.id] -= 1;
+                // Revert first pair
+                mat[b1 + highM] = q1H;
+                mat[b1 + mid] = q1M;
+                mat[b2 + mid] = q2M;
+                mat[b2 + highM] = q2H;
+                mPts[highM] += dP12;
+                mPts[mid] -= dP12;
+                if (evalBudget <= 0) break outerBridge;
               }
             }
           }
@@ -1260,7 +2171,7 @@ function runSingleTrial(
     if (!improved) break;
   }
 
-  return { matrix, cost: currentCost };
+  return { mat, cost: currentCost };
 }
 
 /**
@@ -1288,7 +2199,7 @@ export function autoDistributeCaps(
     pointBalanceLevel: config.pointBalanceLevel || 'high',
     useShiftMatching: config.useShiftMatching !== false,
     useRolloverFairness: Boolean(config.useRolloverFairness),
-    optimizationTrials: Math.max(25, Math.min(40, Number(config.optimizationTrials) || 25)),
+    optimizationTrials: Math.max(12, Math.min(30, Number(config.optimizationTrials) || 18)),
   };
 
   if (!Array.isArray(members) || members.length === 0) {
@@ -1365,22 +2276,24 @@ export function autoDistributeCaps(
     }
   }
 
-  const isCa3WorkerById = {};
-  const cycleShiftCountById = {};
-  let ca3Count = 0;
-  let singleShiftCount = 0;
+  const missingShiftWarnings = detectMissingShiftSchedules(members, targetDate);
+
+  const tierInfoById = {};
+  const tierSet = new Set();
+  const singleStrengths = [];
   for (const mem of participatingMembers) {
-    const isCa3 = isMemberCa3Worker(mem, targetDate);
-    const cycleCount = getCapCycleShiftCount(mem, targetDate);
-    isCa3WorkerById[mem.id] = isCa3;
-    cycleShiftCountById[mem.id] = cycleCount;
-    if (isCa3) ca3Count += 1;
-    if (cycleCount === 1) singleShiftCount += 1;
+    const info = getMemberShiftTierInfo(mem, targetDate, campaigns);
+    tierInfoById[mem.id] = info;
+    tierSet.add(info.tier);
+    if (info.tier === 'single_cycle') {
+      singleStrengths.push(info.singleStrength);
+    }
   }
-  const hasMixedCa3Split =
-    safeConfig.useShiftMatching && ca3Count > 0 && ca3Count < participatingMembers.length;
-  const hasMixedShiftCount =
-    safeConfig.useShiftMatching && singleShiftCount > 0 && singleShiftCount < participatingMembers.length;
+  const hasSingleShiftSpread =
+    singleStrengths.length > 1 &&
+    Math.max(...singleStrengths) - Math.min(...singleStrengths) > 0.08;
+  const hasTierSplit =
+    safeConfig.useShiftMatching && (tierSet.size > 1 || hasSingleShiftSpread);
 
   const hasNonZeroRollover =
     safeConfig.useRolloverFairness &&
@@ -1399,10 +2312,8 @@ export function autoDistributeCaps(
   const effectiveConfig = {
     ...safeConfig,
     skipLeaderPriority,
-    hasMixedCa3Split,
-    hasMixedShiftCount,
-    isCa3WorkerById,
-    cycleShiftCountById,
+    hasTierSplit,
+    tierInfoById,
     allDayCapTotal,
     allDayPointsTotal,
     lockedCells,
@@ -1427,65 +2338,80 @@ export function autoDistributeCaps(
     effectiveShiftsByMemberId[mem.id] = getMemberEffectiveShiftsForDay(mem, targetDate);
   }
 
-  // When non-Ca3 members exist, cap their combined target CAP within available all-day capacity (88%)
-  const nonCa3Members = hasMixedCa3Split
-    ? participatingMembers.filter((m) => !isCa3WorkerById[m.id])
-    : [];
-  const maxNonCa3TotalCap = allDayCapTotal * 0.88;
-  const maxNonCa3TotalPts = allDayPointsTotal * 0.88;
-  let rawNonCa3CapSum = 0;
-  let rawNonCa3PtsSum = 0;
-  for (const m of nonCa3Members) {
-    rawNonCa3CapSum += totalCapAll * (capWeights[m.id] / capWeightSum);
-    rawNonCa3PtsSum += totalPointsAll * (pointWeights[m.id] / pointWeightSum);
-  }
-
   const avgCap = totalCapAll / participatingMembers.length;
   const avgPoints = totalPointsAll / participatingMembers.length;
   const avgPtsPerCapGlobal = totalCapAll > 0 ? totalPointsAll / totalCapAll : 25;
   const targetsByMemberId = {};
 
-  if (hasMixedCa3Split && (rawNonCa3CapSum > maxNonCa3TotalCap || rawNonCa3PtsSum > maxNonCa3TotalPts)) {
-    const capScale = rawNonCa3CapSum > 0 ? Math.min(1, maxNonCa3TotalCap / rawNonCa3CapSum) : 1;
-    const ptsScale = rawNonCa3PtsSum > 0 ? Math.min(1, maxNonCa3TotalPts / rawNonCa3PtsSum) : 1;
-    const assignedNonCa3Cap = rawNonCa3CapSum * capScale;
-    const assignedNonCa3Pts = rawNonCa3PtsSum * ptsScale;
-    const ca3Members = participatingMembers.filter((m) => isCa3WorkerById[m.id]);
-    const ca3CwSum = ca3Members.reduce((s, m) => s + capWeights[m.id], 0) || 1;
-    const ca3PwSum = ca3Members.reduce((s, m) => s + pointWeights[m.id], 0) || 1;
+  for (const mem of participatingMembers) {
+    const capShare = capWeights[mem.id] / capWeightSum;
+    const ptsShare = pointWeights[mem.id] / pointWeightSum;
+    const rolloverDelta = safeConfig.useRolloverFairness ? Number(rolloverOffsets[mem.id]) || 0 : 0;
+    targetsByMemberId[mem.id] = {
+      weight: capWeights[mem.id],
+      targetCap: totalCapAll * capShare,
+      targetPoints: Math.max(0, totalPointsAll * ptsShare - rolloverDelta),
+      avgCap,
+      avgPoints,
+    };
+  }
 
+  // Clamp any shift-restricted eligibility group whose combined raw target exceeds 94% of its workable offers
+  if (safeConfig.useShiftMatching) {
+    const profileGroups = new Map();
     for (const mem of participatingMembers) {
-      const rolloverDelta = safeConfig.useRolloverFairness ? Number(rolloverOffsets[mem.id]) || 0 : 0;
-      if (!isCa3WorkerById[mem.id]) {
-        targetsByMemberId[mem.id] = {
-          weight: capWeights[mem.id],
-          targetCap: totalCapAll * (capWeights[mem.id] / capWeightSum) * capScale,
-          targetPoints: Math.max(0, totalPointsAll * (pointWeights[mem.id] / pointWeightSum) * ptsScale - rolloverDelta),
-          avgCap,
-          avgPoints,
-        };
-      } else {
-        targetsByMemberId[mem.id] = {
-          weight: capWeights[mem.id],
-          targetCap: (totalCapAll - assignedNonCa3Cap) * (capWeights[mem.id] / ca3CwSum),
-          targetPoints: Math.max(0, (totalPointsAll - assignedNonCa3Pts) * (pointWeights[mem.id] / ca3PwSum) - rolloverDelta),
-          avgCap,
-          avgPoints,
-        };
+      let workableCap = 0;
+      let workablePts = 0;
+      let hasExcludedOffer = false;
+      const sigParts = [];
+      for (const camp of campaigns) {
+        const cCap = Math.max(0, Math.round(Number(camp.totalCap) || 0));
+        if (cCap <= 0) continue;
+        const canWork = eligibleByCampaignId[camp.id]?.some((e) => e.id === mem.id);
+        sigParts.push(canWork ? '1' : '0');
+        if (canWork) {
+          workableCap += cCap;
+          workablePts += cCap * (Number(camp.pointsPerCap) || 0);
+        } else {
+          hasExcludedOffer = true;
+        }
       }
+      if (!hasExcludedOffer) continue;
+      const sig = sigParts.join('');
+      if (!profileGroups.has(sig)) {
+        profileGroups.set(sig, { members: [], workableCap, workablePts });
+      }
+      profileGroups.get(sig).members.push(mem);
     }
-  } else {
-    for (const mem of participatingMembers) {
-      const capShare = capWeights[mem.id] / capWeightSum;
-      const ptsShare = pointWeights[mem.id] / pointWeightSum;
-      const rolloverDelta = safeConfig.useRolloverFairness ? Number(rolloverOffsets[mem.id]) || 0 : 0;
-      targetsByMemberId[mem.id] = {
-        weight: capWeights[mem.id],
-        targetCap: totalCapAll * capShare,
-        targetPoints: Math.max(0, totalPointsAll * ptsShare - rolloverDelta),
-        avgCap,
-        avgPoints,
-      };
+
+    for (const { members: groupMembers, workableCap, workablePts } of profileGroups.values()) {
+      if (groupMembers.length === 0) continue;
+      const groupIdSet = new Set(groupMembers.map((m) => m.id));
+      const otherMembers = participatingMembers.filter((m) => !groupIdSet.has(m.id));
+      if (otherMembers.length === 0) continue;
+
+      const maxGroupCap = workableCap * 0.94;
+      const maxGroupPts = workablePts * 0.94;
+      const rawGroupCap = groupMembers.reduce((s, m) => s + targetsByMemberId[m.id].targetCap, 0);
+      const rawGroupPts = groupMembers.reduce((s, m) => s + targetsByMemberId[m.id].targetPoints, 0);
+
+      if (rawGroupCap > maxGroupCap || rawGroupPts > maxGroupPts) {
+        const capScale = rawGroupCap > 0 ? Math.min(1, maxGroupCap / rawGroupCap) : 1;
+        const ptsScale = rawGroupPts > 0 ? Math.min(1, maxGroupPts / rawGroupPts) : 1;
+        const freedCap = Math.max(0, rawGroupCap * (1 - capScale));
+        const freedPts = Math.max(0, rawGroupPts * (1 - ptsScale));
+
+        for (const m of groupMembers) {
+          targetsByMemberId[m.id].targetCap *= capScale;
+          targetsByMemberId[m.id].targetPoints *= ptsScale;
+        }
+        const otherCapSum = otherMembers.reduce((s, m) => s + targetsByMemberId[m.id].targetCap, 0) || 1;
+        const otherPtsSum = otherMembers.reduce((s, m) => s + targetsByMemberId[m.id].targetPoints, 0) || 1;
+        for (const m of otherMembers) {
+          targetsByMemberId[m.id].targetCap += freedCap * (targetsByMemberId[m.id].targetCap / otherCapSum);
+          targetsByMemberId[m.id].targetPoints += freedPts * (targetsByMemberId[m.id].targetPoints / otherPtsSum);
+        }
+      }
     }
   }
 
@@ -1529,30 +2455,51 @@ export function autoDistributeCaps(
     }
   }
 
-  const candidates = [];
-  const seenSignatures = new Set();
+  const fastModel = prepareFastModel(
+    campaigns,
+    participatingMembers,
+    members,
+    eligibleByCampaignId,
+    targetsByMemberId,
+    effectiveShiftsByMemberId,
+    effectiveConfig
+  );
+
+  // Stage A: Run multi-start randomized greedy + 2A/2B polish across all trials
+  const stageACandidates = [];
+  const seenStageASigs = new Set();
 
   for (let t = 0; t < safeConfig.optimizationTrials; t++) {
     const trialSeed = (Number(baseSeed) + t * 7919) >>> 0;
-    const trial = runSingleTrial(
-      campaigns,
-      participatingMembers,
-      members,
-      eligibleByCampaignId,
-      targetsByMemberId,
-      effectiveShiftsByMemberId,
-      effectiveConfig,
-      trialSeed
-    );
+    const trial = runFastGreedyAndBasicPolish(fastModel, trialSeed);
+    let sig = '';
+    for (let m = 0; m < fastModel.M; m++) {
+      sig += `${trial.mCap[m]}:${trial.mPts[m]}|`;
+    }
+    if (!seenStageASigs.has(sig)) {
+      seenStageASigs.add(sig);
+      stageACandidates.push(trial);
+    }
+  }
 
-    const stats = computeDistributionStats(trial.matrix, campaigns, members, targetDate);
+  stageACandidates.sort((a, b) => a.cost - b.cost);
+
+  // Stage B: Deep polish (2A + full 2B + 2C + 2D) on the top unique candidates
+  const polishCount = Math.min(4, stageACandidates.length);
+  const candidates = [];
+  const seenFinalSigs = new Set();
+
+  for (let i = 0; i < polishCount; i++) {
+    const polished = polishTopCandidateDeep(stageACandidates[i], fastModel);
+    const matrixObj = buildMatrixObjectFromFlat(polished.mat, fastModel);
+    const stats = computeDistributionStats(matrixObj, campaigns, members, targetDate);
     const sig = stats.memberStats.map((m) => `${m.totalCap}:${m.totalPoints}:${m.morningCap}`).join('|');
 
-    if (!seenSignatures.has(sig)) {
-      seenSignatures.add(sig);
+    if (!seenFinalSigs.has(sig)) {
+      seenFinalSigs.add(sig);
       candidates.push({
-        matrix: trial.matrix,
-        cost: trial.cost,
+        matrix: matrixObj,
+        cost: polished.cost,
         stats,
       });
     }
@@ -1567,6 +2514,7 @@ export function autoDistributeCaps(
     stats: best.stats,
     cost: best.cost,
     autoEqualizedLeader: skipLeaderPriority,
+    missingShiftWarnings,
     alternatives: candidates.slice(0, 3),
   };
 }

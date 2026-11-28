@@ -351,7 +351,8 @@ export async function parseOffersWithGemini({
     'Quy tắc bắt buộc:',
     '- code: Mã Offer ngắn (ví dụ 1769, 1551, 936 hoặc mã số đầu tiên của offer). Nếu chỉ có ID dài trong Name như "21997905 - ...", dùng mã số đó hoặc khớp với danh sách Offer hiện có nếu trùng.',
     '- name: Tên đầy đủ của offer.',
-    '- capHour: Giờ mở/chốt CAP chung chuẩn hóa dạng "10h", "21h30", "23h" (mặc định "10h" nếu cả ngày hoặc không ghi).',
+    '- openHour: Giờ mở offer chuẩn hóa ("Cả ngày" nếu mở cả ngày/từ sáng, hoặc "20h" / "19h" nếu chỉ mở buổi tối).',
+    '- capHour: Giờ CAP chung (nhóm khác vào làm) chuẩn hóa dạng "10h", "21h30", "23h" (mặc định "10h" nếu cả ngày hoặc không ghi).',
     '- totalCap: Tổng số CAP giao cho cả nhóm (số nguyên >= 0).',
     '- pointsPerCap: Điểm trên mỗi 1 CAP (số nguyên > 0; nếu không ghi và trùng offer cũ thì lấy điểm cũ, nếu mới thì ước lượng 25).',
     '- timeWindow: Mô tả khung giờ thực hiện (ví dụ "10h (Cả ngày)", "23h (19h–12h)").',
@@ -378,6 +379,7 @@ export async function parseOffersWithGemini({
     offers: Array<{
       code: string;
       name: string;
+      openHour: string;
       capHour: string;
       totalCap: number;
       pointsPerCap: number;
@@ -399,6 +401,7 @@ export async function parseOffersWithGemini({
             properties: {
               code: { type: Type.STRING },
               name: { type: Type.STRING },
+              openHour: { type: Type.STRING },
               capHour: { type: Type.STRING },
               totalCap: { type: Type.INTEGER },
               pointsPerCap: { type: Type.INTEGER },
@@ -406,7 +409,7 @@ export async function parseOffersWithGemini({
               eligibilityType: { type: Type.STRING, enum: ['all', 'exclude_new'] },
               note: { type: Type.STRING },
             },
-            required: ['code', 'name', 'capHour', 'totalCap', 'pointsPerCap', 'timeWindow', 'eligibilityType', 'note'],
+            required: ['code', 'name', 'openHour', 'capHour', 'totalCap', 'pointsPerCap', 'timeWindow', 'eligibilityType', 'note'],
           },
         },
       },
@@ -688,8 +691,8 @@ export async function auditDistributionWithGemini({
     `Tổng quan bảng nháp: ${stats.assignedTotalCap}/${stats.expectedTotalCap} CAP, ${stats.assignedTotalPoints} điểm, lệch CAP=${stats.capSpread}, lệch điểm=${stats.pointSpread}.`,
     `Chi tiết từng thành viên hôm nay:\n${JSON.stringify(memberBreakdown)}`,
     `Dữ liệu lịch sử gần đây:\n${JSON.stringify(analyticsDataset)}`,
-    'Hãy đánh giá kỹ: có ai bị dồn nhiều offer giờ muộn/23h liên tiếp không, ai thiếu điểm so với lịch sử 7 ngày không, có người không làm Ca 3 nhưng vẫn ôm nhiều offer tối không.',
-    'Nếu cần điều chỉnh để cân bằng hơn, hãy điền `hasSuggestion=true` và cung cấp `suggestedDirectives` hợp lệ dùng đúng memberId ở trên (chẳng hạn boostMemberIds cho người đang hụt điểm, reduceMemberIds cho người đang vượt điểm, hoặc excludeMemberFromHourBuckets với bucket="evening" nếu người nghỉ Ca 3 bị dính giờ tối) để Leader có thể xem trước và bấm 1 nút áp dụng.',
+    'Hãy đánh giá kỹ: có ai bị dồn nhiều offer giờ muộn/23h liên tiếp không, ai thiếu điểm so với lịch sử 7 ngày không, có người chỉ làm Ca 1 hôm sau bị dính offer 23h hoặc người chỉ làm Ca 2 bị dính offer 20h khác 23h (như 21h30) không (lưu ý offer 23h cho phép cả Ca 2 và Ca 3 ưu tiên Ca 3; offer mở 20h khác 23h cho phép Ca 3 và Ca 1 hôm sau).',
+    'Nếu cần điều chỉnh để cân bằng hơn, hãy điền `hasSuggestion=true` và cung cấp `suggestedDirectives` hợp lệ dùng đúng memberId ở trên (chẳng hạn boostMemberIds cho người đang hụt điểm, reduceMemberIds cho người đang vượt điểm, hoặc excludeMemberFromHourBuckets với bucket="23h" hay "21h30") để Leader có thể xem trước và bấm 1 nút áp dụng.',
   ].join('\n\n');
 
   return generateJsonWithRetry<{

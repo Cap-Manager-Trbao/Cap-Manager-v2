@@ -1,5 +1,5 @@
 import XLSX from 'xlsx-js-style';
-import { computeDistributionStats, sortOffersByPointsDesc } from './capAlgorithm.js';
+import { computeDistributionStats, getOfferOpenHour, sortOffersByPointsDesc } from './capAlgorithm.js';
 
 const COLORS = {
   NAVY_DARK: '0F172A',
@@ -103,6 +103,7 @@ export function buildDistributionWorkbook({ matrix, campaigns, members, dateLabe
   const sheet1Headers = [
     'ID',
     'Name',
+    'Giờ mở',
     'Giờ CAP chung',
     'CAP của nhóm',
     'Point/CAP',
@@ -138,6 +139,7 @@ export function buildDistributionWorkbook({ matrix, campaigns, members, dateLabe
     const row = [
       makeCell(offer.code || '', bodyStyle('center', isAlt, true)),
       makeCell(offer.name || '', bodyStyle('left', isAlt, false)),
+      makeCell(getOfferOpenHour(offer), bodyStyle('center', isAlt, false)),
       makeCell(offer.capHour || '-', bodyStyle('center', isAlt, true)),
       makeCell(Number(offer.totalCap) || 0, bodyStyle('center', isAlt, true)),
       makeCell(`${Number(offer.pointsPerCap) || 0} point`, bodyStyle('center', isAlt, false)),
@@ -154,6 +156,7 @@ export function buildDistributionWorkbook({ matrix, campaigns, members, dateLabe
     makeCell('TỔNG CAP', totalStyle('center')),
     makeCell('Tổng hợp số lượng CAP', totalStyle('left')),
     makeCell('-', totalStyle('center')),
+    makeCell('-', totalStyle('center')),
     makeCell(stats.assignedTotalCap, totalStyle('center')),
     makeCell('-', totalStyle('center')),
     ...members.map((m) => makeCell(stats.memberTotalsMap[m.id]?.totalCap || 0, totalStyle('center'))),
@@ -164,6 +167,7 @@ export function buildDistributionWorkbook({ matrix, campaigns, members, dateLabe
   s1Rows.push([
     makeCell('TỔNG POINT', totalStyle('center')),
     makeCell('Tổng hợp điểm thưởng', totalStyle('left')),
+    makeCell('-', totalStyle('center')),
     makeCell('-', totalStyle('center')),
     makeCell(`${stats.assignedTotalPoints.toLocaleString('vi-VN')} point`, totalStyle('center')),
     makeCell('-', totalStyle('center')),
@@ -182,6 +186,7 @@ export function buildDistributionWorkbook({ matrix, campaigns, members, dateLabe
   ws1['!cols'] = [
     { wch: 12 },
     { wch: 46 },
+    { wch: 12 },
     { wch: 14 },
     { wch: 14 },
     { wch: 13 },
@@ -302,12 +307,13 @@ export function exportDistributionToExcel({ matrix, campaigns, members, dateLabe
 
 export function downloadCampaignTemplateExcel() {
   const wb = XLSX.utils.book_new();
-  const headers = ['ID', 'Name', 'Giờ CAP chung', 'Số CAP', 'Point/CAP', 'Thời gian', 'Điều kiện tham gia', 'Ghi chú'];
+  const headers = ['ID', 'Name', 'Giờ mở offer', 'Giờ CAP chung', 'Số CAP', 'Point/CAP', 'Thời gian', 'Điều kiện tham gia', 'Ghi chú'];
   const rows = [
     headers.map((h) => makeCell(h, headerStyle('center'))),
     [
       makeCell('1551', bodyStyle('center', false, true)),
       makeCell('21997905 - EverydayHealth - Diabetes Snacks', bodyStyle('left', false, false)),
+      makeCell('Cả ngày', bodyStyle('center', false, false)),
       makeCell('10h', bodyStyle('center', false, true)),
       makeCell(12, bodyStyle('center', false, false)),
       makeCell(25, bodyStyle('center', false, false)),
@@ -320,6 +326,7 @@ export function downloadCampaignTemplateExcel() {
   ws['!cols'] = [
     { wch: 12 },
     { wch: 46 },
+    { wch: 14 },
     { wch: 15 },
     { wch: 12 },
     { wch: 12 },
@@ -355,6 +362,7 @@ export function parseCampaignsFromExcelBuffer(arrayBuffer) {
         r['Name'] ?? r['Tên offer'] ?? r['Tên chiến dịch'] ?? r['Ten chien dich'] ?? r['name'] ?? ''
       ).trim();
       const capHour = String(r['Giờ CAP chung'] ?? r['Gio CAP chung'] ?? r['Giờ CAP'] ?? r['capHour'] ?? '10h').trim();
+      const rawOpenHour = String(r['Giờ mở offer'] ?? r['Giờ mở'] ?? r['Gio mo offer'] ?? r['Gio mo'] ?? r['openHour'] ?? '').trim();
       const rawCap = r['Số CAP'] ?? r['So CAP'] ?? r['CAP'] ?? r['CAP của nhóm'] ?? r['totalCap'];
       const rawPts = r['Point/CAP'] ?? r['Điểm/CAP'] ?? r['Diem/CAP'] ?? r['Điểm'] ?? r['pointsPerCap'];
       const timeWindow = String(r['Thời gian'] ?? r['Thoi gian'] ?? r['timeWindow'] ?? 'Cả ngày').trim() || 'Cả ngày';
@@ -378,11 +386,15 @@ export function parseCampaignsFromExcelBuffer(arrayBuffer) {
           ? 'exclude_new'
           : 'all';
 
+      const cleanCapHour = capHour || '10h';
+      const openHour = rawOpenHour || getOfferOpenHour({ capHour: cleanCapHour, timeWindow });
+
       parsed.push({
         id: `offer-${Date.now().toString(36)}-${i}-${Math.random().toString(36).slice(2, 5)}`,
         code: code || `OF-${i + 1}`,
         name: name || `Offer ${code || i + 1}`,
-        capHour: capHour || '10h',
+        openHour,
+        capHour: cleanCapHour,
         totalCap: Math.round(totalCap),
         pointsPerCap: Math.round(pointsPerCap),
         timeWindow,

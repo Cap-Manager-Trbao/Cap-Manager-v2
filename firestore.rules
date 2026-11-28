@@ -58,6 +58,7 @@ service cloud.firestore {
           'telegramInteractiveEnabled',
           'telegramDeadlineReminderTime',
           'telegramDailySummaryTime',
+          'publicAppUrl',
           'aiButlerEnabled',
           'telegramTemplates'
         ])
@@ -76,6 +77,7 @@ service cloud.firestore {
         && (!('telegramInteractiveEnabled' in s) || s.telegramInteractiveEnabled is bool)
         && (!('telegramDeadlineReminderTime' in s) || isValidTimeOrEmpty(s.telegramDeadlineReminderTime))
         && (!('telegramDailySummaryTime' in s) || isValidTimeOrEmpty(s.telegramDailySummaryTime))
+        && (!('publicAppUrl' in s) || (s.publicAppUrl is string && s.publicAppUrl.size() <= 300 && (s.publicAppUrl == '' || s.publicAppUrl.matches('^https?://[^\\s]+$'))))
         && (!('aiButlerEnabled' in s) || s.aiButlerEnabled is bool)
         && (!('telegramTemplates' in s) || isValidTelegramTemplates(s.telegramTemplates));
     }

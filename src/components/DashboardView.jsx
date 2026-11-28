@@ -21,6 +21,7 @@ import {
   ArrowRightLeft,
   Bot,
   Send,
+  Link2,
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
 import {
@@ -44,7 +45,12 @@ import {
   formatGroupDistributionSummaryText,
   formatMemberCapScheduleText,
 } from '../utils/shareText.js';
-import { extractOfferNameCode } from '../utils/telegramMessages.js';
+import {
+  buildDashboardShareLink,
+  extractOfferNameCode,
+  isPrivateAiStudioUrl,
+  resolveAppBaseUrl,
+} from '../utils/telegramMessages.js';
 
 function formatCompactShifts(shiftIds) {
   if (!Array.isArray(shiftIds) || shiftIds.length === 0) return 'Nghỉ';
@@ -97,6 +103,7 @@ export default function DashboardView({
   onCreateTransfer,
   onResolveTransfer,
   onRequestReauth,
+  publicShareBaseUrl = '',
 }) {
   const [focusedMemberId, setFocusedMemberId] = useState(null);
   const [onlyAssignedOffers, setOnlyAssignedOffers] = useState(false);
@@ -328,6 +335,34 @@ export default function DashboardView({
           ? `Đã sao chép tóm tắt chia CAP ${activeGroup?.name || 'nhóm'}.`
           : 'Trình duyệt chặn tự động sao chép. Vui lòng thử lại.'
       );
+    }
+  };
+
+  const handleCopyShareLink = async () => {
+    if (!activeGroup?.id) return;
+    const baseUrl =
+      publicShareBaseUrl ||
+      resolveAppBaseUrl({
+        configuredPublicUrl: settings?.publicAppUrl || '',
+        clientOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+      });
+    const shareUrl = buildDashboardShareLink(baseUrl, activeGroup.id, selectedDate);
+    const ok = await copyTextSafe(shareUrl);
+    if (onNotify) {
+      if (!ok) {
+        onNotify('error', 'Trình duyệt chặn tự động sao chép. Vui lòng thử lại.');
+      } else if (
+        typeof window !== 'undefined' &&
+        isPrivateAiStudioUrl(window.location.origin) &&
+        !settings?.publicAppUrl
+      ) {
+        onNotify(
+          'success',
+          `Đã sao chép link chia sẻ (${shareUrl}). Mẹo: Hãy dán link Render vào Cài đặt hoặc bấm Share trên AI Studio để tránh lỗi 403.`
+        );
+      } else {
+        onNotify('success', `Đã sao chép link xem CAP: ${shareUrl}`);
+      }
     }
   };
 
@@ -926,7 +961,7 @@ export default function DashboardView({
                 {shiftConflicts.unavailableWithCap.length > 0 &&
                   `Có thành viên đang nghỉ chu kỳ vẫn giữ CAP (${shiftConflicts.unavailableWithCap.map((x) => `${x.name}: ${x.cap}`).join(', ')}). `}
                 {shiftConflicts.nonCa3OnEvening.length > 0 &&
-                  `Có thành viên nghỉ Ca 3 hôm nay đang giữ offer 20h+ (${shiftConflicts.nonCa3OnEvening.slice(0, 3).map((x) => `${x.name} - ${x.offerCode}`).join(', ')}).`}
+                  `Có thành viên chưa khớp điều kiện ca cho offer mở 20h+ (${shiftConflicts.nonCa3OnEvening.slice(0, 3).map((x) => `${x.name} - ${x.offerCode}`).join(', ')}).`}
               </span>
               {onOpenDistributeForDate && (
                 <Button size="small" type="primary" onClick={() => onOpenDistributeForDate(selectedDate)}>
@@ -1034,6 +1069,12 @@ export default function DashboardView({
                 AI Thống kê &amp; Hỏi đáp
               </Button>
             )}
+            <Button
+              icon={<Link2 className="w-4 h-4" />}
+              onClick={handleCopyShareLink}
+            >
+              Copy link xem CAP
+            </Button>
             <Button
               icon={<Copy className="w-4 h-4" />}
               onClick={handleCopyGroupSummary}

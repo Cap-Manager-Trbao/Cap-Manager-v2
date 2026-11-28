@@ -3,6 +3,7 @@ import {
   computeDistributionStats,
   getCampaignTimeBucket,
   getEligibleMembersForCampaign,
+  getOfferOpenHour,
   normalizeMatrix,
   parseCapHour,
   sortOffersByPointsDesc,
@@ -66,14 +67,21 @@ export function normalizeAiParsedOffers(rawItems = [], existingOffers = []) {
       ? raw.eligibilityType
       : existing?.eligibilityType || 'all';
 
+    const resolvedTimeWindow = String(raw?.timeWindow || existing?.timeWindow || `${cleanHour} (Cả ngày)`).slice(0, 80);
+    const rawOpenHour = String(raw?.openHour || '').trim();
+    const cleanOpenHour = rawOpenHour
+      ? rawOpenHour.slice(0, 20)
+      : existing?.openHour || getOfferOpenHour({ capHour: cleanHour, timeWindow: resolvedTimeWindow });
+
     offers.push({
       id: existing?.id || createId('offer'),
       code: resolvedCode,
       name: name || existing?.name || resolvedCode,
+      openHour: cleanOpenHour,
       capHour: cleanHour,
       totalCap,
       pointsPerCap,
-      timeWindow: String(raw?.timeWindow || existing?.timeWindow || `${cleanHour} (Cả ngày)`).slice(0, 80),
+      timeWindow: resolvedTimeWindow,
       note: String(raw?.note || existing?.note || '').trim().slice(0, 300),
       condition:
         eligibilityType === 'exclude_new'

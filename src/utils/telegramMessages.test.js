@@ -14,9 +14,11 @@ import {
   getDefaultBotLabel,
   getDefaultTelegramTemplates,
   getVietnamDateTimeParts,
+  isPrivateAiStudioUrl,
   isValidTelegramChatId,
   renderCustomTelegramTemplate,
   resolveAppBaseUrl,
+  sanitizePublicAppUrl,
   sanitizeTelegramTemplates,
   shouldRunScheduledJob,
   stripTelegramHtml,
@@ -529,5 +531,78 @@ test('resolveAppBaseUrl resolves APP_URL, RENDER_EXTERNAL_URL, KOYEB_PUBLIC_DOMA
       port: 3099,
     }),
     'http://localhost:3099'
+  );
+});
+
+test('resolveAppBaseUrl avoids private AI Studio dev/console URLs and prioritizes configuredPublicUrl / Render', () => {
+  assert.equal(
+    isPrivateAiStudioUrl('https://ais-dev-abc123.asia-east1.run.app'),
+    true
+  );
+  assert.equal(
+    isPrivateAiStudioUrl('https://aistudio.google.com/apps/9c5cb1a7'),
+    true
+  );
+  assert.equal(
+    isPrivateAiStudioUrl('https://ais-pre-abc123.asia-east1.run.app'),
+    false
+  );
+
+  // Configured public Render URL beats private AI Studio dev APP_URL and clientOrigin
+  assert.equal(
+    resolveAppBaseUrl({
+      configuredPublicUrl: 'https://cap-manager.onrender.com/',
+      clientOrigin: 'https://ais-dev-abc123.asia-east1.run.app',
+      env: { APP_URL: 'https://ais-dev-abc123.asia-east1.run.app' },
+    }),
+    'https://cap-manager.onrender.com'
+  );
+
+  // RENDER_EXTERNAL_URL beats private AI Studio dev APP_URL
+  assert.equal(
+    resolveAppBaseUrl({
+      env: {
+        APP_URL: 'https://ais-dev-abc123.asia-east1.run.app',
+        RENDER_EXTERNAL_URL: 'https://cap-manager-prod.onrender.com',
+      },
+    }),
+    'https://cap-manager-prod.onrender.com'
+  );
+
+  // When only ais-dev-* exists, automatically converts to ais-pre-* Shared App URL
+  assert.equal(
+    resolveAppBaseUrl({
+      clientOrigin: 'https://ais-dev-nzjwf2gq55h54biwnebruq-84310619174.asia-east1.run.app',
+      env: {
+        APP_URL: 'https://ais-dev-nzjwf2gq55h54biwnebruq-84310619174.asia-east1.run.app',
+      },
+    }),
+    'https://ais-pre-nzjwf2gq55h54biwnebruq-84310619174.asia-east1.run.app'
+  );
+
+  // Rejects aistudio.google.com and normalizes pasted ais-dev-* in sanitizePublicAppUrl
+  assert.equal(
+    sanitizePublicAppUrl('https://aistudio.google.com/apps/9c5cb1a7'),
+    ''
+  );
+  assert.equal(
+    sanitizePublicAppUrl('https://ais-dev-xyz.asia-east1.run.app/?groupId=group-1'),
+    'https://ais-pre-xyz.asia-east1.run.app'
+  );
+  assert.equal(
+    sanitizePublicAppUrl('https://cap-manager.onrender.com/?groupId=group-1'),
+    'https://cap-manager.onrender.com'
+  );
+
+  // Localhost request host does not shadow APP_URL -> ais-pre-* fallback
+  assert.equal(
+    resolveAppBaseUrl({
+      env: {
+        APP_URL: 'https://ais-dev-nzjwf2gq55h54biwnebruq-84310619174.asia-east1.run.app',
+      },
+      protocol: 'http',
+      host: 'localhost:3000',
+    }),
+    'https://ais-pre-nzjwf2gq55h54biwnebruq-84310619174.asia-east1.run.app'
   );
 });

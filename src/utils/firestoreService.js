@@ -21,12 +21,13 @@ import {
 } from '../data/defaultData.js';
 import {
   createEmptyMatrix,
+  getOfferOpenHour,
   normalizeMatrix,
   sortOffersByPointsDesc,
 } from './capAlgorithm.js';
 import { hashPassword, verifyPassword } from './passwordCrypto.js';
-import { loadFromStorage } from './storage.js';
-import { sanitizeTelegramTemplates } from './telegramMessages.js';
+import { getTodayDateString, loadFromStorage } from './storage.js';
+import { sanitizePublicAppUrl, sanitizeTelegramTemplates } from './telegramMessages.js';
 import { normalizeTelegramUsername } from './telegramCommands.js';
 import { applyCapTransferToState } from './aiHelpers.js';
 
@@ -83,6 +84,7 @@ function sanitizeSettings(raw) {
     telegramInteractiveEnabled: false,
     telegramDeadlineReminderTime: sanitizeTimeHHMM(merged.telegramDeadlineReminderTime),
     telegramDailySummaryTime: sanitizeTimeHHMM(merged.telegramDailySummaryTime),
+    publicAppUrl: sanitizePublicAppUrl(merged.publicAppUrl),
     aiButlerEnabled: false,
     telegramTemplates: sanitizeTelegramTemplates(merged.telegramTemplates),
   };
@@ -123,6 +125,7 @@ function sanitizeCampaigns(list) {
       name: String(c?.name || `Offer ${idx + 1}`).trim().slice(0, 200),
       totalCap: Math.max(0, Math.round(Number(c?.totalCap) || 0)),
       pointsPerCap: Math.max(0, Math.round(Number(c?.pointsPerCap) || 0)),
+      openHour: String(c?.openHour || getOfferOpenHour(c)).trim().slice(0, 20),
       capHour: String(c?.capHour || '10h').trim().slice(0, 20),
       timeWindow: String(c?.timeWindow || 'Cả ngày').trim().slice(0, 80),
       note: String(c?.note || '').trim().slice(0, 300),

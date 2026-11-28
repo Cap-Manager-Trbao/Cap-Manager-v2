@@ -32,6 +32,7 @@ import {
   formatTelegramPhotoCaption,
   getDefaultBotLabel,
   isValidTelegramChatId,
+  resolveAppBaseUrl,
 } from './utils/telegramMessages.js';
 import { applyAiDistributionDirectives } from './utils/aiHelpers.js';
 import { renderCapTablePngBase64 } from './utils/capTableImage.js';
@@ -140,6 +141,7 @@ export default function App() {
     defaultConfigured: false,
     encryptionEnvConfigured: false,
     aiConfigured: false,
+    publicBaseUrl: '',
     byGroup: {},
     serverDateVN: '',
     serverTimeVN: '',
@@ -209,6 +211,7 @@ export default function App() {
         defaultConfigured: status.defaultConfigured,
         encryptionEnvConfigured: status.encryptionEnvConfigured,
         aiConfigured: Boolean(status.aiConfigured),
+        publicBaseUrl: status.publicBaseUrl || '',
         byGroup: status.byGroup || {},
         serverDateVN: status.serverDateVN || '',
         serverTimeVN: status.serverTimeVN,
@@ -890,8 +893,12 @@ export default function App() {
       return true;
     }
 
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const appLink = buildDashboardShareLink(origin, targetGroup.id, targetDate);
+    const shareBaseUrl = resolveAppBaseUrl({
+      configuredPublicUrl: groupSettings.publicAppUrl || '',
+      clientOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+      env: telegramStatus.publicBaseUrl ? { APP_URL: telegramStatus.publicBaseUrl } : {},
+    });
+    const appLink = buildDashboardShareLink(shareBaseUrl, targetGroup.id, targetDate);
     const isUpdate = Boolean(existingForDate) && diffs.length > 0;
     const customTemplates = groupSettings?.telegramTemplates || {};
     const activeTemplate = isUpdate
@@ -1280,6 +1287,12 @@ export default function App() {
     messageApi.success(
       `Đã chia nháp ${res.stats.assignedTotalCap} CAP (${res.stats.assignedTotalPoints.toLocaleString('vi-VN')} point). Bấm "Lưu bảng chia CAP" để lưu lịch sử và hiển thị bên Dashboard.`
     );
+    if (res.missingShiftWarnings?.hasMissing) {
+      const names = res.missingShiftWarnings.missingMembers.map((m) => m.name).join(', ');
+      messageApi.warning(
+        `Lưu ý: ${res.missingShiftWarnings.missingMembers.length} thành viên chưa có đủ lịch ca (${names}), đang tạm tính theo ca mặc định.`
+      );
+    }
   };
 
   const handleAutoDistribute = () => {
@@ -1884,6 +1897,11 @@ export default function App() {
             onCreateTransfer={handleCreateTransfer}
             onResolveTransfer={handleResolveTransfer}
             onRequestReauth={() => requestTelegramReauth(null)}
+            publicShareBaseUrl={resolveAppBaseUrl({
+              configuredPublicUrl: settings.publicAppUrl || '',
+              clientOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+              env: telegramStatus.publicBaseUrl ? { APP_URL: telegramStatus.publicBaseUrl } : {},
+            })}
           />
         )}
 
@@ -1932,6 +1950,7 @@ export default function App() {
               rolloverInfo={rolloverInfo}
               onApplyAiDirectives={handleApplyAiDirectives}
               onRequestReauth={() => requestTelegramReauth(null)}
+              onNavigateMembers={() => setActiveTab('members')}
               onNotify={notify}
             />
           )}
@@ -2038,6 +2057,11 @@ export default function App() {
               onResetDefaults={handleResetDefaults}
               onExportBackupJson={handleExportBackupJson}
               onNotify={notify}
+              publicShareBaseUrl={resolveAppBaseUrl({
+                configuredPublicUrl: settings.publicAppUrl || '',
+                clientOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+                env: telegramStatus.publicBaseUrl ? { APP_URL: telegramStatus.publicBaseUrl } : {},
+              })}
             />
           )}
         </Suspense>

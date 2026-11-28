@@ -1,8 +1,12 @@
 import { createId } from './storage.js';
+import { getOfferOpenHour } from './capAlgorithm.js';
 
 function normalizeHourToken(raw) {
   const txt = String(raw || '').trim();
   if (!txt) return '';
+  if (/^(cả\s*ngày|ca\s*ngay|all\s*-?\s*day)$/i.test(txt)) {
+    return 'Cả ngày';
+  }
   const match = txt.match(/^(\d{1,2})\s*(?:h|:)\s*(\d{1,2})?$/i);
   if (!match) return '';
   const h = Number(match[1]);
@@ -99,17 +103,25 @@ export function parseQuickPastedOffers(rawText, existingOffers = []) {
     if (existing) matchedCount++;
     else newCount++;
 
+    let explicitOpenHour = '';
     let capHour = existing?.capHour || '10h';
     let totalCap = Number(existing?.totalCap ?? 5);
     let pointsPerCap = Number(existing?.pointsPerCap ?? 25);
     let note = existing?.note || '';
 
     const extras = cells.slice(2);
-    if (extras.length >= 3) {
+    if (extras.length >= 4 && normalizeHourToken(extras[0]) && normalizeHourToken(extras[1]) && parseNumericToken(extras[2]) !== null) {
+      explicitOpenHour = normalizeHourToken(extras[0]);
+      capHour = normalizeHourToken(extras[1]);
+      totalCap = parseNumericToken(extras[2]);
+      const maybePts = parseNumericToken(extras[3]);
+      if (maybePts !== null) pointsPerCap = maybePts;
+      if (extras[4]) note = extras[4];
+    } else if (extras.length >= 3) {
       const maybeHour = normalizeHourToken(extras[0]);
       const maybeCap = parseNumericToken(extras[1]);
       const maybePts = parseNumericToken(extras[2]);
-      if (maybeHour) capHour = maybeHour;
+      if (maybeHour) capHour = maybeHour === 'Cả ngày' ? '10h' : maybeHour;
       if (maybeCap !== null) totalCap = maybeCap;
       if (maybePts !== null) pointsPerCap = maybePts;
       if (extras[3]) note = extras[3];
@@ -119,11 +131,11 @@ export function parseQuickPastedOffers(rawText, existingOffers = []) {
       const n1 = parseNumericToken(extras[1]);
       const h1 = normalizeHourToken(extras[1]);
       if (h0 && n1 !== null) {
-        capHour = h0;
+        capHour = h0 === 'Cả ngày' ? '10h' : h0;
         totalCap = n1;
       } else if (n0 !== null && h1) {
         totalCap = n0;
-        capHour = h1;
+        capHour = h1 === 'Cả ngày' ? '10h' : h1;
       } else if (n0 !== null && n1 !== null) {
         totalCap = n0;
         pointsPerCap = n1;
@@ -131,18 +143,25 @@ export function parseQuickPastedOffers(rawText, existingOffers = []) {
     } else if (extras.length === 1) {
       const h0 = normalizeHourToken(extras[0]);
       const n0 = parseNumericToken(extras[0]);
-      if (h0) capHour = h0;
+      if (h0) capHour = h0 === 'Cả ngày' ? '10h' : h0;
       else if (n0 !== null) totalCap = n0;
     }
+
+    const resolvedTimeWindow = existing?.timeWindow || `${capHour} (Cả ngày)`;
+    const openHour =
+      explicitOpenHour ||
+      existing?.openHour ||
+      getOfferOpenHour({ capHour, timeWindow: resolvedTimeWindow });
 
     parsedOffers.push({
       id: existing?.id || createId('offer'),
       code,
       name,
+      openHour,
       capHour,
       totalCap: Math.max(0, totalCap),
       pointsPerCap: Math.max(0, pointsPerCap),
-      timeWindow: existing?.timeWindow || `${capHour} (Cả ngày)`,
+      timeWindow: resolvedTimeWindow,
       note,
       condition: existing?.condition || 'Tất cả thành viên',
       eligibilityType: existing?.eligibilityType || 'all',

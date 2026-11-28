@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Input, InputNumber, Popconfirm, Select, Switch } from 'antd';
-import { RotateCcw, Download, KeyRound, Send, Bell, Save, Bot, Trash2 } from 'lucide-react';
-import { getDefaultBotLabel, isValidTelegramChatId } from '../utils/telegramMessages.js';
+import { RotateCcw, Download, KeyRound, Send, Bell, Save, Bot, Trash2, Link2 } from 'lucide-react';
+import {
+  getDefaultBotLabel,
+  isPrivateAiStudioUrl,
+  isValidTelegramChatId,
+  sanitizePublicAppUrl,
+} from '../utils/telegramMessages.js';
 import { isValidTelegramBotToken, normalizeGroupEnvKey } from '../utils/telegramBotConfig.js';
 import TelegramMessageCustomizer from './TelegramMessageCustomizer.jsx';
 
@@ -30,8 +35,10 @@ export default function SettingsView({
   onResetDefaults,
   onExportBackupJson,
   onNotify,
+  publicShareBaseUrl = '',
 }) {
   const [chatIdDraft, setChatIdDraft] = useState(settings.telegramChatId || '');
+  const [publicUrlDraft, setPublicUrlDraft] = useState(settings.publicAppUrl || '');
   const [botTokenDraft, setBotTokenDraft] = useState('');
   const [savingBotToken, setSavingBotToken] = useState(false);
   const [deletingBotToken, setDeletingBotToken] = useState(false);
@@ -39,16 +46,62 @@ export default function SettingsView({
 
   useEffect(() => {
     setChatIdDraft(settings.telegramChatId || '');
+    setPublicUrlDraft(settings.publicAppUrl || '');
     setBotTokenDraft('');
-  }, [activeGroup?.id, settings.telegramChatId]);
+  }, [activeGroup?.id, settings.telegramChatId, settings.publicAppUrl]);
 
   const botLabel = getDefaultBotLabel(activeGroup?.id);
   const trimmedChatId = String(chatIdDraft || '').trim();
   const isChatIdValid = isValidTelegramChatId(trimmedChatId, { allowEmpty: true });
   const isChatIdDirty = trimmedChatId !== String(settings.telegramChatId || '').trim();
 
+  const trimmedPublicUrl = String(publicUrlDraft || '').trim();
+  const sanitizedPublicUrl = sanitizePublicAppUrl(trimmedPublicUrl);
+  const isPublicUrlValid =
+    !trimmedPublicUrl || (Boolean(sanitizedPublicUrl) && !isPrivateAiStudioUrl(trimmedPublicUrl));
+  const isPublicUrlDirty =
+    (trimmedPublicUrl ? sanitizedPublicUrl : '') !== String(settings.publicAppUrl || '').trim();
+
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const isOpenedFromPrivatePreview = isPrivateAiStudioUrl(currentOrigin);
+  const canUseCurrentOrigin =
+    Boolean(currentOrigin) &&
+    !isOpenedFromPrivatePreview &&
+    !/^https?:\/\/localhost(?::\d+)?$/i.test(currentOrigin);
+
   const trimmedBotToken = String(botTokenDraft || '').trim();
   const isBotTokenValid = isValidTelegramBotToken(trimmedBotToken, { allowEmpty: true });
+
+  const handleSavePublicUrl = async (overrideUrl = undefined) => {
+    if (!canEdit) return;
+    const rawVal = typeof overrideUrl === 'string' ? overrideUrl.trim() : trimmedPublicUrl;
+    if (!rawVal) {
+      await onUpdateSettings({ ...settings, publicAppUrl: '' });
+      setPublicUrlDraft('');
+      onNotify?.('success', 'Đã xóa link web tùy chỉnh (hệ thống tự nhận diện theo tên miền đang mở).');
+      return;
+    }
+    if (/aistudio\.google\.com/i.test(rawVal)) {
+      onNotify?.(
+        'error',
+        'Không thể dùng link aistudio.google.com vì chỉ chủ tài khoản mới mở được (lỗi 403). Hãy dán link Render (https://...onrender.com) hoặc link Shared App (ais-pre-...).'
+      );
+      return;
+    }
+    const clean = sanitizePublicAppUrl(rawVal);
+    if (!clean) {
+      onNotify?.('error', 'Link web chưa hợp lệ. Hãy nhập đầy đủ https://... (ví dụ: https://cap-manager.onrender.com).');
+      return;
+    }
+    await onUpdateSettings({ ...settings, publicAppUrl: clean });
+    setPublicUrlDraft(clean);
+    onNotify?.(
+      'success',
+      isPrivateAiStudioUrl(rawVal)
+        ? `Đã tự chuyển link riêng tư sang link Shared (${clean}) và lưu cho ${activeGroup?.name || 'nhóm'}.`
+        : `Đã lưu link web công khai (${clean}) cho ${activeGroup?.name || 'nhóm'}.`
+    );
+  };
 
   const handleSaveChatId = async () => {
     if (!canEdit) return;
@@ -379,6 +432,76 @@ export default function SettingsView({
           </div>
         </div>
 
+        {/* Public Share Link Configuration (prevents 403 when sharing from AI Studio Dev Preview) */}
+        <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="settings-public-app-url"
+              className="text-xs font-medium text-slate-800 flex items-center gap-1.5"
+            >
+              <Link2 className="w-3.5 h-3.5 text-[#2563EB]" aria-hidden="true" />
+              Link web công khai gửi cho thành viên (Render / Shared URL — tránh lỗi 403)
+            </label>
+            {publicShareBaseUrl && (
+              <span className="text-[11px] font-tabular text-slate-500 truncate max-w-full">
+                Link đang gắn vào tin nhắn: <strong className="text-slate-700">{publicShareBaseUrl}</strong>
+              </span>
+            )}
+          </div>
+
+          {canEdit && isOpenedFromPrivatePreview && !settings.publicAppUrl && (
+            <Alert
+              type="warning"
+              showIcon
+              title="Bạn đang mở bản xem trước riêng tư trên AI Studio (ais-dev-...)"
+              description="Để thành viên bấm link từ Telegram không bị lỗi Google 403, hệ thống đã tự đổi sang link chia sẻ (ais-pre-...). Nếu nhóm dùng Render, hãy dán link Render (vd: https://cap-manager-xxx.onrender.com) vào ô dưới và bấm Lưu link web; hoặc bấm nút Share/Publish ở góc phải trên AI Studio để mở quyền truy cập."
+            />
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              id="settings-public-app-url"
+              disabled={!canEdit}
+              value={publicUrlDraft}
+              onChange={(e) => setPublicUrlDraft(e.target.value)}
+              placeholder="Ví dụ: https://cap-manager-xxxx.onrender.com"
+              status={trimmedPublicUrl && !sanitizedPublicUrl ? 'error' : ''}
+              className="flex-1 min-w-[240px]"
+            />
+            {canEdit && (
+              <>
+                <Button
+                  icon={<Save className="w-3.5 h-3.5" />}
+                  disabled={Boolean(trimmedPublicUrl && !sanitizedPublicUrl) || !isPublicUrlDirty}
+                  onClick={() => handleSavePublicUrl()}
+                >
+                  Lưu link web
+                </Button>
+                {canUseCurrentOrigin && currentOrigin !== settings.publicAppUrl && (
+                  <Button
+                    onClick={() => handleSavePublicUrl(currentOrigin)}
+                  >
+                    Dùng link đang mở
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+          {trimmedPublicUrl && !sanitizedPublicUrl ? (
+            <span className="text-xs text-red-600">
+              Vui lòng nhập đường dẫn hợp lệ bắt đầu bằng https:// (không dùng link aistudio.google.com).
+            </span>
+          ) : !isPublicUrlValid ? (
+            <span className="text-xs text-amber-700">
+              Link ais-dev-... chỉ mở được bằng tài khoản chủ app — khi lưu hệ thống sẽ tự chuyển sang ais-pre-... (nên ưu tiên link Render).
+            </span>
+          ) : (
+            <span className="text-[11px] text-slate-500">
+              Dán link web công khai (Render hoặc link đã Share) để mọi tin nhắn Telegram và nút Copy link luôn dùng đúng đường dẫn mở được cho tất cả thành viên.
+            </span>
+          )}
+        </div>
+
         {/* Scheduled CAP Nudge & Daily Summary (Outbound-only) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-lg bg-slate-50 border border-slate-200">
           <div>
@@ -483,8 +606,8 @@ export default function SettingsView({
           <div className="flex flex-col gap-4">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-medium text-slate-800">Chia theo ca làm &amp; giờ CAP chung</div>
-                <div className="text-xs text-slate-500">Ưu tiên offer không mở 23h (10h) cho Ca 1 hôm sau; Ca 2, 3 &amp; Ca 1 hôm sau chia bình thường và giữ đều điểm</div>
+                <div className="text-sm font-medium text-slate-800">Chia theo ca làm &amp; giờ mở / CAP chung</div>
+                <div className="text-xs text-slate-500">Cả ngày / 10h chia cả 3 ca (ưu tiên Ca 1 mai); mở 20h – CAP 23h chia Ca 2 &amp; Ca 3; mở 20h khác 23h chia Ca 3 &amp; Ca 1 mai</div>
               </div>
               <Switch
                 disabled={!canEdit}
@@ -498,7 +621,7 @@ export default function SettingsView({
             <div className="flex items-center justify-between gap-4">
               <div>
                 <div className="text-sm font-medium text-slate-800">Ưu tiên nhóm trưởng</div>
-                <div className="text-xs text-slate-500">Chọn &quot;Bình thường&quot; để chia đều như thành viên, hoặc ưu tiên thêm CAP/điểm</div>
+                <div className="text-xs text-slate-500">Nếu tổng điểm chia đều tuyệt đối thì bỏ qua ưu tiên; khi có ưu tiên chỉ hơn nhẹ tối đa 5–10 điểm</div>
               </div>
               <Select
                 disabled={!canEdit}

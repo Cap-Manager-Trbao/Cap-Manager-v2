@@ -31,11 +31,14 @@ import {
 import { SHIFTS } from '../data/defaultData.js';
 import {
   detectDistributionShiftConflicts,
+  detectMissingShiftSchedules,
   getEligibleMembersForCampaign,
   getMemberEffectiveShiftsForDay,
+  getOfferOpenHour,
+  getOfferRuleCategory,
   isEveningOnlyOffer,
   isMemberAvailableForCapCycle,
-  isMemberCa3Worker,
+  isMemberEligibleForOfferByShift,
   sortOffersByPointsDesc,
 } from '../utils/capAlgorithm.js';
 import {
@@ -85,6 +88,7 @@ export default function DistributionView({
   rolloverInfo = null,
   onApplyAiDirectives,
   onRequestReauth,
+  onNavigateMembers,
   onNotify,
 }) {
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -133,6 +137,11 @@ export default function DistributionView({
         lockedCells
       ),
     [matrix, campaigns, members, targetDate, settings.useShiftMatching, lockedCells]
+  );
+
+  const missingShiftSchedules = useMemo(
+    () => detectMissingShiftSchedules(members, targetDate),
+    [members, targetDate]
   );
 
   const savedForTargetDate = useMemo(
@@ -312,13 +321,21 @@ export default function DistributionView({
       dataIndex: 'capHour',
       key: 'capHour',
       align: 'center',
-      width: 108,
-      render: (capHour) => (
-        <span className="inline-flex items-center gap-1 font-tabular font-semibold text-slate-800 text-xs">
-          <Clock className="w-3 h-3 text-[#2563EB]" aria-hidden="true" />
-          {capHour || '-'}
-        </span>
-      ),
+      width: 112,
+      render: (capHour, offer) => {
+        const openHour = getOfferOpenHour(offer);
+        return (
+          <div className="leading-tight">
+            <span className="inline-flex items-center gap-1 font-tabular font-semibold text-slate-800 text-xs">
+              <Clock className="w-3 h-3 text-[#2563EB]" aria-hidden="true" />
+              {capHour || '-'}
+            </span>
+            <div className="text-[10px] text-slate-400 font-tabular mt-0.5">
+              Mở: {openHour}
+            </div>
+          </div>
+        );
+      },
     },
     {
       title: 'Tổng CAP',
@@ -394,8 +411,8 @@ export default function DistributionView({
             isBaseEligible &&
             settings.useShiftMatching !== false &&
             isEveningOnlyOffer(offer) &&
-            !isMemberCa3Worker(mem, targetDate) &&
-            baseEligibleList.some((m) => isMemberCa3Worker(m, targetDate));
+            !isMemberEligibleForOfferByShift(mem, offer, targetDate) &&
+            baseEligibleList.some((m) => isMemberEligibleForOfferByShift(m, offer, targetDate));
 
           if (!isBaseEligible && cellVal === 0 && !isLocked) {
             const reason = !mem.active
@@ -464,8 +481,13 @@ export default function DistributionView({
           );
 
           if (isShiftAutoExcluded && !isLocked && cellVal === 0) {
+            const excludedCategory = getOfferRuleCategory(offer);
+            const excludedTooltip =
+              excludedCategory === 'evening_20h_cap23h'
+                ? 'Chỉ làm Ca 1 mai (không có Ca 2, Ca 3 hôm nay — máy tự chia 0 CAP offer 23h; vẫn mở ô để chỉnh tay nếu tăng ca)'
+                : 'Không có Ca 3 hôm nay hoặc Ca 1 mai (máy tự chia 0 CAP offer mở 20h khác 23h; vẫn mở ô để chỉnh tay nếu tăng ca)';
             return (
-              <Tooltip title="Nghỉ Ca 3 hôm nay (máy tự chia 0 CAP tối; vẫn mở ô để Leader chỉnh tay nếu tăng ca)">
+              <Tooltip title={excludedTooltip}>
                 {cellEditor}
               </Tooltip>
             );
@@ -912,6 +934,36 @@ export default function DistributionView({
         />
       )}
 
+      {missingShiftSchedules.hasMissing && (
+        <Alert
+          type="warning"
+          showIcon
+          title={`Có ${missingShiftSchedules.missingMembers.length} thành viên chưa có lịch ca cho ${todayLabel} hoặc ${nextDayLabel}`}
+          description={
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+              <span>
+                Thiếu lịch ca:{' '}
+                {missingShiftSchedules.missingMembers
+                  .slice(0, 5)
+                  .map((m) => {
+                    const parts = [];
+                    if (m.missingToday) parts.push(todayLabel);
+                    if (m.missingTomorrow) parts.push(nextDayLabel);
+                    return `${m.name} (thiếu ${parts.join(' & ')})`;
+                  })
+                  .join(', ')}
+                {missingShiftSchedules.missingMembers.length > 5 ? '...' : ''}. Hệ thống đang tạm dùng ca mặc định của thành viên thay vì mặc định đủ 3 ca — nên cập nhật lịch trước khi lưu.
+              </span>
+              {onNavigateMembers && (
+                <Button size="small" onClick={onNavigateMembers}>
+                  Cập nhật lịch ca
+                </Button>
+              )}
+            </div>
+          }
+        />
+      )}
+
       {canEdit && shiftConflicts.hasConflicts && (
         <Alert
           type="warning"
@@ -923,7 +975,7 @@ export default function DistributionView({
                 {shiftConflicts.unavailableWithCap.length > 0 &&
                   `Có thành viên đang nghỉ chu kỳ nhưng vẫn giữ CAP (${shiftConflicts.unavailableWithCap.map((x) => `${x.name}: ${x.cap}`).join(', ')}). `}
                 {shiftConflicts.nonCa3OnEvening.length > 0 &&
-                  `Có thành viên nghỉ Ca 3 hôm nay nhưng đang giữ offer 20h+ (${shiftConflicts.nonCa3OnEvening.slice(0, 3).map((x) => `${x.name} - ${x.offerCode}`).join(', ')}). Nếu tự bù tăng ca, hãy bấm biểu tượng Ghim trên ô đó để giữ nguyên.`}
+                  `Có thành viên chưa khớp điều kiện ca cho offer mở 20h+ (${shiftConflicts.nonCa3OnEvening.slice(0, 3).map((x) => `${x.name} - ${x.offerCode}`).join(', ')}). Nếu tự bù tăng ca, hãy bấm biểu tượng Ghim trên ô đó để giữ nguyên.`}
               </span>
               <Button size="small" type="primary" onClick={onAutoDistribute}>
                 Chia lại cho khớp ca
@@ -941,7 +993,7 @@ export default function DistributionView({
               Bảng kết quả phân chia CAP ({todayLabel}) – {activeGroup?.name}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 mb-0">
-              10h, 21h30, 23h là giờ CAP chung. Thành viên làm nhiều ca trong chu kỳ (Ca 2, 3 hôm nay + Ca 1 {nextDayLabel}) được ưu tiên chia đều nhiều CAP & điểm; thành viên chỉ làm 1 ca trong chu kỳ được chia ít lại (ô tối vẫn mở sẵn để Leader chỉnh tay nếu tăng ca).
+              Offer mở cả ngày / 10h chia cả 3 ca (ưu tiên Ca 1 {nextDayLabel}); mở 20h – CAP 23h chia Ca 2 &amp; Ca 3 (ưu tiên Ca 3); mở 20h khác 23h (vd 21h30) chia Ca 3 &amp; Ca 1 {nextDayLabel}. Nhóm cùng bậc giữ chênh lệch điểm trong biên 5–10 điểm.
             </p>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
               {!savedForTargetDate ? (

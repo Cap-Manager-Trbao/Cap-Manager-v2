@@ -32,7 +32,7 @@ import {
   downloadCampaignTemplateExcel,
   parseCampaignsFromExcelBuffer,
 } from '../utils/excelService.js';
-import { sortOffersByPointsDesc } from '../utils/capAlgorithm.js';
+import { getOfferOpenHour, sortOffersByPointsDesc } from '../utils/capAlgorithm.js';
 import {
   findDuplicateOfferCodes,
   mergeOffersByCode,
@@ -74,6 +74,7 @@ export default function CampaignsView({
   const [aiSelectedRowIds, setAiSelectedRowIds] = useState([]);
   const [selectedRowKeys, setSelectedRowKeys] = useState([]);
   const [bulkHourModalOpen, setBulkHourModalOpen] = useState(false);
+  const [bulkOpenHour, setBulkOpenHour] = useState('');
   const [bulkCapHour, setBulkCapHour] = useState('10h');
   const [form] = Form.useForm();
   const fileInputRef = useRef(null);
@@ -100,6 +101,7 @@ export default function CampaignsView({
     return (
       String(c.code || '').toLowerCase().includes(q) ||
       String(c.name || '').toLowerCase().includes(q) ||
+      String(c.openHour || getOfferOpenHour(c)).toLowerCase().includes(q) ||
       String(c.capHour || '').toLowerCase().includes(q) ||
       String(c.timeWindow || '').toLowerCase().includes(q)
     );
@@ -120,6 +122,7 @@ export default function CampaignsView({
     form.setFieldsValue({
       code: '',
       name: '',
+      openHour: 'Cả ngày',
       capHour: '10h',
       totalCap: 5,
       pointsPerCap: 25,
@@ -138,6 +141,7 @@ export default function CampaignsView({
     form.setFieldsValue({
       code: offer.code,
       name: offer.name,
+      openHour: offer.openHour || getOfferOpenHour(offer),
       capHour: offer.capHour || '10h',
       totalCap: offer.totalCap,
       pointsPerCap: offer.pointsPerCap,
@@ -161,13 +165,20 @@ export default function CampaignsView({
           ? `Chỉ định ${values.eligibleMemberIds?.length || 0} thành viên`
           : values.condition?.trim() || 'Tất cả thành viên';
 
+      const cleanCapHour = values.capHour?.trim() || '10h';
+      const cleanTimeWindow = values.timeWindow?.trim() || 'Cả ngày';
+      const cleanOpenHour =
+        values.openHour?.trim() ||
+        getOfferOpenHour({ capHour: cleanCapHour, timeWindow: cleanTimeWindow });
+
       const payload = {
         code: values.code.trim(),
         name: values.name.trim(),
-        capHour: values.capHour?.trim() || '10h',
+        openHour: cleanOpenHour,
+        capHour: cleanCapHour,
         totalCap: Math.max(0, Math.round(Number(values.totalCap ?? 0))),
         pointsPerCap: Math.round(Number(values.pointsPerCap)),
-        timeWindow: values.timeWindow?.trim() || 'Cả ngày',
+        timeWindow: cleanTimeWindow,
         eligibilityType: values.eligibilityType || 'all',
         eligibleMemberIds: values.eligibilityType === 'custom' ? values.eligibleMemberIds || [] : [],
         condition: condLabel,
@@ -276,16 +287,26 @@ export default function CampaignsView({
 
   const handleBulkUpdateCapHour = () => {
     const nextHour = bulkCapHour.trim();
+    const nextOpen = bulkOpenHour.trim();
     if (!nextHour || selectedRowKeys.length === 0) {
       onNotify('warning', 'Vui lòng nhập giờ CAP chung cần áp dụng.');
       return;
     }
     const selectedSet = new Set(selectedRowKeys);
     const updated = campaigns.map((c) =>
-      selectedSet.has(c.id) ? { ...c, capHour: nextHour } : c
+      selectedSet.has(c.id)
+        ? {
+            ...c,
+            capHour: nextHour,
+            ...(nextOpen ? { openHour: nextOpen } : {}),
+          }
+        : c
     );
     onReplaceCampaigns(updated);
-    onNotify('success', `Đã đổi giờ CAP chung thành "${nextHour}" cho ${selectedRowKeys.length} offer.`);
+    onNotify(
+      'success',
+      `Đã đổi giờ CAP chung thành "${nextHour}"${nextOpen ? ` (mở: ${nextOpen})` : ''} cho ${selectedRowKeys.length} offer.`
+    );
     setBulkHourModalOpen(false);
     setSelectedRowKeys([]);
   };
@@ -386,6 +407,7 @@ export default function CampaignsView({
         existingOffers: campaigns.map((c) => ({
           code: c.code,
           name: c.name,
+          openHour: c.openHour || getOfferOpenHour(c),
           capHour: c.capHour,
           pointsPerCap: c.pointsPerCap,
         })),
@@ -462,6 +484,18 @@ export default function CampaignsView({
           )}
           {offer.note && <div className="text-xs text-slate-500 mt-0.5">{offer.note}</div>}
         </div>
+      ),
+    },
+    {
+      title: 'Giờ mở',
+      dataIndex: 'openHour',
+      key: 'openHour',
+      align: 'center',
+      width: 96,
+      render: (openHour, offer) => (
+        <span className="font-tabular font-medium text-slate-700 text-xs whitespace-nowrap">
+          {openHour || getOfferOpenHour(offer)}
+        </span>
       ),
     },
     {
@@ -748,6 +782,7 @@ export default function CampaignsView({
                 size="small"
                 icon={<Clock className="w-3.5 h-3.5" />}
                 onClick={() => {
+                  setBulkOpenHour('');
                   setBulkCapHour('10h');
                   setBulkHourModalOpen(true);
                 }}
@@ -801,7 +836,7 @@ export default function CampaignsView({
         width={600}
       >
         <Form form={form} layout="vertical" className="mt-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
             <Form.Item
               name="code"
               label="ID"
@@ -810,17 +845,27 @@ export default function CampaignsView({
               <Input placeholder="Ví dụ: 1551" />
             </Form.Item>
             <Form.Item
+              name="timeWindow"
+              label="Thời gian thực hiện"
+            >
+              <Input placeholder="Ví dụ: 10h (Cả ngày)" />
+            </Form.Item>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+            <Form.Item
+              name="openHour"
+              label="Giờ mở offer"
+              rules={[{ required: true, message: 'Nhập giờ mở offer (vd: Cả ngày, 20h)' }]}
+            >
+              <Input placeholder="Ví dụ: Cả ngày, 20h" />
+            </Form.Item>
+            <Form.Item
               name="capHour"
               label="Giờ CAP chung"
               rules={[{ required: true, message: 'Nhập giờ CAP chung (vd: 10h, 23h)' }]}
             >
               <Input placeholder="Ví dụ: 10h, 21h30, 23h" />
-            </Form.Item>
-            <Form.Item
-              name="timeWindow"
-              label="Thời gian thực hiện"
-            >
-              <Input placeholder="Ví dụ: 10h (Cả ngày)" />
             </Form.Item>
           </div>
 
@@ -1017,6 +1062,13 @@ export default function CampaignsView({
                     ellipsis: true,
                   },
                   {
+                    title: 'Giờ mở',
+                    dataIndex: 'openHour',
+                    width: 84,
+                    align: 'center',
+                    render: (v, row) => <span className="font-tabular text-xs">{v || getOfferOpenHour(row)}</span>,
+                  },
+                  {
                     title: 'Giờ CAP chung',
                     dataIndex: 'capHour',
                     width: 108,
@@ -1061,42 +1113,71 @@ export default function CampaignsView({
 
       {/* Bulk Change CAP Hour Modal */}
       <Modal
-        title={`Đổi giờ CAP chung hàng loạt (${selectedRowKeys.length} offer)`}
+        title={`Đổi giờ mở & giờ CAP chung (${selectedRowKeys.length} offer)`}
         open={bulkHourModalOpen}
         onCancel={() => setBulkHourModalOpen(false)}
         onOk={handleBulkUpdateCapHour}
         okText="Áp dụng giờ mới"
         cancelText="Hủy"
-        width={400}
+        width={420}
       >
         <div className="py-2 flex flex-col gap-3">
-          <p className="text-xs sm:text-sm text-slate-600 m-0">
-            Nhập Giờ CAP chung muốn áp dụng cho toàn bộ{' '}
-            <strong className="font-tabular text-slate-900">{selectedRowKeys.length}</strong> offer đã chọn:
-          </p>
-          <Input
-            value={bulkCapHour}
-            onChange={(e) => setBulkCapHour(e.target.value)}
-            placeholder="Ví dụ: 10h, 21h30, 23h"
-            onPressEnter={handleBulkUpdateCapHour}
-          />
-          <div className="flex flex-wrap items-center gap-1.5">
-            {['10h', '21h30', '23h'].map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setBulkCapHour(preset)}
-                className={`px-2.5 py-1 text-xs font-tabular font-medium rounded border cursor-pointer transition-colors ${
-                  bulkCapHour === preset
-                    ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8]'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                {preset}
-              </button>
-            ))}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-slate-700">
+              Giờ mở offer (để trống nếu giữ nguyên từng offer):
+            </span>
+            <Input
+              value={bulkOpenHour}
+              onChange={(e) => setBulkOpenHour(e.target.value)}
+              placeholder="Ví dụ: Cả ngày, 20h"
+            />
+            <div className="flex flex-wrap items-center gap-1.5">
+              {['Cả ngày', '20h'].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setBulkOpenHour(preset)}
+                  className={`px-2.5 py-1 text-xs font-tabular font-medium rounded border cursor-pointer transition-colors ${
+                    bulkOpenHour === preset
+                      ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8]'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
             </div>
           </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-slate-700">
+              Giờ CAP chung áp dụng cho{' '}
+              <strong className="font-tabular text-slate-900">{selectedRowKeys.length}</strong> offer đã chọn:
+            </span>
+            <Input
+              value={bulkCapHour}
+              onChange={(e) => setBulkCapHour(e.target.value)}
+              placeholder="Ví dụ: 10h, 21h30, 23h"
+              onPressEnter={handleBulkUpdateCapHour}
+            />
+            <div className="flex flex-wrap items-center gap-1.5">
+              {['10h', '21h30', '23h'].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setBulkCapHour(preset)}
+                  className={`px-2.5 py-1 text-xs font-tabular font-medium rounded border cursor-pointer transition-colors ${
+                    bulkCapHour === preset
+                      ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8]'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       </Modal>
 
       {/* AI Offer Extraction Modal */}
@@ -1253,6 +1334,24 @@ export default function CampaignsView({
                           const v = e.target.value;
                           setAiExtractedOffers((prev) =>
                             prev.map((item, i) => (i === idx ? { ...item, name: v } : item))
+                          );
+                        }}
+                      />
+                    ),
+                  },
+                  {
+                    title: 'Giờ mở',
+                    dataIndex: 'openHour',
+                    width: 90,
+                    render: (val, _row, idx) => (
+                      <Input
+                        size="small"
+                        value={val}
+                        className="font-tabular"
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setAiExtractedOffers((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, openHour: v } : item))
                           );
                         }}
                       />

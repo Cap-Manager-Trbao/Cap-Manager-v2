@@ -7,12 +7,16 @@ import {
   computeDistributionStats,
   computeRolloverPointOffsets,
   detectDistributionShiftConflicts,
+  detectMissingShiftSchedules,
   getActiveOffers,
   getCapCycleShiftCount,
   getMemberPointWeight,
   getMemberTargetWeight,
+  getOfferOpenHour,
+  getOfferRuleCategory,
   isEveningOnlyOffer,
   isMemberAvailableForCapCycle,
+  isMemberEligibleForOfferByShift,
   parseCapHour,
   getShiftAffinity,
   sortOffersByPointsDesc,
@@ -122,7 +126,7 @@ test('new member receives noticeably fewer CAP than standard members without sta
   assert.ok(newMember.totalCap >= 3, `New member CAP (${newMember.totalCap}) should not be starved`);
 });
 
-test('Ca3 standard peers and non-Ca3 peers receive balanced points while non-Ca3 focuses on all-day offers with fewer CAP and 0 evening CAP', () => {
+test('Ca3 peers stay within 10pt spread, Leader bonus is tightly capped <= 10pt, and Ca2+Ca1 member Uyên is eligible for 23h (not 21h30)', () => {
   const result = autoDistributeCaps(DEFAULT_MEMBERS, DEFAULT_OFFERS, DEFAULT_SETTINGS, 101);
   assert.equal(result.ok, true);
   assert.equal(result.autoEqualizedLeader, false);
@@ -145,22 +149,21 @@ test('Ca3 standard peers and non-Ca3 peers receive balanced points while non-Ca3
     `Leader points (${leader.totalPoints}) should be >= Ca3 peer max (${ca3MaxPts})`
   );
   assert.ok(
-    leader.totalPoints - ca3MinPts <= 30,
+    leader.totalPoints - ca3MinPts <= 25,
     `Leader should only be slightly higher (${leader.totalPoints} vs ${ca3MinPts})`
   );
 
-  // Uyen (Ca1, Ca2) and Chi Hon (Ca1, Ca2, new) work NO Ca3 today -> strictly 0 evening (21h30/23h) CAP and fewer total CAP,
-  // while Uyen still keeps near-equal total points with Ca3 peers via high-point all-day offers!
+  // Uyen (Ca1, Ca2 today + Ca1, Ca2 tomorrow): two_no_ca3 tier (2 cycle shifts: Ca2 today + Ca1 tomorrow).
+  // Under Rule 2 she can take 23h (Ca2 today) & 21h30 (Ca1 tomorrow), taking <= Ca3 CAP while keeping near-equal points via high-pt all-day offers!
   const uyen = result.stats.memberTotalsMap['mem-uyen'];
   const chiHon = result.stats.memberTotalsMap['mem-chi-hon'];
-  assert.equal(uyen.eveningCap, 0, 'Non-Ca3 member (Ca1,2 today + Ca1 tomorrow) must get 0 evening (20h+) CAP');
-  assert.equal(chiHon.eveningCap, 0, 'Non-Ca3 new member must get 0 evening (20h+) CAP');
-  assert.ok(uyen.totalCap < avgCa3Cap, `Non-Ca3 standard member (${uyen.totalCap}) should take fewer CAP than Ca3 peers (${avgCa3Cap})`);
+  assert.equal(isMemberEligibleForOfferByShift(DEFAULT_MEMBERS.find((m) => m.id === 'mem-uyen'), DEFAULT_OFFERS.find((o) => o.code === '936')), true);
+  assert.ok(uyen.totalCap <= avgCa3Cap, `Non-Ca3 standard member (${uyen.totalCap}) should take <= Ca3 peers CAP (${avgCa3Cap})`);
   assert.ok(
-    Math.abs(uyen.totalPoints - avgCa3Pts) <= 15,
-    `Non-Ca3 standard member points (${uyen.totalPoints}) should stay within 15pt of Ca3 avg (${avgCa3Pts})`
+    Math.abs(uyen.totalPoints - avgCa3Pts) <= 20,
+    `Non-Ca3 standard member points (${uyen.totalPoints}) should stay within 20pt of Ca3 avg (${avgCa3Pts})`
   );
-  assert.ok(chiHon.totalCap <= uyen.totalCap - 3, `New non-Ca3 member (${chiHon.totalCap}) should take noticeably fewer CAP than standard non-Ca3 (${uyen.totalCap})`);
+  assert.ok(chiHon.totalCap <= uyen.totalCap - 2, `New member (${chiHon.totalCap}) should take noticeably fewer CAP than standard peer (${uyen.totalCap})`);
 
   // Huy Bao works Ca1, Ca3 today -> gets both morning & evening CAP normally
   const huyBao = result.stats.memberTotalsMap['mem-huy-bao'];
@@ -174,7 +177,9 @@ test('parseCapHour and getShiftAffinity classify today Ca2/3 + next-day Ca1 accu
   assert.equal(getShiftAffinity('10h', { todayShifts: ['ca3'], nextDayShifts: ['ca1'] }), 1.0);
   assert.ok(getShiftAffinity('10h', { todayShifts: ['ca1'], nextDayShifts: ['ca3'] }) < 0.3);
   assert.equal(getShiftAffinity('23h', { todayShifts: ['ca2', 'ca3'], nextDayShifts: ['ca1'] }), 1.0);
+  assert.equal(getShiftAffinity('23h', { todayShifts: ['ca2'], nextDayShifts: [] }), 0.78);
   assert.ok(getShiftAffinity('23h', { todayShifts: ['ca1'], nextDayShifts: ['ca1'] }) < 0.3);
+  assert.equal(getShiftAffinity('21h30', { todayShifts: [], nextDayShifts: ['ca1'] }), 0.86);
 });
 
 test('computeDistributionStats detects manual over/under allocation mismatches', () => {
@@ -300,8 +305,12 @@ test('members off Ca 2, 3 today and Ca 1 tomorrow receive 0 CAP and do not disto
   assert.equal(hieuStat.totalCap, 0, 'Fully resting member must get 0 CAP');
   assert.equal(hieuStat.totalPoints, 0);
   assert.ok(uyenStat.totalCap > 0, 'Member off Ca 2,3 today but working Ca 1 tomorrow must still receive CAP');
-  assert.equal(uyenStat.eveningCap, 0, 'Member working only Ca 1 tomorrow without Ca 3 today gets 0 evening CAP');
-  assert.ok(uyenStat.totalCap < result.stats.memberTotalsMap['mem-huy-bao'].totalCap, 'Non-Ca3 member gets fewer CAP than Ca3 worker');
+  for (const camp of DEFAULT_OFFERS) {
+    if (camp.capHour === '23h') {
+      assert.equal(result.matrix[camp.id]['mem-uyen'], 0, `Ca1-tomorrow-only member must get 0 CAP on 23h offer ${camp.code}`);
+    }
+  }
+  assert.ok(uyenStat.totalCap < result.stats.memberTotalsMap['mem-huy-bao'].totalCap, '1-shift Ca1-next-day member gets fewer CAP than 2-shift Ca3+Ca1 worker');
 });
 
 test('autoDistributeCaps returns helpful error when all active members are off Ca 2, 3 today and Ca 1 tomorrow', () => {
@@ -529,7 +538,7 @@ test('mergeOffersByCode deduplicates Excel/paste imports by offer code and prese
   assert.deepEqual(findDuplicateOfferCodes(merged), []);
 });
 
-test('isEveningOnlyOffer distinguishes all-day 10h offers from 20h+ (21h30/23h) offers and detectDistributionShiftConflicts flags mismatches', () => {
+test('isEveningOnlyOffer distinguishes all-day 10h offers from 20h+ offers and detectDistributionShiftConflicts applies Rule 2', () => {
   for (const camp of DEFAULT_OFFERS) {
     const isEve = isEveningOnlyOffer(camp);
     if (['1769', '1706', '1551'].includes(camp.code)) {
@@ -540,28 +549,59 @@ test('isEveningOnlyOffer distinguishes all-day 10h offers from 20h+ (21h30/23h) 
   }
 
   const today = getTodayDateString();
+  const tomorrow = addDaysToIso(today, 1);
+  const customTeam = [
+    ...DEFAULT_MEMBERS,
+    {
+      id: 'mem-ca1-only',
+      name: 'OnlyCa1',
+      isLeader: false,
+      isNew: false,
+      active: true,
+      priority: 'normal',
+      shifts: ['ca1'],
+      shiftSchedule: { [today]: ['ca1'], [tomorrow]: ['ca1'] },
+    },
+    {
+      id: 'mem-ca2-only',
+      name: 'OnlyCa2',
+      isLeader: false,
+      isNew: false,
+      active: true,
+      priority: 'normal',
+      shifts: ['ca2'],
+      shiftSchedule: { [today]: ['ca2'], [tomorrow]: ['ca2'] },
+    },
+  ];
+
+  // Uyen has Ca2 today -> eligible for 23h (NO conflict); Ca1-only on 23h -> conflict; Ca2-only on 21h30 -> conflict
+  const okUyenMatrix = { 'offer-936': { 'mem-uyen': 2 } };
+  assert.equal(
+    detectDistributionShiftConflicts(okUyenMatrix, DEFAULT_OFFERS, customTeam, today, true).hasConflicts,
+    false
+  );
+
   const staleMatrix = {
-    'offer-936': { 'mem-uyen': 2 }, // Uyen works Ca1, Ca2 (NO Ca3 today!)
+    'offer-936': { 'mem-ca1-only': 2 }, // Ca1-only on 23h
+    'offer-1134': { 'mem-ca2-only': 1 }, // Ca2-only on 21h30
   };
-  const conflicts = detectDistributionShiftConflicts(staleMatrix, DEFAULT_OFFERS, DEFAULT_MEMBERS, today, true);
+  const conflicts = detectDistributionShiftConflicts(staleMatrix, DEFAULT_OFFERS, customTeam, today, true);
   assert.equal(conflicts.hasConflicts, true);
-  assert.equal(conflicts.nonCa3OnEvening.length, 1);
-  assert.equal(conflicts.nonCa3OnEvening[0].name, 'Uyên');
-  assert.equal(conflicts.nonCa3OnEvening[0].offerCode, '936');
+  assert.equal(conflicts.nonCa3OnEvening.length, 2);
 
   // Leader manually pinning an overtime evening cell suppresses the shift-conflict nag
   const pinnedOvertime = detectDistributionShiftConflicts(
     staleMatrix,
     DEFAULT_OFFERS,
-    DEFAULT_MEMBERS,
+    customTeam,
     today,
     true,
-    { 'offer-936': { 'mem-uyen': true } }
+    { 'offer-936': { 'mem-ca1-only': true }, 'offer-1134': { 'mem-ca2-only': true } }
   );
   assert.equal(pinnedOvertime.hasConflicts, false);
 });
 
-test('single-shift cycle workers (Uyen Ca1,2->2,3 and Long Ca1->1) receive noticeably fewer CAP and points than multi-shift Ca1,2,3 worker Hoai', () => {
+test('22/11 example: Hoai (most) > Uyen (Ca2 + 4 shifts in 2 days) > Long (Ca1 tomorrow only, least)', () => {
   const today = '2026-11-22';
   const tomorrow = '2026-11-23';
   const team = [
@@ -592,12 +632,20 @@ test('single-shift cycle workers (Uyen Ca1,2->2,3 and Long Ca1->1) receive notic
   const longMem = res.stats.memberTotalsMap['mem-long'];
   const hieu = res.stats.memberTotalsMap['mem-hieu'];
 
-  assert.equal(hoai.totalPoints, hieu.totalPoints, 'Multi-shift Hoai should match Hieu points');
-  assert.ok(hoai.totalCap >= uyen.totalCap + 3, `Hoai (${hoai.totalCap}) should receive >=3 more CAP than 1-shift Uyen (${uyen.totalCap})`);
-  assert.ok(hoai.totalCap >= longMem.totalCap + 3, `Hoai (${hoai.totalCap}) should receive >=3 more CAP than 1-shift Long (${longMem.totalCap})`);
-  assert.ok(hoai.totalPoints > uyen.totalPoints + 40, `Multi-shift Hoai (${hoai.totalPoints}pt) should earn clearly more points than 1-shift Uyen (${uyen.totalPoints}pt)`);
-  assert.equal(uyen.eveningCap, 0);
-  assert.equal(longMem.eveningCap, 0);
+  assert.ok(Math.abs(hoai.totalPoints - hieu.totalPoints) <= 10, `Hoai (${hoai.totalPoints}) and Hieu (${hieu.totalPoints}) should stay within 10pt`);
+  assert.ok(hoai.totalPoints > uyen.totalPoints + 15, `Hoai (${hoai.totalPoints}pt) must clearly exceed Uyen (${uyen.totalPoints}pt)`);
+  assert.ok(uyen.totalPoints > longMem.totalPoints + 10, `Uyen (${uyen.totalPoints}pt) must clearly exceed Long (${longMem.totalPoints}pt) instead of tying`);
+  assert.ok(uyen.totalCap >= longMem.totalCap, `Uyen (${uyen.totalCap} CAP) should receive >= Long (${longMem.totalCap} CAP)`);
+
+  // Long (Ca1 tomorrow only) gets 0 on all 23h offers, Uyen (Ca2 today only) gets 0 on 21h30 offer
+  for (const camp of DEFAULT_OFFERS) {
+    if (camp.capHour === '23h') {
+      assert.equal(res.matrix[camp.id]['mem-long'], 0, `Long must receive 0 CAP on 23h offer ${camp.code}`);
+    }
+    if (camp.capHour === '21h30') {
+      assert.equal(res.matrix[camp.id]['mem-uyen'], 0, `Uyen must receive 0 CAP on 21h30 offer ${camp.code}`);
+    }
+  }
 });
 
 test('leaderPriority "normal" (Chia binh thuong) assigns Leader equal weight and equal points with same-shift peers', () => {
@@ -697,6 +745,185 @@ test('getActiveOffers excludes hidden offers and preserves hidden flag on paste/
   assert.equal(matched1551.totalCap, 10);
 });
 
+test('getOfferOpenHour & getOfferRuleCategory distinguish openHour from capHour cleanly', () => {
+  assert.equal(getOfferOpenHour({ capHour: '10h', timeWindow: '10h (Cả ngày)' }), 'Cả ngày');
+  assert.equal(getOfferOpenHour({ capHour: '23h', timeWindow: '23h (Từ 20h)' }), '20h');
+  assert.equal(getOfferOpenHour({ openHour: '20h', capHour: '21h30' }), '20h');
+  assert.equal(getOfferOpenHour({ openHour: 'Cả ngày', capHour: '23h' }), 'Cả ngày');
 
+  assert.equal(getOfferRuleCategory({ openHour: 'Cả ngày', capHour: '10h' }), 'all_day_morning');
+  assert.equal(getOfferRuleCategory({ openHour: 'Cả ngày', capHour: '23h' }), 'all_day_morning');
+  assert.equal(getOfferRuleCategory({ openHour: '20h', capHour: '23h' }), 'evening_20h_cap23h');
+  assert.equal(getOfferRuleCategory({ openHour: '20h', capHour: '21h30' }), 'evening_20h_other');
+  assert.equal(getOfferRuleCategory({ capHour: '21h30', timeWindow: '21h30 (18h-11h)' }), 'evening_20h_other');
+});
 
+test('Rule 2 shift eligibility: 20h+23h allows Ca2 & Ca3 (prioritizing Ca3), 20h+!=23h allows Ca3 & Ca1 tomorrow', () => {
+  const today = '2026-11-22';
+  const tomorrow = '2026-11-23';
 
+  const ca2Only = { id: 'm-ca2', name: 'Ca2', active: true, shiftSchedule: { [today]: ['ca2'], [tomorrow]: ['ca2'] } };
+  const ca3Only = { id: 'm-ca3', name: 'Ca3', active: true, shiftSchedule: { [today]: ['ca3'], [tomorrow]: ['ca3'] } };
+  const ca1NextOnly = { id: 'm-ca1', name: 'Ca1Next', active: true, shiftSchedule: { [today]: ['ca1'], [tomorrow]: ['ca1'] } };
+
+  const offer23h = { id: 'o23', code: '936', openHour: '20h', capHour: '23h', totalCap: 6, pointsPerCap: 25 };
+  const offer21h30 = { id: 'o21', code: '1134', openHour: '20h', capHour: '21h30', totalCap: 4, pointsPerCap: 25 };
+  const offer10h = { id: 'o10', code: '1551', openHour: 'Cả ngày', capHour: '10h', totalCap: 4, pointsPerCap: 25 };
+
+  assert.equal(isMemberEligibleForOfferByShift(ca2Only, offer23h, today), true);
+  assert.equal(isMemberEligibleForOfferByShift(ca3Only, offer23h, today), true);
+  assert.equal(isMemberEligibleForOfferByShift(ca1NextOnly, offer23h, today), false);
+
+  assert.equal(isMemberEligibleForOfferByShift(ca2Only, offer21h30, today), false);
+  assert.equal(isMemberEligibleForOfferByShift(ca3Only, offer21h30, today), true);
+  assert.equal(isMemberEligibleForOfferByShift(ca1NextOnly, offer21h30, today), true);
+
+  assert.equal(isMemberEligibleForOfferByShift(ca2Only, offer10h, today), true);
+  assert.equal(isMemberEligibleForOfferByShift(ca3Only, offer10h, today), true);
+  assert.equal(isMemberEligibleForOfferByShift(ca1NextOnly, offer10h, today), true);
+
+  const dist23 = autoDistributeCaps(
+    [ca3Only, ca2Only, ca1NextOnly],
+    [offer23h, offer10h],
+    { ...DEFAULT_SETTINGS, leaderPriority: 'normal', newMemberMode: 'normal', useShiftMatching: true },
+    42,
+    today
+  );
+  assert.equal(dist23.ok, true);
+  assert.equal(dist23.matrix.o23['m-ca1'], 0, 'Ca1-tomorrow-only receives 0 CAP on 23h offer');
+  assert.ok(dist23.matrix.o23['m-ca3'] >= dist23.matrix.o23['m-ca2'], 'Ca3 is prioritized over Ca2 on 23h offer');
+
+  const dist21 = autoDistributeCaps(
+    [ca3Only, ca2Only, ca1NextOnly],
+    [offer21h30, offer10h],
+    { ...DEFAULT_SETTINGS, leaderPriority: 'normal', newMemberMode: 'normal', useShiftMatching: true },
+    42,
+    today
+  );
+  assert.equal(dist21.ok, true);
+  assert.equal(dist21.matrix.o21['m-ca2'], 0, 'Ca2-only receives 0 CAP on 20h != 23h offer');
+  assert.ok(dist21.matrix.o21['m-ca1'] > 0 && dist21.matrix.o21['m-ca3'] > 0, 'Both Ca3 today and Ca1 tomorrow share 21h30 offer');
+});
+
+test('detectMissingShiftSchedules flags active members missing today/tomorrow schedule without flagging explicit empty off-days', () => {
+  const today = '2026-11-22';
+  const tomorrow = '2026-11-23';
+  const list = [
+    { id: 'ok', name: 'FullSchedule', active: true, shifts: ['ca1', 'ca2'], shiftSchedule: { [today]: ['ca2'], [tomorrow]: ['ca1'] } },
+    { id: 'off', name: 'ExplicitOff', active: true, shifts: ['ca1', 'ca2'], shiftSchedule: { [today]: [], [tomorrow]: [] } },
+    { id: 'inactive', name: 'Inactive', active: false, shifts: ['ca1'], shiftSchedule: {} },
+    { id: 'miss1', name: 'MissingTomorrow', active: true, shifts: ['ca1', 'ca2', 'ca3'], shiftSchedule: { [today]: ['ca2', 'ca3'] } },
+    { id: 'miss2', name: 'MissingBoth', active: true, shifts: ['ca1', 'ca2', 'ca3'], shiftSchedule: {} },
+  ];
+
+  const report = detectMissingShiftSchedules(list, today);
+  assert.equal(report.hasMissing, true);
+  assert.equal(report.missingMembers.length, 2);
+  assert.deepEqual(
+    report.missingMembers.map((m) => ({ id: m.memberId, t: m.missingToday, n: m.missingTomorrow })),
+    [
+      { id: 'miss1', t: false, n: true },
+      { id: 'miss2', t: true, n: true },
+    ]
+  );
+});
+
+test('same-tier non-leader spread stays within 5-10pt and Leader priority margin is capped <= 10pt', () => {
+  const today = '2026-11-22';
+  const tomorrow = '2026-11-23';
+  const peers = [
+    { id: 'l', name: 'Leader', isLeader: true, isNew: false, active: true, priority: 'normal', shiftSchedule: { [today]: ['ca2', 'ca3'], [tomorrow]: ['ca1'] } },
+    { id: 'p1', name: 'Peer1', isLeader: false, isNew: false, active: true, priority: 'normal', shiftSchedule: { [today]: ['ca2', 'ca3'], [tomorrow]: ['ca1'] } },
+    { id: 'p2', name: 'Peer2', isLeader: false, isNew: false, active: true, priority: 'normal', shiftSchedule: { [today]: ['ca2', 'ca3'], [tomorrow]: ['ca1'] } },
+    { id: 'p3', name: 'Peer3', isLeader: false, isNew: false, active: true, priority: 'normal', shiftSchedule: { [today]: ['ca2', 'ca3'], [tomorrow]: ['ca1'] } },
+  ];
+  const offers = [
+    { id: 'c1', code: '1769', name: 'High', totalCap: 5, pointsPerCap: 35, openHour: 'Cả ngày', capHour: '10h' },
+    { id: 'c2', code: '1551', name: 'Mid', totalCap: 9, pointsPerCap: 25, openHour: 'Cả ngày', capHour: '10h' },
+    { id: 'c3', code: '936', name: 'Eve', totalCap: 7, pointsPerCap: 25, openHour: '20h', capHour: '23h' },
+  ];
+
+  const res = autoDistributeCaps(
+    peers,
+    offers,
+    { ...DEFAULT_SETTINGS, leaderPriority: 'high', newMemberMode: 'normal' },
+    19,
+    today
+  );
+  assert.equal(res.ok, true);
+  assert.ok(res.stats.nonLeaderPointSpread <= 10, `Non-leader spread (${res.stats.nonLeaderPointSpread}) must be <= 10pt`);
+
+  const leaderPts = res.stats.memberTotalsMap.l.totalPoints;
+  const peerPts = ['p1', 'p2', 'p3'].map((id) => res.stats.memberTotalsMap[id].totalPoints);
+  const peerAvg = peerPts.reduce((a, b) => a + b, 0) / peerPts.length;
+  assert.ok(leaderPts - peerAvg <= 10, `Leader (${leaderPts}) cannot exceed peer average (${peerAvg}) by > 10pt`);
+});
+
+test('parseQuickPastedOffers parses optional Giờ mở column when provided', () => {
+  const raw = [
+    'ID\tName\tGiờ mở\tGiờ CAP\tCAP\tĐiểm',
+    '936\tEvening 23h\t20h\t23h\t8\t25',
+    '1769\tAll Day\tCả ngày\t10h\t6\t35',
+  ].join('\n');
+
+  const res = parseQuickPastedOffers(raw, []);
+  assert.equal(res.ok, true);
+  assert.equal(res.offers[0].openHour, '20h');
+  assert.equal(res.offers[0].capHour, '23h');
+  assert.equal(res.offers[0].totalCap, 8);
+  assert.equal(res.offers[1].openHour, 'Cả ngày');
+  assert.equal(res.offers[1].capHour, '10h');
+  assert.equal(res.offers[1].pointsPerCap, 35);
+});
+
+test('autoDistributeCaps completes 13+ and 26+ offer distributions rapidly without blocking', () => {
+  const today = '2026-11-28';
+  const tomorrow = '2026-11-29';
+  const members = [
+    { id: 'm1', name: 'Trung Bảo', isLeader: true, active: true, shiftSchedule: { [today]: ['ca2', 'ca3'], [tomorrow]: ['ca2', 'ca3'] } },
+    { id: 'm2', name: 'Hiếu', active: true, shiftSchedule: { [today]: ['ca2', 'ca3'], [tomorrow]: ['ca2', 'ca3'] } },
+    { id: 'm3', name: 'Huy Bảo', active: true, shiftSchedule: { [today]: ['ca2', 'ca3'], [tomorrow]: ['ca2', 'ca3'] } },
+    { id: 'm4', name: 'Uyên', active: true, shiftSchedule: { [today]: ['ca1', 'ca2'], [tomorrow]: ['ca1'] } },
+    { id: 'm5', name: 'Hoài', active: true, shiftSchedule: { [today]: ['ca1', 'ca2', 'ca3'], [tomorrow]: ['ca1', 'ca2', 'ca3'] } },
+    { id: 'm6', name: 'Chi Hon', active: true, shiftSchedule: { [today]: ['ca2', 'ca3'], [tomorrow]: ['ca2', 'ca3'] } },
+    { id: 'm7', name: 'Long', active: true, shiftSchedule: { [today]: ['ca1', 'ca2', 'ca3'], [tomorrow]: ['ca1'] } },
+  ];
+  const offers13 = [
+    { id: 'o1', code: '1769', totalCap: 6, pointsPerCap: 35, capHour: '10h', openHour: 'Cả ngày' },
+    { id: 'o2', code: '1706', totalCap: 5, pointsPerCap: 30, capHour: '10h', openHour: 'Cả ngày' },
+    { id: 'o3', code: '1913', totalCap: 15, pointsPerCap: 25, capHour: '23h', openHour: 'Cả ngày' },
+    { id: 'o4', code: '1551', totalCap: 12, pointsPerCap: 25, capHour: '10h', openHour: 'Cả ngày' },
+    { id: 'o5', code: '936', totalCap: 8, pointsPerCap: 25, capHour: '23h', openHour: '20h' },
+    { id: 'o6', code: '1132', totalCap: 5, pointsPerCap: 25, capHour: '23h', openHour: '20h' },
+    { id: 'o7', code: '1134', totalCap: 5, pointsPerCap: 25, capHour: '21h30', openHour: '20h' },
+    { id: 'o8', code: '1260', totalCap: 3, pointsPerCap: 25, capHour: '23h', openHour: '20h' },
+    { id: 'o9', code: '1257', totalCap: 5, pointsPerCap: 20, capHour: '23h', openHour: '20h' },
+    { id: 'o10', code: '1704', totalCap: 50, pointsPerCap: 12, capHour: '23h', openHour: '20h' },
+    { id: 'o11', code: '1917', totalCap: 20, pointsPerCap: 12, capHour: '23h', openHour: '20h' },
+    { id: 'o12', code: '1752', totalCap: 67, pointsPerCap: 10, capHour: '23h', openHour: '20h' },
+    { id: 'o13', code: '1781', totalCap: 50, pointsPerCap: 10, capHour: '12h', openHour: 'Cả ngày' },
+  ];
+
+  const t0 = performance.now();
+  const res13 = autoDistributeCaps(members, offers13, { ...DEFAULT_SETTINGS, optimizationTrials: 30 }, 123, today);
+  const elapsed13 = performance.now() - t0;
+
+  assert.equal(res13.ok, true);
+  assert.equal(res13.stats.isAllValid, true);
+  assert.equal(res13.stats.assignedTotalCap, 251);
+  assert.ok(elapsed13 < 1000, `13-offer distribution took ${elapsed13.toFixed(1)}ms, expected < 1000ms`);
+
+  // Same-tier two_with_ca3 peers (Hiếu, Huy Bảo, Chi Hon) stay within <= 10pt
+  const twoWithCa3Pts = ['m2', 'm3', 'm6'].map((id) => res13.stats.memberTotalsMap[id].totalPoints);
+  assert.ok(Math.max(...twoWithCa3Pts) - Math.min(...twoWithCa3Pts) <= 10);
+
+  const offers26 = [...offers13, ...offers13.map((o, i) => ({ ...o, id: `${o.id}_b${i}`, code: `${o.code}B` }))];
+  const t1 = performance.now();
+  const res26 = autoDistributeCaps(members, offers26, { ...DEFAULT_SETTINGS, optimizationTrials: 25 }, 456, today);
+  const elapsed26 = performance.now() - t1;
+
+  assert.equal(res26.ok, true);
+  assert.equal(res26.stats.isAllValid, true);
+  assert.equal(res26.stats.assignedTotalCap, 502);
+  assert.ok(elapsed26 < 1500, `26-offer distribution took ${elapsed26.toFixed(1)}ms, expected < 1500ms`);
+});
