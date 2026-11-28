@@ -1,0 +1,43 @@
+name: Keep Render Awake (07:30 - 23:59 VN)
+
+on:
+  schedule:
+    # 00:30 - 16:59 UTC = 07:30 - 23:59 giờ Việt Nam (UTC+7)
+    # Chạy ~4 lần/giờ (~1.980 lần/tháng, vừa trong hạn mức miễn phí GitHub)
+    # Giữ Render thức ~16,5 giờ/ngày (~500 giờ/tháng < 750 giờ Free) và ngủ ban đêm
+    - cron: '37,52 0 * * *'
+    - cron: '7,22,37,52 1-16 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: keep-render-awake
+  cancel-in-progress: true
+
+jobs:
+  ping-render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Wake up & ping Render service
+        env:
+          APP_URL: ${{ vars.RENDER_APP_URL || 'https://cap-manager.onrender.com' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          BASE_URL="${APP_URL%/}"
+          echo "Checking $BASE_URL/healthz ..."
+          curl -fsSL --retry 3 --retry-delay 8 --retry-all-errors --max-time 75 "$BASE_URL/healthz"
+          echo ""
+
+          if [ -n "$CRON_SECRET" ]; then
+            STATUS=$(curl -sS -o /tmp/cron_resp.txt -w "%{http_code}" --max-time 25 \
+              -H "x-cron-secret: $CRON_SECRET" "$BASE_URL/api/telegram/cron")
+          else
+            STATUS=$(curl -sS -o /tmp/cron_resp.txt -w "%{http_code}" --max-time 25 \
+              "$BASE_URL/api/telegram/cron")
+          fi
+          echo "Cron endpoint HTTP status: $STATUS"
+          cat /tmp/cron_resp.txt || true
+          echo ""
+          if [ "$STATUS" -ge 500 ]; then
+            exit 1
+          fi
