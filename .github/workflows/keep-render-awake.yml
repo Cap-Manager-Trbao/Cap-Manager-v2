@@ -20,7 +20,7 @@ jobs:
     steps:
       - name: Wake up & ping Render service
         env:
-          APP_URL: ${{ vars.RENDER_APP_URL || 'https://cap-manager.onrender.com' }}
+          APP_URL: ${{ vars.RENDER_APP_URL || 'https://cap-manager-v2.onrender.com' }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           BASE_URL="${APP_URL%/}"

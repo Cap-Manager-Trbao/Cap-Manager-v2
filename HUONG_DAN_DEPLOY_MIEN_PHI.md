@@ -49,4 +49,4 @@
 2. **Giữ web thức ban ngày (`07:30 – 23:59` giờ VN) & tự ngủ ban đêm tiết kiệm giờ Free:**
    - Repo đã kèm sẵn workflow GitHub Actions tại `.github/workflows/keep-render-awake.yml` (chạy tự động từ **07:30 đến 23:59 giờ Việt Nam**, tức ~500 giờ/tháng < 750 giờ Free, ban đêm tự ngủ).
    - Khi bạn push lên GitHub, vào tab **Actions** trên GitHub bật workflow nếu GitHub hỏi xác nhận.
-   - *(Tuỳ chọn)* Nếu đổi domain khác `https://cap-manager.onrender.com`, vào **GitHub Repo → Settings → Secrets and variables → Actions → Variables** thêm biến `RENDER_APP_URL` = URL mới của bạn (và thêm Secret `CRON_SECRET` nếu bạn có đặt `CRON_SECRET` trên Render).
+   - *(Tuỳ chọn)* Nếu đổi domain khác `https://cap-manager-v2.onrender.com`, vào **GitHub Repo → Settings → Secrets and variables → Actions → Variables** thêm biến `RENDER_APP_URL` = URL mới của bạn (và thêm Secret `CRON_SECRET` nếu bạn có đặt `CRON_SECRET` trên Render).
