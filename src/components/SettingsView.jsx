@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Button, Input, InputNumber, Popconfirm, Select, Switch } from 'antd';
 import { RotateCcw, Download, KeyRound, Send, Bell, Save, Bot, Trash2, Link2 } from 'lucide-react';
 import {
+  DEFAULT_PUBLIC_APP_URL,
   getDefaultBotLabel,
   isPrivateAiStudioUrl,
   isValidTelegramChatId,
@@ -38,7 +39,9 @@ export default function SettingsView({
   publicShareBaseUrl = '',
 }) {
   const [chatIdDraft, setChatIdDraft] = useState(settings.telegramChatId || '');
-  const [publicUrlDraft, setPublicUrlDraft] = useState(settings.publicAppUrl || '');
+  const [publicUrlDraft, setPublicUrlDraft] = useState(
+    settings.publicAppUrl || DEFAULT_PUBLIC_APP_URL
+  );
   const [botTokenDraft, setBotTokenDraft] = useState('');
   const [savingBotToken, setSavingBotToken] = useState(false);
   const [deletingBotToken, setDeletingBotToken] = useState(false);
@@ -46,7 +49,7 @@ export default function SettingsView({
 
   useEffect(() => {
     setChatIdDraft(settings.telegramChatId || '');
-    setPublicUrlDraft(settings.publicAppUrl || '');
+    setPublicUrlDraft(settings.publicAppUrl || DEFAULT_PUBLIC_APP_URL);
     setBotTokenDraft('');
   }, [activeGroup?.id, settings.telegramChatId, settings.publicAppUrl]);
 
@@ -55,12 +58,13 @@ export default function SettingsView({
   const isChatIdValid = isValidTelegramChatId(trimmedChatId, { allowEmpty: true });
   const isChatIdDirty = trimmedChatId !== String(settings.telegramChatId || '').trim();
 
+  const savedPublicUrl = String(settings.publicAppUrl || DEFAULT_PUBLIC_APP_URL).trim();
   const trimmedPublicUrl = String(publicUrlDraft || '').trim();
   const sanitizedPublicUrl = sanitizePublicAppUrl(trimmedPublicUrl);
   const isPublicUrlValid =
     !trimmedPublicUrl || (Boolean(sanitizedPublicUrl) && !isPrivateAiStudioUrl(trimmedPublicUrl));
   const isPublicUrlDirty =
-    (trimmedPublicUrl ? sanitizedPublicUrl : '') !== String(settings.publicAppUrl || '').trim();
+    (trimmedPublicUrl ? sanitizedPublicUrl : DEFAULT_PUBLIC_APP_URL) !== savedPublicUrl;
 
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const isOpenedFromPrivatePreview = isPrivateAiStudioUrl(currentOrigin);
@@ -76,21 +80,27 @@ export default function SettingsView({
     if (!canEdit) return;
     const rawVal = typeof overrideUrl === 'string' ? overrideUrl.trim() : trimmedPublicUrl;
     if (!rawVal) {
-      await onUpdateSettings({ ...settings, publicAppUrl: '' });
-      setPublicUrlDraft('');
-      onNotify?.('success', 'Đã xóa link web tùy chỉnh (hệ thống tự nhận diện theo tên miền đang mở).');
+      await onUpdateSettings({ ...settings, publicAppUrl: DEFAULT_PUBLIC_APP_URL });
+      setPublicUrlDraft(DEFAULT_PUBLIC_APP_URL);
+      onNotify?.(
+        'success',
+        `Đã đặt lại link web công khai về mặc định (${DEFAULT_PUBLIC_APP_URL}).`
+      );
       return;
     }
     if (/aistudio\.google\.com/i.test(rawVal)) {
       onNotify?.(
         'error',
-        'Không thể dùng link aistudio.google.com vì chỉ chủ tài khoản mới mở được (lỗi 403). Hãy dán link Render (https://...onrender.com) hoặc link Shared App (ais-pre-...).'
+        `Không thể dùng link aistudio.google.com vì chỉ chủ tài khoản mới mở được (lỗi 403). Hãy dán link Render (mặc định: ${DEFAULT_PUBLIC_APP_URL}).`
       );
       return;
     }
     const clean = sanitizePublicAppUrl(rawVal);
     if (!clean) {
-      onNotify?.('error', 'Link web chưa hợp lệ. Hãy nhập đầy đủ https://... (ví dụ: https://cap-manager.onrender.com).');
+      onNotify?.(
+        'error',
+        `Link web chưa hợp lệ. Hãy nhập đầy đủ https://... (mặc định: ${DEFAULT_PUBLIC_APP_URL}).`
+      );
       return;
     }
     await onUpdateSettings({ ...settings, publicAppUrl: clean });
@@ -449,22 +459,13 @@ export default function SettingsView({
             )}
           </div>
 
-          {canEdit && isOpenedFromPrivatePreview && !settings.publicAppUrl && (
-            <Alert
-              type="warning"
-              showIcon
-              title="Bạn đang mở bản xem trước riêng tư trên AI Studio (ais-dev-...)"
-              description="Để thành viên bấm link từ Telegram không bị lỗi Google 403, hệ thống đã tự đổi sang link chia sẻ (ais-pre-...). Nếu nhóm dùng Render, hãy dán link Render (vd: https://cap-manager-xxx.onrender.com) vào ô dưới và bấm Lưu link web; hoặc bấm nút Share/Publish ở góc phải trên AI Studio để mở quyền truy cập."
-            />
-          )}
-
           <div className="flex flex-wrap items-center gap-2">
             <Input
               id="settings-public-app-url"
               disabled={!canEdit}
               value={publicUrlDraft}
               onChange={(e) => setPublicUrlDraft(e.target.value)}
-              placeholder="Ví dụ: https://cap-manager-xxxx.onrender.com"
+              placeholder={DEFAULT_PUBLIC_APP_URL}
               status={trimmedPublicUrl && !sanitizedPublicUrl ? 'error' : ''}
               className="flex-1 min-w-[240px]"
             />
@@ -477,10 +478,13 @@ export default function SettingsView({
                 >
                   Lưu link web
                 </Button>
-                {canUseCurrentOrigin && currentOrigin !== settings.publicAppUrl && (
-                  <Button
-                    onClick={() => handleSavePublicUrl(currentOrigin)}
-                  >
+                {savedPublicUrl !== DEFAULT_PUBLIC_APP_URL && (
+                  <Button onClick={() => handleSavePublicUrl(DEFAULT_PUBLIC_APP_URL)}>
+                    Về mặc định
+                  </Button>
+                )}
+                {canUseCurrentOrigin && currentOrigin !== savedPublicUrl && (
+                  <Button onClick={() => handleSavePublicUrl(currentOrigin)}>
                     Dùng link đang mở
                   </Button>
                 )}
@@ -493,11 +497,11 @@ export default function SettingsView({
             </span>
           ) : !isPublicUrlValid ? (
             <span className="text-xs text-amber-700">
-              Link ais-dev-... chỉ mở được bằng tài khoản chủ app — khi lưu hệ thống sẽ tự chuyển sang ais-pre-... (nên ưu tiên link Render).
+              Link ais-dev-... chỉ mở được bằng tài khoản chủ app — khi lưu hệ thống sẽ tự chuyển sang ais-pre-... (mặc định dùng {DEFAULT_PUBLIC_APP_URL}).
             </span>
           ) : (
             <span className="text-[11px] text-slate-500">
-              Dán link web công khai (Render hoặc link đã Share) để mọi tin nhắn Telegram và nút Copy link luôn dùng đúng đường dẫn mở được cho tất cả thành viên.
+              Mặc định dùng <code className="font-mono text-slate-700">{DEFAULT_PUBLIC_APP_URL}</code> cho mọi tin nhắn Telegram và nút Copy link xem CAP. Để trống rồi bấm Lưu để khôi phục mặc định.
             </span>
           )}
         </div>

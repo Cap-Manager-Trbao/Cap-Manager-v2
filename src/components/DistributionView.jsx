@@ -12,8 +12,6 @@ import {
 } from 'antd';
 import {
   Sparkles,
-  RefreshCw,
-  RotateCcw,
   Save,
   FileSpreadsheet,
   AlertTriangle,
@@ -62,7 +60,6 @@ export default function DistributionView({
   campaigns,
   matrix,
   history = [],
-  hasAutoBackup,
   stats,
   settings,
   distributionDate,
@@ -70,10 +67,8 @@ export default function DistributionView({
   alternatives,
   onUpdateSettings,
   onAutoDistribute,
-  onRedistributeVariant,
   onSelectAlternative,
   onCellChange,
-  onRestoreAuto,
   onPublishDistribution,
   isPublishing = false,
   telegramConfigured = false,
@@ -632,24 +627,6 @@ export default function DistributionView({
               >
                 TỰ ĐỘNG CHIA CAP
               </Button>
-              <Button
-                size="large"
-                disabled={!canEdit}
-                icon={<RefreshCw className="w-4 h-4" />}
-                onClick={onRedistributeVariant}
-                className="whitespace-nowrap"
-              >
-                Chia lại
-              </Button>
-              <Button
-                size="large"
-                icon={<RotateCcw className="w-4 h-4" />}
-                onClick={onRestoreAuto}
-                disabled={!canEdit || !hasAutoBackup}
-                className="whitespace-nowrap"
-              >
-                Khôi phục tự động
-              </Button>
               {canEdit && lockedCount > 0 && (
                 <>
                   <Button
@@ -912,7 +889,7 @@ export default function DistributionView({
                     })`
                 )
                 .join('; ')}
-              . Hãy điều chỉnh lại ô hoặc nhấn "Khôi phục tự động".
+              . Hãy điều chỉnh lại ô hoặc nhấn "TỰ ĐỘNG CHIA CAP".
             </div>
           }
         />

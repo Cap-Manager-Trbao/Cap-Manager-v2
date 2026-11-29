@@ -1,3 +1,5 @@
+import { DEFAULT_PUBLIC_APP_URL } from '../utils/telegramMessages.js';
+
 export const STORAGE_KEYS = {
   GROUPS: 'cap_manager_groups_v3',
   ACTIVE_GROUP_ID: 'cap_manager_active_group_v3',
@@ -253,7 +255,7 @@ export const DEFAULT_SETTINGS = {
   telegramInteractiveEnabled: false,
   telegramDeadlineReminderTime: '',
   telegramDailySummaryTime: '',
-  publicAppUrl: '',
+  publicAppUrl: DEFAULT_PUBLIC_APP_URL,
   aiButlerEnabled: false,
   telegramTemplates: {
     capPublish: '',

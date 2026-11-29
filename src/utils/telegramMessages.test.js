@@ -4,6 +4,7 @@ import {
   buildDashboardShareLink,
   computeDistributionDiff,
   computeDistributionMatrixHash,
+  DEFAULT_PUBLIC_APP_URL,
   extractOfferNameCode,
   formatTelegramDiffMessage,
   formatTelegramDistributionMessage,
@@ -604,5 +605,22 @@ test('resolveAppBaseUrl avoids private AI Studio dev/console URLs and prioritize
       host: 'localhost:3000',
     }),
     'https://ais-pre-nzjwf2gq55h54biwnebruq-84310619174.asia-east1.run.app'
+  );
+
+  // Default public share URL resolves to https://cap-manager-v2.onrender.com
+  assert.equal(DEFAULT_PUBLIC_APP_URL, 'https://cap-manager-v2.onrender.com');
+  assert.equal(
+    buildDashboardShareLink('', 'group-1', '2026-11-29'),
+    'https://cap-manager-v2.onrender.com/?groupId=group-1&date=2026-11-29'
+  );
+  assert.equal(
+    resolveAppBaseUrl({
+      configuredPublicUrl: DEFAULT_PUBLIC_APP_URL,
+      clientOrigin: 'https://ais-dev-nzjwf2gq55h54biwnebruq-84310619174.asia-east1.run.app',
+      env: {
+        APP_URL: 'https://ais-dev-nzjwf2gq55h54biwnebruq-84310619174.asia-east1.run.app',
+      },
+    }),
+    'https://cap-manager-v2.onrender.com'
   );
 });

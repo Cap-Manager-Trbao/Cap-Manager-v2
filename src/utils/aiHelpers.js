@@ -90,6 +90,9 @@ export function normalizeAiParsedOffers(rawItems = [], existingOffers = []) {
       eligibilityType,
       eligibleMemberIds: Array.isArray(existing?.eligibleMemberIds) ? existing.eligibleMemberIds : [],
       hidden: Boolean(existing?.hidden),
+      ...(raw?.folderGroup || existing?.folderGroup
+        ? { folderGroup: String(raw?.folderGroup || existing?.folderGroup).trim().slice(0, 60) }
+        : {}),
       isExistingMatch: Boolean(existing),
     });
   }

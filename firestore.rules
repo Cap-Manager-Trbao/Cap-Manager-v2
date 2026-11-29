@@ -101,7 +101,8 @@ service cloud.firestore {
         && c.code is string && c.code.size() >= 1 && c.code.size() <= 50
         && c.name is string && c.name.size() >= 1 && c.name.size() <= 200
         && c.totalCap is number && c.totalCap >= 0 && c.totalCap <= 10000
-        && c.pointsPerCap is number && c.pointsPerCap >= 0 && c.pointsPerCap <= 100000;
+        && c.pointsPerCap is number && c.pointsPerCap >= 0 && c.pointsPerCap <= 100000
+        && (!('folderGroup' in c) || (c.folderGroup is string && c.folderGroup.size() <= 60));
     }
 
     function isValidGroup(data, groupId) {
@@ -316,14 +317,8 @@ service cloud.firestore {
         && incoming().updatedAt is timestamp
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Viewer self-shift update (cannot alter group metadata, offers, matrix, settings, or member count)
-          (
-            incoming().diff(existing()).affectedKeys().hasOnly(['members', 'updatedAt'])
-            && incoming().members.size() == existing().members.size()
-            && incoming().leaderUsername == existing().leaderUsername
-          )
-          // Action 2: Leader management update
-          || incoming().diff(existing()).affectedKeys().hasOnly([
+          // Action 1: Leader management update
+          incoming().diff(existing()).affectedKeys().hasOnly([
             'name',
             'description',
             'leaderUsername',
@@ -336,6 +331,11 @@ service cloud.firestore {
             'completions',
             'updatedAt'
           ])
+          // Action 2: Viewer self-shift update
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['members', 'updatedAt'])
+            && incoming().leaderUsername == existing().leaderUsername
+          )
           // Action 3: Real-time CAP completion check-off update (Viewer & Leader)
           || (
             incoming().diff(existing()).affectedKeys().hasOnly(['completions', 'updatedAt'])

@@ -30,6 +30,7 @@ import {
 } from './src/utils/telegramBotConfig.js';
 import {
   buildDashboardShareLink,
+  DEFAULT_PUBLIC_APP_URL,
   formatTelegramTestMessage,
   getVietnamDateTimeParts,
   isValidTelegramChatId,
@@ -117,11 +118,16 @@ interface SessionPayload {
 }
 
 function getAppBaseUrl(req?: Request, groupSettings?: Record<string, unknown>): string {
+  const configuredRaw =
+    groupSettings && typeof groupSettings.publicAppUrl === 'string'
+      ? groupSettings.publicAppUrl.trim()
+      : '';
+  const defaultFallback =
+    !process.env.RENDER_EXTERNAL_URL && !process.env.KOYEB_PUBLIC_DOMAIN
+      ? DEFAULT_PUBLIC_APP_URL
+      : '';
   return resolveAppBaseUrl({
-    configuredPublicUrl:
-      groupSettings && typeof groupSettings.publicAppUrl === 'string'
-        ? groupSettings.publicAppUrl
-        : '',
+    configuredPublicUrl: configuredRaw || defaultFallback,
     env: process.env,
     protocol: req ? String(req.headers['x-forwarded-proto'] || req.protocol || 'http') : '',
     host: req ? String(req.headers['x-forwarded-host'] || req.headers.host || '') : '',

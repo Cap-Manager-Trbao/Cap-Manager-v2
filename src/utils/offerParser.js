@@ -167,6 +167,7 @@ export function parseQuickPastedOffers(rawText, existingOffers = []) {
       eligibilityType: existing?.eligibilityType || 'all',
       eligibleMemberIds: Array.isArray(existing?.eligibleMemberIds) ? existing.eligibleMemberIds : [],
       hidden: Boolean(existing?.hidden),
+      ...(existing?.folderGroup ? { folderGroup: existing.folderGroup } : {}),
       isExistingMatch: Boolean(existing),
     });
   }

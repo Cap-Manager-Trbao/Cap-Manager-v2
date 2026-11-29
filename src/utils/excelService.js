@@ -414,3 +414,101 @@ export function parseCampaignsFromExcelBuffer(arrayBuffer) {
     return { ok: false, error: `Không thể đọc file Excel: ${err.message}` };
   }
 }
+
+export function buildMonthlyShiftSummaryWorkbook({ summary, groupName = 'Nhóm' }) {
+  if (!summary || !Array.isArray(summary.memberSummaries)) {
+    return { ok: false, error: 'Chưa có dữ liệu tổng kết tháng để xuất Excel.' };
+  }
+
+  const wb = XLSX.utils.book_new();
+  const headers = [
+    'STT',
+    'Họ và Tên',
+    'Ngày có lịch',
+    'Số ngày làm 3 ca',
+    'Số ngày làm Ca1, Ca3',
+    'Số ngày nghỉ',
+    'Note ngày nghỉ',
+    'Note ngày làm 3 ca',
+    'Note ngày làm Ca1, Ca3',
+  ];
+  const colCount = headers.length;
+  const rows = [];
+
+  const titleRow = [makeCell(`TỔNG KẾT CA LÀM THÁNG ${summary.monthLabel} – ${groupName}`, titleStyle())];
+  for (let i = 1; i < colCount; i++) titleRow.push(makeCell('', titleStyle()));
+  rows.push(titleRow);
+
+  const subRow = [
+    makeCell(
+      'Quy tắc: 3 ca (Ca1+Ca2+Ca3) · Ca1, Ca3 (làm Ca1+Ca3, gồm ngày 3 ca) · Nghỉ (0 ca = 1 ngày, chỉ 1 ca = 0,5 ngày)',
+      subtitleStyle()
+    ),
+  ];
+  for (let i = 1; i < colCount; i++) subRow.push(makeCell('', subtitleStyle()));
+  rows.push(subRow);
+
+  rows.push(headers.map((h) => makeCell(h, headerStyle('center'))));
+
+  summary.memberSummaries.forEach((m, idx) => {
+    const isAlt = idx % 2 === 1;
+    const wrapLeft = {
+      ...bodyStyle('left', isAlt, false),
+      alignment: { horizontal: 'left', vertical: 'center', wrapText: true },
+    };
+    rows.push([
+      makeCell(idx + 1, bodyStyle('center', isAlt, false)),
+      makeCell(m.memberName, bodyStyle('left', isAlt, true)),
+      makeCell(`${m.recordedDaysCount}/${m.daysInMonth}`, bodyStyle('center', isAlt, false)),
+      makeCell(m.threeShiftDays, bodyStyle('center', isAlt, true)),
+      makeCell(m.ca1Ca3Days, bodyStyle('center', isAlt, true)),
+      makeCell(m.offDays, bodyStyle('center', isAlt, true)),
+      makeCell(m.offNote || 'Không có', wrapLeft),
+      makeCell(m.threeShiftNote || 'Không có', wrapLeft),
+      makeCell(m.ca1Ca3Note || 'Không có', wrapLeft),
+    ]);
+  });
+
+  rows.push([
+    makeCell('', totalStyle('center')),
+    makeCell('TỔNG NHÓM', totalStyle('left')),
+    makeCell(`${summary.totals.membersWithSchedule}/${summary.memberSummaries.length} TV`, totalStyle('center')),
+    makeCell(summary.totals.threeShiftDays, totalStyle('center')),
+    makeCell(summary.totals.ca1Ca3Days, totalStyle('center')),
+    makeCell(summary.totals.offDays, totalStyle('center')),
+    makeCell('', totalStyle('left')),
+    makeCell('', totalStyle('left')),
+    makeCell('', totalStyle('left')),
+  ]);
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: colCount - 1 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: colCount - 1 } },
+  ];
+  ws['!cols'] = [
+    { wch: 6 },
+    { wch: 22 },
+    { wch: 14 },
+    { wch: 18 },
+    { wch: 20 },
+    { wch: 15 },
+    { wch: 38 },
+    { wch: 30 },
+    { wch: 34 },
+  ];
+  ws['!rows'] = [{ hpt: 28 }, { hpt: 22 }, { hpt: 28 }];
+
+  XLSX.utils.book_append_sheet(wb, ws, 'TONG_KET_THANG');
+  return { ok: true, workbook: wb };
+}
+
+export function exportMonthlyShiftSummaryToExcel({ summary, groupName = 'Nhóm', fileName = '' }) {
+  const res = buildMonthlyShiftSummaryWorkbook({ summary, groupName });
+  if (!res.ok) return res;
+  const safeMonth = String(summary.yearMonth || '').replace(/[^0-9-]/g, '_');
+  const outName = fileName || `Tong_ket_ca_thang_${safeMonth}.xlsx`;
+  XLSX.writeFile(res.workbook, outName);
+  return { ok: true, fileName: outName };
+}
+

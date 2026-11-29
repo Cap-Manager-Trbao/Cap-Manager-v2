@@ -21,7 +21,6 @@ import {
   ArrowRightLeft,
   Bot,
   Send,
-  Link2,
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
 import {
@@ -41,16 +40,8 @@ import {
   formatCalendarDateHeader,
   getTodayDateString,
 } from '../utils/storage.js';
-import {
-  formatGroupDistributionSummaryText,
-  formatMemberCapScheduleText,
-} from '../utils/shareText.js';
-import {
-  buildDashboardShareLink,
-  extractOfferNameCode,
-  isPrivateAiStudioUrl,
-  resolveAppBaseUrl,
-} from '../utils/telegramMessages.js';
+import { formatMemberCapScheduleText } from '../utils/shareText.js';
+import { extractOfferNameCode } from '../utils/telegramMessages.js';
 
 function formatCompactShifts(shiftIds) {
   if (!Array.isArray(shiftIds) || shiftIds.length === 0) return 'Nghỉ';
@@ -103,7 +94,6 @@ export default function DashboardView({
   onCreateTransfer,
   onResolveTransfer,
   onRequestReauth,
-  publicShareBaseUrl = '',
 }) {
   const [focusedMemberId, setFocusedMemberId] = useState(null);
   const [onlyAssignedOffers, setOnlyAssignedOffers] = useState(false);
@@ -314,55 +304,6 @@ export default function DashboardView({
           ? `Đã sao chép lịch CAP của ${focusedMember.name} để gửi Zalo/Telegram.`
           : 'Trình duyệt chặn tự động sao chép. Vui lòng thử lại.'
       );
-    }
-  };
-
-  const handleCopyGroupSummary = async () => {
-    if (!savedRecord) return;
-    const text = formatGroupDistributionSummaryText({
-      groupName: activeGroup?.name || 'Nhóm 1',
-      distributionDate: selectedDate,
-      members: recordMembers,
-      campaigns: sortedOffers,
-      matrix: recordMatrix,
-      stats: recordStats,
-    });
-    const ok = await copyTextSafe(text);
-    if (onNotify) {
-      onNotify(
-        ok ? 'success' : 'error',
-        ok
-          ? `Đã sao chép tóm tắt chia CAP ${activeGroup?.name || 'nhóm'}.`
-          : 'Trình duyệt chặn tự động sao chép. Vui lòng thử lại.'
-      );
-    }
-  };
-
-  const handleCopyShareLink = async () => {
-    if (!activeGroup?.id) return;
-    const baseUrl =
-      publicShareBaseUrl ||
-      resolveAppBaseUrl({
-        configuredPublicUrl: settings?.publicAppUrl || '',
-        clientOrigin: typeof window !== 'undefined' ? window.location.origin : '',
-      });
-    const shareUrl = buildDashboardShareLink(baseUrl, activeGroup.id, selectedDate);
-    const ok = await copyTextSafe(shareUrl);
-    if (onNotify) {
-      if (!ok) {
-        onNotify('error', 'Trình duyệt chặn tự động sao chép. Vui lòng thử lại.');
-      } else if (
-        typeof window !== 'undefined' &&
-        isPrivateAiStudioUrl(window.location.origin) &&
-        !settings?.publicAppUrl
-      ) {
-        onNotify(
-          'success',
-          `Đã sao chép link chia sẻ (${shareUrl}). Mẹo: Hãy dán link Render vào Cài đặt hoặc bấm Share trên AI Studio để tránh lỗi 403.`
-        );
-      } else {
-        onNotify('success', `Đã sao chép link xem CAP: ${shareUrl}`);
-      }
     }
   };
 
@@ -1069,18 +1010,6 @@ export default function DashboardView({
                 AI Thống kê &amp; Hỏi đáp
               </Button>
             )}
-            <Button
-              icon={<Link2 className="w-4 h-4" />}
-              onClick={handleCopyShareLink}
-            >
-              Copy link xem CAP
-            </Button>
-            <Button
-              icon={<Copy className="w-4 h-4" />}
-              onClick={handleCopyGroupSummary}
-            >
-              Copy tóm tắt
-            </Button>
             <Button
               type="primary"
               ghost

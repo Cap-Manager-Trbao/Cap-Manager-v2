@@ -27,6 +27,7 @@ import {
   buildDashboardShareLink,
   computeDistributionDiff,
   computeDistributionMatrixHash,
+  DEFAULT_PUBLIC_APP_URL,
   formatTelegramDiffMessage,
   formatTelegramDistributionMessage,
   formatTelegramPhotoCaption,
@@ -894,7 +895,7 @@ export default function App() {
     }
 
     const shareBaseUrl = resolveAppBaseUrl({
-      configuredPublicUrl: groupSettings.publicAppUrl || '',
+      configuredPublicUrl: groupSettings.publicAppUrl || DEFAULT_PUBLIC_APP_URL,
       clientOrigin: typeof window !== 'undefined' ? window.location.origin : '',
       env: telegramStatus.publicBaseUrl ? { APP_URL: telegramStatus.publicBaseUrl } : {},
     });
@@ -1301,12 +1302,6 @@ export default function App() {
     runDistribution(nextSeed, true);
   };
 
-  const handleRedistributeVariant = () => {
-    const nextSeed = seedCounter + 997;
-    setSeedCounter(nextSeed);
-    runDistribution(nextSeed, false);
-  };
-
   const handleSelectAlternative = async (altMatrix) => {
     if (!requireLeaderPermission()) return;
     const normalized = normalizeMatrix(altMatrix, campaigns, members);
@@ -1364,24 +1359,6 @@ export default function App() {
       [activeGroup.id]: {},
     }));
     messageApi.info('Đã mở khóa tất cả ô CAP đã ghim.');
-  };
-
-  const handleRestoreAuto = async () => {
-    if (!requireLeaderPermission()) return;
-    if (!activeGroup?.autoBackup) {
-      messageApi.info('Chưa có bản tự động trước đó để khôi phục.');
-      return;
-    }
-    const synced = await updateActiveGroup(
-      (g) => ({
-        ...g,
-        matrix: normalizeMatrix(g.autoBackup, getActiveOffers(g.campaigns), g.members),
-      }),
-      '',
-      { preserveLatestMembers: true }
-    );
-    if (!synced) return;
-    messageApi.success('Đã khôi phục kết quả chia CAP tự động.');
   };
 
   const handleApplyAiDirectives = async (directives) => {
@@ -1613,6 +1590,9 @@ export default function App() {
 
   const handleBatchImportShiftSchedule = async (memberDateShiftsMap) => {
     if (!requireLeaderPermission()) return false;
+    if (!activeGroup?.id) return false;
+    const targetGroupId = activeGroup.id;
+    const previousMembers = activeGroup.members;
     const todayStr = getTodayDateString();
     const entries = Object.entries(memberDateShiftsMap || {}).filter(
       ([, dateMap]) => dateMap && Object.keys(dateMap).length > 0
@@ -1621,7 +1601,7 @@ export default function App() {
 
     setGroups((prev) =>
       prev.map((g) => {
-        if (g.id !== activeGroup?.id) return g;
+        if (g.id !== targetGroupId) return g;
         return {
           ...g,
           members: g.members.map((m) => {
@@ -1648,10 +1628,18 @@ export default function App() {
     );
 
     try {
-      await batchUpdateGroupShiftScheduleInFirestore(activeGroup.id, memberDateShiftsMap);
+      await batchUpdateGroupShiftScheduleInFirestore(targetGroupId, memberDateShiftsMap);
       return true;
-    } catch {
-      messageApi.error('Không thể đồng bộ lịch tháng lên máy chủ.');
+    } catch (error) {
+      setGroups((prev) =>
+        prev.map((g) => (g.id === targetGroupId ? { ...g, members: previousMembers } : g))
+      );
+      const errMsg = error instanceof Error ? error.message : String(error || '');
+      if (errMsg.includes('Quota exceeded')) {
+        messageApi.error('Đã vượt hạn mức Firestore hôm nay (Quota exceeded). Hạn mức sẽ tự đặt lại vào ngày mai.');
+      } else {
+        messageApi.error('Không thể đồng bộ lịch tháng lên máy chủ.');
+      }
       return false;
     }
   };
@@ -1897,11 +1885,6 @@ export default function App() {
             onCreateTransfer={handleCreateTransfer}
             onResolveTransfer={handleResolveTransfer}
             onRequestReauth={() => requestTelegramReauth(null)}
-            publicShareBaseUrl={resolveAppBaseUrl({
-              configuredPublicUrl: settings.publicAppUrl || '',
-              clientOrigin: typeof window !== 'undefined' ? window.location.origin : '',
-              env: telegramStatus.publicBaseUrl ? { APP_URL: telegramStatus.publicBaseUrl } : {},
-            })}
           />
         )}
 
@@ -1924,7 +1907,6 @@ export default function App() {
               campaigns={campaigns}
               matrix={matrix}
               history={history}
-              hasAutoBackup={Boolean(activeGroup?.autoBackup)}
               stats={stats}
               settings={settings}
               distributionDate={distributionDate}
@@ -1932,10 +1914,8 @@ export default function App() {
               alternatives={alternativesByGroup[activeGroup?.id] || []}
               onUpdateSettings={handleUpdateSettings}
               onAutoDistribute={handleAutoDistribute}
-              onRedistributeVariant={handleRedistributeVariant}
               onSelectAlternative={handleSelectAlternative}
               onCellChange={handleCellChange}
-              onRestoreAuto={handleRestoreAuto}
               onPublishDistribution={handlePublishDistribution}
               isPublishing={isPublishingDistribution}
               telegramConfigured={Boolean(activeGroupTelegramStatus?.configured)}
@@ -1965,7 +1945,6 @@ export default function App() {
               }}
               campaigns={allCampaigns}
               members={members}
-              history={history}
               onAddCampaign={handleAddCampaign}
               onUpdateCampaign={handleUpdateCampaign}
               onDeleteCampaign={handleDeleteCampaign}
@@ -1988,7 +1967,6 @@ export default function App() {
               onAddMember={handleAddMember}
               onUpdateMember={handleUpdateMember}
               onUpdateMemberDateShifts={handleUpdateMemberDateShifts}
-              onUpdateMemberMultiDateShifts={handleUpdateMemberMultiDateShifts}
               onBatchImportShiftSchedule={handleBatchImportShiftSchedule}
               onDeleteMember={handleDeleteMember}
               onNotify={notify}
@@ -2058,7 +2036,7 @@ export default function App() {
               onExportBackupJson={handleExportBackupJson}
               onNotify={notify}
               publicShareBaseUrl={resolveAppBaseUrl({
-                configuredPublicUrl: settings.publicAppUrl || '',
+                configuredPublicUrl: settings.publicAppUrl || DEFAULT_PUBLIC_APP_URL,
                 clientOrigin: typeof window !== 'undefined' ? window.location.origin : '',
                 env: telegramStatus.publicBaseUrl ? { APP_URL: telegramStatus.publicBaseUrl } : {},
               })}

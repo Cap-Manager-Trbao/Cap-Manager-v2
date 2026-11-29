@@ -22,11 +22,11 @@ import {
   Lock,
   Users,
   UserCheck,
-  CopyCheck,
-  History,
   FileSpreadsheet,
+  BarChart3,
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
+import MonthlyShiftSummaryPanel from './MonthlyShiftSummaryPanel.jsx';
 
 const ShiftScheduleImportModal = lazy(() => import('./ShiftScheduleImportModal.jsx'));
 import { getMemberShiftsOnDate } from '../utils/capAlgorithm.js';
@@ -49,7 +49,6 @@ export default function MembersView({
   onAddMember,
   onUpdateMember,
   onUpdateMemberDateShifts,
-  onUpdateMemberMultiDateShifts,
   onBatchImportShiftSchedule,
   onDeleteMember,
   onNotify,
@@ -60,8 +59,6 @@ export default function MembersView({
   const [modalOpen, setModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
-  const [bulkShifts, setBulkShifts] = useState(['ca1', 'ca2', 'ca3']);
-  const [bulkLeaderTargetId, setBulkLeaderTargetId] = useState(() => members[0]?.id || null);
   const [form] = Form.useForm();
 
   const viewerStorageKey = `cap_manager_viewer_member_${activeGroup?.id || 'default'}`;
@@ -79,9 +76,6 @@ export default function MembersView({
     } else if (!members.some((m) => m.id === selectedViewerMemberId)) {
       const nonLeader = members.find((m) => !m.isLeader) || members[0];
       setSelectedViewerMemberId(nonLeader?.id || null);
-    }
-    if (!members.some((m) => m.id === bulkLeaderTargetId)) {
-      setBulkLeaderTargetId(members[0]?.id || null);
     }
   }, [activeGroup?.id, members]);
 
@@ -181,72 +175,6 @@ export default function MembersView({
   const visibleDates = getDateRange(scheduleStartDate, 6);
   const tomorrowStr = addDaysToIso(todayStr, 1);
   const selectedViewerMember = members.find((m) => m.id === selectedViewerMemberId) || null;
-  const bulkTargetMember = canEdit
-    ? members.find((m) => m.id === bulkLeaderTargetId) || members[0] || null
-    : selectedViewerMember;
-
-  const getBulkStartDate = () => {
-    if (!canEdit && scheduleStartDate < todayStr) return todayStr;
-    return scheduleStartDate;
-  };
-
-  const handleToggleBulkShift = (shiftId) => {
-    setBulkShifts((prev) => {
-      if (prev.includes(shiftId)) {
-        return prev.filter((id) => id !== shiftId);
-      }
-      return [...prev, shiftId].sort((a, b) => a.localeCompare(b));
-    });
-  };
-
-  const handleApplyBulk7Days = async (shiftsToApply) => {
-    if (!bulkTargetMember) return;
-    const startDate = getBulkStartDate();
-    const dates = getDateRange(startDate, 7);
-    const dateShiftsMap = {};
-    for (const d of dates) {
-      dateShiftsMap[d] = [...shiftsToApply];
-    }
-    if (onUpdateMemberMultiDateShifts) {
-      await onUpdateMemberMultiDateShifts(bulkTargetMember.id, dateShiftsMap);
-    } else {
-      for (const d of dates) {
-        await onUpdateMemberDateShifts(bulkTargetMember.id, d, [...shiftsToApply]);
-      }
-    }
-    const label =
-      shiftsToApply.length === 0
-        ? 'Nghỉ cả 7 ngày'
-        : shiftsToApply.map((id) => SHIFTS.find((s) => s.id === id)?.label || id).join(', ');
-    const endDate = dates[dates.length - 1];
-    onNotify(
-      'success',
-      `Đã áp dụng "${label}" cho 7 ngày (${formatCalendarDateHeader(dates[0]).shortDate} - ${formatCalendarDateHeader(endDate).shortDate}) của ${bulkTargetMember.name}.`
-    );
-  };
-
-  const handleCopyPrevious7Days = async () => {
-    if (!bulkTargetMember) return;
-    const startDate = getBulkStartDate();
-    const dates = getDateRange(startDate, 7);
-    const dateShiftsMap = {};
-    for (const d of dates) {
-      const prevDate = addDaysToIso(d, -7);
-      dateShiftsMap[d] = [...getMemberShiftsOnDate(bulkTargetMember, prevDate)];
-    }
-    if (onUpdateMemberMultiDateShifts) {
-      await onUpdateMemberMultiDateShifts(bulkTargetMember.id, dateShiftsMap);
-    } else {
-      for (const [d, sh] of Object.entries(dateShiftsMap)) {
-        await onUpdateMemberDateShifts(bulkTargetMember.id, d, sh);
-      }
-    }
-    const endDate = dates[dates.length - 1];
-    onNotify(
-      'success',
-      `Đã chép lịch 7 ngày trước sang ${formatCalendarDateHeader(dates[0]).shortDate} - ${formatCalendarDateHeader(endDate).shortDate} cho ${bulkTargetMember.name}.`
-    );
-  };
 
   const scheduleColumns = [
     {
@@ -560,78 +488,6 @@ export default function MembersView({
         </div>
       </div>
 
-      {/* Bulk 7-Day Quick Shift Registration */}
-      {bulkTargetMember && (
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-slate-700 whitespace-nowrap">
-              Đăng ký nhanh 7 ngày:
-            </span>
-            {canEdit ? (
-              <Select
-                size="small"
-                value={bulkTargetMember.id}
-                onChange={setBulkLeaderTargetId}
-                className="w-40"
-                aria-label="Chọn thành viên để áp dụng ca hàng loạt"
-                options={members.map((m) => ({ value: m.id, label: m.name }))}
-              />
-            ) : (
-              <span className="font-semibold text-[#1D4ED8] whitespace-nowrap">
-                {bulkTargetMember.name}
-              </span>
-            )}
-            <div className="inline-flex items-center gap-1">
-              {SHIFTS.map((shift) => {
-                const active = bulkShifts.includes(shift.id);
-                return (
-                  <button
-                    key={shift.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => handleToggleBulkShift(shift.id)}
-                    className={`px-2 py-1 rounded border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap font-tabular ${
-                      active
-                        ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                        : 'bg-white text-slate-600 border-slate-300 hover:border-[#2563EB]'
-                    }`}
-                  >
-                    {shift.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              size="small"
-              type="primary"
-              icon={<CopyCheck className="w-3.5 h-3.5" />}
-              onClick={() => handleApplyBulk7Days(bulkShifts)}
-              className="whitespace-nowrap shrink-0"
-            >
-              Áp dụng 7 ngày
-            </Button>
-            <Button
-              size="small"
-              onClick={() => handleApplyBulk7Days([])}
-              className="whitespace-nowrap shrink-0"
-            >
-              Nghỉ 7 ngày
-            </Button>
-            <Button
-              size="small"
-              icon={<History className="w-3.5 h-3.5" />}
-              onClick={handleCopyPrevious7Days}
-              className="whitespace-nowrap shrink-0"
-            >
-              Chép 7 ngày trước
-            </Button>
-          </div>
-        </div>
-      )}
-
       <Table
         dataSource={members}
         columns={scheduleColumns}
@@ -655,7 +511,7 @@ export default function MembersView({
     </section>
   );
 
-  // Viewer mode: Clear, high-contrast "Tôi là" member selector + editable shift table
+  // Viewer mode: Clear, high-contrast "Tôi là" member selector + editable shift table + monthly summary tab
   if (!canEdit) {
     return (
       <div className="flex flex-col gap-5">
@@ -669,53 +525,100 @@ export default function MembersView({
                 Chọn đúng tên của bạn ở bên dưới để tự bật/tắt ca làm từ hôm nay cho các ngày sắp tới.
               </p>
             </div>
-            <Button
-              type="default"
-              icon={<KeyRound className="w-4 h-4" />}
-              onClick={onOpenLogin}
-              className="whitespace-nowrap shrink-0"
-            >
-              Đăng nhập Leader
-            </Button>
-          </div>
-
-          <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
-              <label
-                htmlFor="viewer-member-select"
-                className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 whitespace-nowrap"
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div
+                role="tablist"
+                aria-label="Chế độ xem ca làm"
+                className="inline-flex items-center p-1 bg-slate-100 rounded-lg border border-slate-200"
               >
-                <UserCheck className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
-                Tôi là:
-              </label>
-              <Select
-                id="viewer-member-select"
-                size="large"
-                showSearch
-                optionFilterProp="label"
-                value={selectedViewerMemberId}
-                onChange={handleSelectViewerMember}
-                className="w-full sm:w-72"
-                aria-label="Chọn tên của bạn để chỉnh sửa ca làm"
-                options={members.map((m) => ({
-                  value: m.id,
-                  label: `${m.name} (${m.isLeader ? 'Nhóm trưởng' : m.isNew ? 'TV mới' : 'Thành viên'})`,
-                }))}
-              />
-            </div>
-
-            {selectedViewerMember && (
-              <div className="text-xs sm:text-sm text-slate-600">
-                Đang chỉnh sửa dòng của:{' '}
-                <strong className="text-[#1D4ED8] font-semibold">
-                  {selectedViewerMember.name}
-                </strong>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={leaderSubView !== 'summary'}
+                  onClick={() => setLeaderSubView('schedule')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    leaderSubView !== 'summary'
+                      ? 'bg-[#2563EB] text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
+                  }`}
+                >
+                  <CalendarDays className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Lịch phân ca</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={leaderSubView === 'summary'}
+                  onClick={() => setLeaderSubView('summary')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    leaderSubView === 'summary'
+                      ? 'bg-[#2563EB] text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Tổng kết tháng</span>
+                </button>
               </div>
-            )}
+              <Button
+                type="default"
+                icon={<KeyRound className="w-4 h-4" />}
+                onClick={onOpenLogin}
+                className="whitespace-nowrap shrink-0"
+              >
+                Đăng nhập Leader
+              </Button>
+            </div>
           </div>
+
+          {leaderSubView !== 'summary' && (
+            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
+                <label
+                  htmlFor="viewer-member-select"
+                  className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 whitespace-nowrap"
+                >
+                  <UserCheck className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
+                  Tôi là:
+                </label>
+                <Select
+                  id="viewer-member-select"
+                  size="large"
+                  showSearch
+                  optionFilterProp="label"
+                  value={selectedViewerMemberId}
+                  onChange={handleSelectViewerMember}
+                  className="w-full sm:w-72"
+                  aria-label="Chọn tên của bạn để chỉnh sửa ca làm"
+                  options={members.map((m) => ({
+                    value: m.id,
+                    label: `${m.name} (${m.isLeader ? 'Nhóm trưởng' : m.isNew ? 'TV mới' : 'Thành viên'})`,
+                  }))}
+                />
+              </div>
+
+              {selectedViewerMember && (
+                <div className="text-xs sm:text-sm text-slate-600">
+                  Đang chỉnh sửa dòng của:{' '}
+                  <strong className="text-[#1D4ED8] font-semibold">
+                    {selectedViewerMember.name}
+                  </strong>
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
-        {scheduleTableCard}
+        {leaderSubView === 'summary' ? (
+          <MonthlyShiftSummaryPanel
+            activeGroup={activeGroup}
+            members={members}
+            canEdit={false}
+            onNotify={onNotify}
+          />
+        ) : (
+          scheduleTableCard
+        )}
       </div>
     );
   }
@@ -752,6 +655,20 @@ export default function MembersView({
             >
               <CalendarDays className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Lịch phân ca theo ngày</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leaderSubView === 'summary'}
+              onClick={() => setLeaderSubView('summary')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                leaderSubView === 'summary'
+                  ? 'bg-[#2563EB] text-white shadow-xs'
+                  : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
+              }`}
+            >
+              <BarChart3 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Tổng kết tháng</span>
             </button>
             <button
               type="button"
@@ -793,6 +710,14 @@ export default function MembersView({
 
       {leaderSubView === 'schedule' ? (
         scheduleTableCard
+      ) : leaderSubView === 'summary' ? (
+        <MonthlyShiftSummaryPanel
+          activeGroup={activeGroup}
+          members={members}
+          canEdit={canEdit}
+          onOpenImportModal={() => setImportModalOpen(true)}
+          onNotify={onNotify}
+        />
       ) : (
         <section className="cap-card p-4 sm:p-5">
           <div className="mb-3">

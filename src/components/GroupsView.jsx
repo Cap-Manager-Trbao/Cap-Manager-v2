@@ -71,8 +71,6 @@ export default function GroupsView({
       description: group.description || '',
       leaderDisplayName: group.leaderAccount?.displayName || '',
       leaderUsername: group.leaderAccount?.username || '',
-      leaderPassword: '',
-      confirmLeaderPassword: '',
       telegramEnabled: Boolean(group.settings?.telegramEnabled),
       telegramChatId: group.settings?.telegramChatId || '',
       telegramBotToken: '',
@@ -144,7 +142,7 @@ export default function GroupsView({
             },
             telegramBotToken: cleanBotToken,
           },
-          values.leaderPassword || ''
+          ''
         );
         if (ok !== false) {
           onNotify('success', `Đã cập nhật thông tin ${values.name.trim()}`);
@@ -397,51 +395,49 @@ export default function GroupsView({
             </Form.Item>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 items-start">
-            <Form.Item
-              name="leaderPassword"
-              label={editingGroup ? 'Mật khẩu mới' : 'Mật khẩu Leader'}
-              style={{ marginBottom: 14 }}
-              rules={
-                editingGroup
-                  ? [{ min: 6, message: 'Mật khẩu mới cần tối thiểu 6 ký tự' }]
-                  : [
-                      { required: true, message: 'Nhập mật khẩu' },
-                      { min: 6, message: 'Mật khẩu cần tối thiểu 6 ký tự' },
-                    ]
-              }
-            >
-              <Input.Password
-                placeholder={editingGroup ? 'Để trống nếu giữ mật khẩu cũ' : 'Tối thiểu 6 ký tự'}
-                autoComplete="new-password"
-              />
-            </Form.Item>
+          {!editingGroup && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 items-start">
+              <Form.Item
+                name="leaderPassword"
+                label="Mật khẩu Leader"
+                style={{ marginBottom: 14 }}
+                rules={[
+                  { required: true, message: 'Nhập mật khẩu' },
+                  { min: 6, message: 'Mật khẩu cần tối thiểu 6 ký tự' },
+                ]}
+              >
+                <Input.Password
+                  placeholder="Tối thiểu 6 ký tự"
+                  autoComplete="new-password"
+                />
+              </Form.Item>
 
-            <Form.Item
-              name="confirmLeaderPassword"
-              label={editingGroup ? 'Xác nhận mật khẩu mới' : 'Xác nhận mật khẩu'}
-              style={{ marginBottom: 14 }}
-              dependencies={['leaderPassword']}
-              rules={[
-                ({ getFieldValue }) => ({
-                  validator(_, value) {
-                    const pwd = getFieldValue('leaderPassword');
-                    if (!pwd && !value) return Promise.resolve();
-                    if (pwd && !value) {
-                      return Promise.reject(new Error('Vui lòng xác nhận mật khẩu'));
-                    }
-                    if (pwd === value) return Promise.resolve();
-                    return Promise.reject(new Error('Mật khẩu xác nhận không khớp'));
-                  },
-                }),
-              ]}
-            >
-              <Input.Password
-                placeholder={editingGroup ? 'Nhập lại nếu đổi mật khẩu mới' : 'Nhập lại mật khẩu'}
-                autoComplete="new-password"
-              />
-            </Form.Item>
-          </div>
+              <Form.Item
+                name="confirmLeaderPassword"
+                label="Xác nhận mật khẩu"
+                style={{ marginBottom: 14 }}
+                dependencies={['leaderPassword']}
+                rules={[
+                  ({ getFieldValue }) => ({
+                    validator(_, value) {
+                      const pwd = getFieldValue('leaderPassword');
+                      if (!pwd && !value) return Promise.resolve();
+                      if (pwd && !value) {
+                        return Promise.reject(new Error('Vui lòng xác nhận mật khẩu'));
+                      }
+                      if (pwd === value) return Promise.resolve();
+                      return Promise.reject(new Error('Mật khẩu xác nhận không khớp'));
+                    },
+                  }),
+                ]}
+              >
+                <Input.Password
+                  placeholder="Nhập lại mật khẩu"
+                  autoComplete="new-password"
+                />
+              </Form.Item>
+            </div>
+          )}
 
           {/* Per-Group Telegram Configuration */}
           {(() => {

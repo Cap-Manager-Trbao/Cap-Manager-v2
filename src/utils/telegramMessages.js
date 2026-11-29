@@ -46,8 +46,10 @@ export function formatShortDateVi(dateStr) {
   return String(dateStr || 'hôm nay');
 }
 
+export const DEFAULT_PUBLIC_APP_URL = 'https://cap-manager-v2.onrender.com';
+
 export function buildDashboardShareLink(baseUrl, groupId, dateStr, tab = '') {
-  const fallback = 'http://localhost:3000';
+  const fallback = DEFAULT_PUBLIC_APP_URL;
   const cleanBase = String(baseUrl || fallback).trim().replace(/\/+$/, '');
   const params = new URLSearchParams();
   if (groupId) params.set('groupId', String(groupId));
