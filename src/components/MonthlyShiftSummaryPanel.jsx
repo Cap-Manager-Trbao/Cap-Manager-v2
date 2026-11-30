@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Input, Table } from 'antd';
-import { CalendarRange, Copy, FileSpreadsheet, Layers, Moon, Sun } from 'lucide-react';
+import { CalendarRange, FileSpreadsheet, Layers, Moon, Sun } from 'lucide-react';
 import {
-  formatMonthlyShiftSummaryText,
   formatYearMonthLabel,
   getDefaultSummaryMonth,
   shiftYearMonth,
@@ -10,32 +9,6 @@ import {
 } from '../utils/monthlyShiftSummary.js';
 import { exportMonthlyShiftSummaryToExcel } from '../utils/excelService.js';
 import { getTodayDateString } from '../utils/storage.js';
-
-async function copyTextSafe(text) {
-  if (!text) return false;
-  try {
-    if (navigator?.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // fallback below
-  }
-  try {
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.setAttribute('readonly', '');
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(textarea);
-    return ok;
-  } catch {
-    return false;
-  }
-}
 
 export default function MonthlyShiftSummaryPanel({
   activeGroup,
@@ -60,31 +33,6 @@ export default function MonthlyShiftSummaryPanel({
     () => summarizeGroupMonth(members, selectedMonth, todayStr),
     [members, selectedMonth, todayStr]
   );
-
-  const handleCopyAll = async () => {
-    const text = formatMonthlyShiftSummaryText(summary, activeGroup?.name || 'Nhóm');
-    const ok = await copyTextSafe(text);
-    onNotify?.(
-      ok ? 'success' : 'error',
-      ok
-        ? `Đã sao chép tổng kết tháng ${summary.monthLabel}.`
-        : 'Trình duyệt chặn tự động sao chép. Vui lòng thử lại.'
-    );
-  };
-
-  const handleCopyMember = async (row) => {
-    const lines = [
-      `${row.memberName} – Tháng ${summary.monthLabel} (${row.recordedDaysCount}/${row.daysInMonth} ngày có lịch):`,
-      `- Làm 3 ca: ${row.threeShiftDays} ngày${row.threeShiftNote ? ` (${row.threeShiftNote})` : ''}`,
-      `- Làm Ca1, Ca3: ${row.ca1Ca3Days} ngày${row.ca1Ca3Note ? ` (${row.ca1Ca3Note})` : ''}`,
-      `- Ngày nghỉ: ${row.offDaysFormatted} ngày${row.offNote ? ` (${row.offNote})` : ''}`,
-    ];
-    const ok = await copyTextSafe(lines.join('\n'));
-    onNotify?.(
-      ok ? 'success' : 'error',
-      ok ? `Đã sao chép tổng kết của ${row.memberName}.` : 'Không thể sao chép.'
-    );
-  };
 
   const handleExportExcel = () => {
     const res = exportMonthlyShiftSummaryToExcel({
@@ -273,21 +221,6 @@ export default function MonthlyShiftSummaryPanel({
         </div>
       ),
     },
-    {
-      title: 'Copy',
-      key: 'copy',
-      width: 58,
-      align: 'center',
-      render: (_, row) => (
-        <Button
-          type="text"
-          size="small"
-          aria-label={`Sao chép tổng kết tháng của ${row.memberName}`}
-          icon={<Copy className="w-4 h-4 text-slate-600" />}
-          onClick={() => handleCopyMember(row)}
-        />
-      ),
-    },
   ];
 
   return (
@@ -304,15 +237,6 @@ export default function MonthlyShiftSummaryPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button
-              size="middle"
-              icon={<Copy className="w-4 h-4" />}
-              onClick={handleCopyAll}
-              disabled={members.length === 0}
-              className="whitespace-nowrap shrink-0"
-            >
-              Copy tổng kết
-            </Button>
             <Button
               size="middle"
               icon={<FileSpreadsheet className="w-4 h-4 text-[#2563EB]" />}

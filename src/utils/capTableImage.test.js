@@ -6,7 +6,7 @@ test('computeCapTableImageLayout computes accurate offer/member CAP & point tota
   const members = [
     { id: 'm1', name: 'Trung Bảo', active: true, shifts: ['ca1', 'ca2', 'ca3'] },
     { id: 'm2', name: 'Uyên', active: true, shifts: ['ca1', 'ca2'] },
-    { id: 'm3', name: 'Chi Hon', active: true, isNew: true, shifts: [], shiftSchedule: { '2026-11-23': [] } },
+    { id: 'm3', name: 'Chi Hon', active: true, isNew: true, shifts: [], shiftSchedule: { '2026-11-23': [], '2026-11-24': [] } },
   ];
   const campaigns = [
     { id: 'c1', name: '22038737 - Everydayhealth', capHour: '10h', totalCap: 4, pointsPerCap: 35 },
@@ -42,6 +42,84 @@ test('computeCapTableImageLayout computes accurate offer/member CAP & point tota
   assert.equal(layout.rows[1].rowTotalPoints, 75);
   assert.equal(layout.memberHeaders[2].isNew, true);
   assert.equal(layout.memberHeaders[2].shiftTag, 'Nghỉ');
+  assert.equal(layout.memberHeaders[2].todayShiftLine, '23/11: Nghỉ');
+  assert.equal(layout.memberHeaders[2].nextShiftLine, '24/11: Nghỉ');
+  assert.equal(layout.memberHeaders[2].statusLine, 'Không chia CAP');
+  assert.equal(layout.tableHeaderHeight, 76);
   assert.ok(layout.canvasWidth >= 720);
   assert.ok(layout.canvasHeight > 240);
 });
+
+test('computeCapTableImageLayout accurately reflects CAP-cycle shifts across today and tomorrow Ca 1', () => {
+  const members = [
+    {
+      id: 'm1',
+      name: 'Uyên',
+      active: true,
+      shifts: ['ca1', 'ca2'],
+      shiftSchedule: { '2026-11-30': [], '2026-12-01': ['ca1'] },
+    },
+    {
+      id: 'm2',
+      name: 'Hiếu',
+      active: true,
+      shifts: ['ca2', 'ca3'],
+      shiftSchedule: { '2026-11-30': ['ca2', 'ca3'], '2026-12-01': ['ca1', 'ca2'] },
+    },
+    {
+      id: 'm3',
+      name: 'Trọng',
+      active: true,
+      shifts: ['ca1'],
+      shiftSchedule: { '2026-11-30': ['ca1'], '2026-12-01': [] },
+    },
+    {
+      id: 'm4',
+      name: 'Bảo',
+      active: false,
+      shifts: ['ca1', 'ca2', 'ca3'],
+      shiftSchedule: { '2026-11-30': ['ca1', 'ca2', 'ca3'], '2026-12-01': ['ca1'] },
+    },
+  ];
+  const campaigns = [
+    { id: 'c1', name: '1769 - Diabetes', capHour: '10h', totalCap: 3, pointsPerCap: 30 },
+  ];
+  const matrix = {
+    c1: { m1: 1, m2: 2, m3: 0, m4: 0 },
+  };
+
+  const layout = computeCapTableImageLayout({
+    groupName: 'Nhóm 1',
+    dateStr: '2026-11-30',
+    members,
+    campaigns,
+    matrix,
+    stats: { assignedTotalCap: 3, assignedTotalPoints: 90 },
+  });
+
+  // Off today, Ca 1 tomorrow => STILL eligible & receives CAP, must NOT show 'Nghỉ' only
+  assert.equal(layout.memberHeaders[0].isAvailableForCycle, true);
+  assert.equal(layout.memberHeaders[0].hasNextCa1, true);
+  assert.equal(layout.memberHeaders[0].todayShiftLine, '30/11: Nghỉ');
+  assert.equal(layout.memberHeaders[0].nextShiftLine, '01/12: Ca1');
+  assert.equal(layout.memberHeaders[0].statusLine, '');
+  assert.equal(layout.memberHeaders[0].shiftTag, '30/11: Nghỉ | 01/12: Ca1');
+
+  // Ca 2,3 today + Ca 1,2 tomorrow => tomorrow only shows Ca1 (cycle shift)
+  assert.equal(layout.memberHeaders[1].isAvailableForCycle, true);
+  assert.equal(layout.memberHeaders[1].todayShiftLine, '30/11: Ca2,3');
+  assert.equal(layout.memberHeaders[1].nextShiftLine, '01/12: Ca1');
+
+  // Ca 1 today only, off tomorrow => NOT in cycle ('Không chia CAP')
+  assert.equal(layout.memberHeaders[2].isAvailableForCycle, false);
+  assert.equal(layout.memberHeaders[2].todayShiftLine, '30/11: Ca1');
+  assert.equal(layout.memberHeaders[2].nextShiftLine, '01/12: Nghỉ');
+  assert.equal(layout.memberHeaders[2].statusLine, 'Không chia CAP');
+  assert.equal(layout.memberHeaders[2].shiftTag, 'Nghỉ');
+
+  // Inactive member => Tạm nghỉ
+  assert.equal(layout.memberHeaders[3].isActive, false);
+  assert.equal(layout.memberHeaders[3].todayShiftLine, 'Tạm nghỉ');
+  assert.equal(layout.memberHeaders[3].shiftTag, 'Nghỉ');
+});
+

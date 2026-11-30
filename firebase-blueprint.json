@@ -60,6 +60,10 @@
           "type": "object",
           "description": "Optional per-date map of offerId -> memberId -> boolean tracking real-time CAP completion status"
         },
+        "dailyDrafts": {
+          "type": "object",
+          "description": "Optional per-date map (YYYY-MM-DD) of { campaigns, matrix, updatedAt } snapshots so per-day offers and CAP drafts stay isolated across dates"
+        },
         "visibility": {
           "type": "string",
           "description": "Shared group visibility marker",

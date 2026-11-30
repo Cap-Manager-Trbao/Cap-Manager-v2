@@ -166,10 +166,11 @@ export default function TelegramMessageCustomizer({
     });
     setSaving(true);
     try {
-      await onUpdateSettings({
+      const ok = await onUpdateSettings({
         ...settings,
         telegramTemplates: sanitizedNext,
       });
+      if (ok === false) return;
       onNotify?.(
         'success',
         normalizedDraftStorageVal
@@ -195,10 +196,11 @@ export default function TelegramMessageCustomizer({
       });
       setSaving(true);
       try {
-        await onUpdateSettings({
+        const ok = await onUpdateSettings({
           ...settings,
           telegramTemplates: nextSaved,
         });
+        if (ok === false) return;
         onNotify?.('success', `Đã khôi phục mẫu mặc định cho "${meta.label}".`);
       } finally {
         setSaving(false);

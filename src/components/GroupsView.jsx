@@ -389,6 +389,11 @@ export default function GroupsView({
               rules={[
                 { required: true, message: 'Nhập tên đăng nhập' },
                 { min: 3, message: 'Tối thiểu 3 ký tự' },
+                { max: 64, message: 'Tối đa 64 ký tự' },
+                {
+                  pattern: /^[a-zA-Z0-9_.-]+$/,
+                  message: 'Chỉ dùng chữ không dấu, số và ký tự _ . -',
+                },
               ]}
             >
               <Input placeholder="Ví dụ: leader2" />

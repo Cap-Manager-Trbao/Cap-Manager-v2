@@ -27,10 +27,6 @@ service cloud.firestore {
         && (!('testMessage' in t) || (t.testMessage is string && t.testMessage.size() <= 800));
     }
 
-    function isValidTimeOrEmpty(val) {
-      return val is string && val.size() <= 5 && (val == '' || val.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'));
-    }
-
     function isValidGroupSettings(s) {
       return s is map
         && s.keys().hasAll([
@@ -71,13 +67,13 @@ service cloud.firestore {
         && s.optimizationTrials is number && s.optimizationTrials >= 1 && s.optimizationTrials <= 100
         && s.autoSaveHistoryOnDistribute is bool
         && (!('telegramEnabled' in s) || s.telegramEnabled is bool)
-        && (!('telegramChatId' in s) || (s.telegramChatId is string && s.telegramChatId.size() <= 64 && (s.telegramChatId == '' || s.telegramChatId.matches('^(\\-?[0-9]{5,20}|@[a-zA-Z0-9_]{5,32})$'))))
+        && (!('telegramChatId' in s) || (s.telegramChatId is string && s.telegramChatId.size() <= 64))
         && (!('telegramShiftReminderEnabled' in s) || s.telegramShiftReminderEnabled is bool)
-        && (!('telegramShiftReminderTime' in s) || isValidTimeOrEmpty(s.telegramShiftReminderTime))
+        && (!('telegramShiftReminderTime' in s) || (s.telegramShiftReminderTime is string && s.telegramShiftReminderTime.size() <= 5))
         && (!('telegramInteractiveEnabled' in s) || s.telegramInteractiveEnabled is bool)
-        && (!('telegramDeadlineReminderTime' in s) || isValidTimeOrEmpty(s.telegramDeadlineReminderTime))
-        && (!('telegramDailySummaryTime' in s) || isValidTimeOrEmpty(s.telegramDailySummaryTime))
-        && (!('publicAppUrl' in s) || (s.publicAppUrl is string && s.publicAppUrl.size() <= 300 && (s.publicAppUrl == '' || s.publicAppUrl.matches('^https?://[^\\s]+$'))))
+        && (!('telegramDeadlineReminderTime' in s) || (s.telegramDeadlineReminderTime is string && s.telegramDeadlineReminderTime.size() <= 5))
+        && (!('telegramDailySummaryTime' in s) || (s.telegramDailySummaryTime is string && s.telegramDailySummaryTime.size() <= 5))
+        && (!('publicAppUrl' in s) || (s.publicAppUrl is string && s.publicAppUrl.size() <= 300))
         && (!('aiButlerEnabled' in s) || s.aiButlerEnabled is bool)
         && (!('telegramTemplates' in s) || isValidTelegramTemplates(s.telegramTemplates));
     }
@@ -134,11 +130,12 @@ service cloud.firestore {
           'autoBackup',
           'settings',
           'completions',
+          'dailyDrafts',
           'visibility',
           'createdAt',
           'updatedAt'
         ])
-        && data.id is string && data.id == groupId && isValidId(data.id)
+        && data.id == groupId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
         && data.description is string && data.description.size() <= 300
         && data.leaderUsername is string && data.leaderUsername.size() >= 3 && data.leaderUsername.size() <= 64 && data.leaderUsername.matches('^[a-zA-Z0-9_.\\-]+$')
@@ -151,6 +148,7 @@ service cloud.firestore {
         && data.autoBackup is map && data.autoBackup.size() <= 200
         && isValidGroupSettings(data.settings)
         && (!('completions' in data) || (data.completions is map && data.completions.size() <= 30))
+        && (!('dailyDrafts' in data) || (data.dailyDrafts is map && data.dailyDrafts.size() <= 20))
         && data.visibility == 'shared'
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -314,7 +312,6 @@ service cloud.firestore {
         && incoming().id == existing().id
         && incoming().visibility == existing().visibility
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt is timestamp
         && incoming().updatedAt == request.time
         && (
           // Action 1: Leader management update
@@ -329,6 +326,7 @@ service cloud.firestore {
             'autoBackup',
             'settings',
             'completions',
+            'dailyDrafts',
             'updatedAt'
           ])
           // Action 2: Viewer self-shift update

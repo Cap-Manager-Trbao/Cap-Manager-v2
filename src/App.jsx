@@ -24,6 +24,11 @@ import {
 } from './utils/capAlgorithm.js';
 import { getSavedDistributionForDate } from './utils/dashboardSchedule.js';
 import {
+  hasNonZeroAllocation,
+  resolveDateDistributionState,
+  sanitizeDailyDraftsMap,
+} from './utils/dailyDrafts.js';
+import {
   buildDashboardShareLink,
   computeDistributionDiff,
   computeDistributionMatrixHash,
@@ -132,6 +137,7 @@ export default function App() {
   );
 
   const [groups, setGroups] = useState([]);
+  const groupsRef = useRef([]);
   const [groupsLoaded, setGroupsLoaded] = useState(false);
   const [syncError, setSyncError] = useState(null);
   const [history, setHistory] = useState([]);
@@ -157,6 +163,8 @@ export default function App() {
   const [serverAuthGroupId, setServerAuthGroupId] = useState(null);
   const pendingTelegramActionRef = useRef(null);
   const publishingRef = useRef(false);
+  const groupActionQueuesRef = useRef(new Map());
+  const pendingCellFlushRef = useRef(null);
   const [isPublishingDistribution, setIsPublishingDistribution] = useState(false);
   const [deliveredMatrixHashes, setDeliveredMatrixHashes] = useState({});
 
@@ -169,6 +177,14 @@ export default function App() {
     return saved && typeof saved === 'object' ? saved : {};
   });
   const [seedCounter, setSeedCounter] = useState(1);
+
+  const commitGroupsState = (updaterOrList) => {
+    const nextList =
+      typeof updaterOrList === 'function' ? updaterOrList(groupsRef.current) : updaterOrList;
+    groupsRef.current = nextList;
+    setGroups(nextList);
+    return nextList;
+  };
 
   // Throw Firestore fatal errors to ErrorBoundary
   if (syncError) {
@@ -189,7 +205,7 @@ export default function App() {
         unsubscribe = subscribeGroups(
           (syncedGroups) => {
             if (!active) return;
-            setGroups(syncedGroups);
+            commitGroupsState(syncedGroups);
             setGroupsLoaded(true);
           },
           (err) => {
@@ -310,14 +326,50 @@ export default function App() {
     saveToStorage(STORAGE_KEYS.LOCKED_CELLS, lockedCellsByGroup);
   }, [lockedCellsByGroup]);
 
+  const currentDistributionDate = distributionDate || getTodayDateString();
+  const currentLockKey = activeGroup?.id
+    ? `${activeGroup.id}:${currentDistributionDate}`
+    : '';
+  const currentAlternativesKey = currentLockKey;
+
+  const members = activeGroup?.members || [];
+  const allCampaigns = useMemo(
+    () => sortOffersByPointsDesc(activeGroup?.campaigns || []),
+    [activeGroup?.campaigns]
+  );
+  const settings = activeGroup?.settings || DEFAULT_SETTINGS;
+
+  const activeDateState = useMemo(
+    () =>
+      resolveDateDistributionState({
+        dateStr: currentDistributionDate,
+        todayStr: getTodayDateString(),
+        dailyDrafts: activeGroup?.dailyDrafts || {},
+        history,
+        masterCampaigns: allCampaigns,
+        members,
+        legacyMatrix: activeGroup?.matrix,
+      }),
+    [
+      currentDistributionDate,
+      activeGroup?.dailyDrafts,
+      history,
+      allCampaigns,
+      members,
+      activeGroup?.matrix,
+    ]
+  );
+
+  const campaigns = activeDateState.campaigns;
+  const matrix = activeDateState.matrix;
+  const dateStateSource = activeDateState.source;
+
   useEffect(() => {
-    if (!groupsLoaded || !activeGroup?.id) return;
-    const validCampIds = new Set(
-      getActiveOffers(activeGroup.campaigns || []).map((c) => c.id)
-    );
+    if (!groupsLoaded || !activeGroup?.id || !currentLockKey) return;
+    const validCampIds = new Set(campaigns.map((c) => c.id));
     const validMemIds = new Set((activeGroup.members || []).map((m) => m.id));
     setLockedCellsByGroup((prev) => {
-      const currentGroupLocks = prev[activeGroup.id];
+      const currentGroupLocks = prev[currentLockKey];
       if (!currentGroupLocks || typeof currentGroupLocks !== 'object') return prev;
       let changed = false;
       const cleaned = {};
@@ -341,30 +393,18 @@ export default function App() {
         }
       }
       if (!changed) return prev;
-      return { ...prev, [activeGroup.id]: cleaned };
+      return { ...prev, [currentLockKey]: cleaned };
     });
-  }, [groupsLoaded, activeGroup?.id, activeGroup?.campaigns, activeGroup?.members]);
-
-  const members = activeGroup?.members || [];
-  const allCampaigns = useMemo(
-    () => sortOffersByPointsDesc(activeGroup?.campaigns || []),
-    [activeGroup?.campaigns]
-  );
-  const campaigns = useMemo(() => getActiveOffers(allCampaigns), [allCampaigns]);
-  const settings = activeGroup?.settings || DEFAULT_SETTINGS;
-  const matrix = useMemo(
-    () => normalizeMatrix(activeGroup?.matrix, campaigns, members),
-    [activeGroup?.matrix, campaigns, members]
-  );
+  }, [groupsLoaded, activeGroup?.id, currentLockKey, campaigns, activeGroup?.members]);
 
   const stats = useMemo(
-    () => computeDistributionStats(matrix, campaigns, members, distributionDate),
-    [matrix, campaigns, members, distributionDate]
+    () => computeDistributionStats(matrix, campaigns, members, currentDistributionDate),
+    [matrix, campaigns, members, currentDistributionDate]
   );
 
   const rolloverInfo = useMemo(
-    () => computeRolloverPointOffsets(history, members, distributionDate),
-    [history, members, distributionDate]
+    () => computeRolloverPointOffsets(history, members, currentDistributionDate),
+    [history, members, currentDistributionDate]
   );
 
   const activeGroupTelegramStatus = useMemo(() => {
@@ -381,7 +421,6 @@ export default function App() {
     };
   }, [activeGroup?.id, telegramStatus]);
 
-  const currentDistributionDate = distributionDate || getTodayDateString();
   const currentDistributionMatrixHash = useMemo(
     () => computeDistributionMatrixHash(campaigns, members, matrix),
     [campaigns, members, matrix]
@@ -432,21 +471,78 @@ export default function App() {
     });
   };
 
-  const updateActiveGroup = async (updater, newPassword = '', options = {}) => {
-    if (!activeGroup) return false;
-    const targetId = activeGroup.id;
-    const prevGroup = activeGroup;
-    const nextGroup = updater(activeGroup);
-
-    setGroups((prev) => prev.map((g) => (g.id === targetId ? nextGroup : g)));
-    try {
-      await updateGroupInFirestore(targetId, nextGroup, newPassword, options);
-      return true;
-    } catch {
-      setGroups((prev) => prev.map((g) => (g.id === targetId ? prevGroup : g)));
-      messageApi.error('Không thể đồng bộ thay đổi lên máy chủ. Vui lòng thử lại.');
-      return false;
+  const formatSyncErrorMessage = (error, fallbackMsg) => {
+    const raw = error instanceof Error ? error.message : String(error || '');
+    const lower = raw.toLowerCase();
+    if (lower.includes('quota exceeded')) {
+      return 'Đã vượt hạn mức Firestore hôm nay (Quota exceeded). Hạn mức sẽ tự đặt lại vào ngày mai.';
     }
+    if (lower.includes('offline') || lower.includes('network') || lower.includes('unavailable')) {
+      return 'Kết nối mạng không ổn định. Vui lòng kiểm tra Internet rồi thử lại.';
+    }
+    if (lower.includes('permission_denied') || lower.includes('permission-denied')) {
+      return 'Dữ liệu chưa hợp lệ hoặc máy chủ từ chối ghi. Vui lòng tải lại trang và thử lại.';
+    }
+    return fallbackMsg;
+  };
+
+  const enqueueGroupAction = (groupId, taskFn) => {
+    const key = String(groupId || 'default');
+    const prev = groupActionQueuesRef.current.get(key) || Promise.resolve();
+    const next = prev.catch(() => false).then(() => taskFn());
+    const cleanup = next.finally(() => {
+      if (groupActionQueuesRef.current.get(key) === cleanup) {
+        groupActionQueuesRef.current.delete(key);
+      }
+    });
+    groupActionQueuesRef.current.set(key, cleanup);
+    return next;
+  };
+
+  const flushPendingCellEdits = async () => {
+    const pending = pendingCellFlushRef.current;
+    if (!pending) return true;
+    pendingCellFlushRef.current = null;
+    clearTimeout(pending.timer);
+    return pending.flush();
+  };
+
+  useEffect(() => {
+    return () => {
+      if (pendingCellFlushRef.current?.timer) {
+        clearTimeout(pendingCellFlushRef.current.timer);
+      }
+    };
+  }, []);
+
+  const updateActiveGroup = async (updater, newPassword = '', options = {}) => {
+    const targetId = activeGroup?.id;
+    if (!targetId) return false;
+    return enqueueGroupAction(targetId, async () => {
+      const currentGroup =
+        groupsRef.current.find((g) => g.id === targetId) || activeGroup;
+      if (!currentGroup) return false;
+      const nextGroup = updater(currentGroup);
+
+      commitGroupsState((prev) =>
+        prev.map((g) => (g.id === targetId ? nextGroup : g))
+      );
+      try {
+        await updateGroupInFirestore(targetId, nextGroup, newPassword, options);
+        return true;
+      } catch (err) {
+        commitGroupsState((prev) =>
+          prev.map((g) => (g.id === targetId ? currentGroup : g))
+        );
+        messageApi.error(
+          formatSyncErrorMessage(
+            err,
+            'Không thể đồng bộ thay đổi lên máy chủ. Vui lòng thử lại.'
+          )
+        );
+        return false;
+      }
+    });
   };
 
   const notify = (type, text) => {
@@ -706,8 +802,8 @@ export default function App() {
 
   const handleUpdateGroup = async (groupId, updates, newPassword = '') => {
     try {
-      const existingGroup = groups.find((g) => g.id === groupId);
-      if (!existingGroup) return false;
+      const targetCheck = groupsRef.current.find((g) => g.id === groupId);
+      if (!targetCheck) return false;
 
       if (updates.leaderAccount?.username) {
         const taken = await isLeaderUsernameTaken(updates.leaderAccount.username, groupId);
@@ -717,15 +813,34 @@ export default function App() {
         }
       }
 
-      const nextGroup = {
-        ...existingGroup,
-        ...updates,
-        settings: updates.settings
-          ? { ...(existingGroup.settings || DEFAULT_SETTINGS), ...updates.settings }
-          : existingGroup.settings,
-      };
-      setGroups((prev) => prev.map((g) => (g.id === groupId ? nextGroup : g)));
-      await updateGroupInFirestore(groupId, nextGroup, newPassword);
+      let resolvedNextGroup = null;
+      const synced = await enqueueGroupAction(groupId, async () => {
+        const existingGroup = groupsRef.current.find((g) => g.id === groupId);
+        if (!existingGroup) return false;
+        const nextGroup = {
+          ...existingGroup,
+          ...updates,
+          settings: updates.settings
+            ? { ...(existingGroup.settings || DEFAULT_SETTINGS), ...updates.settings }
+            : existingGroup.settings,
+        };
+        resolvedNextGroup = nextGroup;
+        commitGroupsState((prev) => prev.map((g) => (g.id === groupId ? nextGroup : g)));
+        try {
+          await updateGroupInFirestore(groupId, nextGroup, newPassword, {
+            preserveLatestMembers: true,
+            preserveLatestWorkspace: true,
+            syncLeaderCredentials: true,
+          });
+          return true;
+        } catch (err) {
+          commitGroupsState((prev) => prev.map((g) => (g.id === groupId ? existingGroup : g)));
+          messageApi.error(formatSyncErrorMessage(err, 'Không thể cập nhật thông tin nhóm.'));
+          return false;
+        }
+      });
+
+      if (!synced) return false;
 
       if (authSession?.groupId === groupId && updates.leaderAccount) {
         setAuthSession({
@@ -735,7 +850,8 @@ export default function App() {
         });
       }
       if (authSession?.groupId === groupId && newPassword) {
-        const nextUser = updates.leaderAccount?.username || existingGroup.leaderAccount?.username;
+        const nextUser =
+          updates.leaderAccount?.username || resolvedNextGroup?.leaderAccount?.username;
         if (nextUser) {
           const serverLogin = await loginLeaderOnServer(nextUser, newPassword);
           if (serverLogin.ok) {
@@ -756,8 +872,8 @@ export default function App() {
         void refreshTelegramStatus(groupId);
       }
       return true;
-    } catch {
-      messageApi.error('Không thể cập nhật thông tin nhóm.');
+    } catch (err) {
+      messageApi.error(formatSyncErrorMessage(err, 'Không thể cập nhật thông tin nhóm.'));
       return false;
     }
   };
@@ -769,7 +885,7 @@ export default function App() {
     }
     try {
       await deleteGroupInFirestore(groupId);
-      const remaining = groups.filter((g) => g.id !== groupId);
+      const remaining = groupsRef.current.filter((g) => g.id !== groupId);
       if (activeGroupId === groupId && remaining[0]) {
         setActiveGroupId(remaining[0].id);
       }
@@ -777,9 +893,36 @@ export default function App() {
         setAuthSession(null);
       }
       messageApi.success('Đã xóa nhóm.');
-    } catch {
-      messageApi.error('Không thể xóa nhóm trên cơ sở dữ liệu.');
+    } catch (err) {
+      messageApi.error(formatSyncErrorMessage(err, 'Không thể xóa nhóm trên cơ sở dữ liệu.'));
     }
+  };
+
+  const applyDateDraftUpdate = (groupObj, targetDate, nextDateOffers, nextDateMatrix) => {
+    const cleanOffers = sortOffersByPointsDesc(nextDateOffers || []);
+    const cleanMatrix = normalizeMatrix(nextDateMatrix, cleanOffers, groupObj.members || []);
+    const nextDailyDrafts = sanitizeDailyDraftsMap(
+      {
+        ...(groupObj.dailyDrafts || {}),
+        [targetDate]: {
+          campaigns: cleanOffers,
+          matrix: cleanMatrix,
+          updatedAt: new Date().toISOString(),
+        },
+      },
+      groupObj.members || []
+    );
+    const isToday = targetDate === getTodayDateString();
+    return {
+      ...groupObj,
+      dailyDrafts: nextDailyDrafts,
+      ...(isToday
+        ? {
+            matrix: cleanMatrix,
+            autoBackup: cleanMatrix,
+          }
+        : {}),
+    };
   };
 
   // History & Publishing to Dashboard
@@ -791,9 +934,31 @@ export default function App() {
     customSuccessMessage = null
   ) => {
     if (!requireLeaderPermission()) return false;
-    const targetMatrix = overrideMatrix || matrix;
+    await flushPendingCellEdits();
+
+    const latestGroup =
+      groupsRef.current.find((g) => g.id === activeGroup?.id) || activeGroup;
+    if (!latestGroup) return false;
     const targetDate = dateStr || distributionDate || getTodayDateString();
-    const snapStats = computeDistributionStats(targetMatrix, campaigns, members, targetDate);
+    const latestMembers = latestGroup.members || [];
+    const latestMaster = sortOffersByPointsDesc(latestGroup.campaigns || []);
+    const latestDateState = resolveDateDistributionState({
+      dateStr: targetDate,
+      todayStr: getTodayDateString(),
+      dailyDrafts: latestGroup.dailyDrafts || {},
+      history,
+      masterCampaigns: latestMaster,
+      members: latestMembers,
+      legacyMatrix: latestGroup.matrix,
+    });
+    const latestCampaigns = latestDateState.campaigns;
+    const targetMatrix = overrideMatrix || latestDateState.matrix;
+    const snapStats = computeDistributionStats(
+      targetMatrix,
+      latestCampaigns,
+      latestMembers,
+      targetDate
+    );
 
     if (!snapStats.isAllValid) {
       messageApi.warning('Lưu ý: Bản lưu hiện có offer chưa khớp tổng CAP.');
@@ -804,8 +969,8 @@ export default function App() {
       date: targetDate,
       note: noteStr,
       savedAt: new Date().toISOString(),
-      members: structuredClone(members),
-      campaigns: structuredClone(campaigns),
+      members: structuredClone(latestMembers),
+      campaigns: structuredClone(latestCampaigns),
       matrix: structuredClone(snapStats.matrix),
       stats: {
         assignedTotalCap: snapStats.assignedTotalCap,
@@ -817,16 +982,24 @@ export default function App() {
     };
 
     try {
-      await addHistoryRecordInFirestore(activeGroup.id, record, overwriteHistoryId);
+      await addHistoryRecordInFirestore(latestGroup.id, record, overwriteHistoryId);
+      const draftSynced = await updateActiveGroup(
+        (g) => applyDateDraftUpdate(g, targetDate, latestCampaigns, snapStats.matrix),
+        '',
+        { preserveLatestMembers: true }
+      );
+      if (!draftSynced) {
+        return false;
+      }
       messageApi.success(
         customSuccessMessage ||
           (overwriteHistoryId
-            ? `Đã lưu cập nhật bảng chia CAP ngày ${record.date} vào lịch sử và Dashboard ${activeGroup.name}.`
-            : `Đã lưu bảng chia CAP ngày ${record.date} vào lịch sử và hiển thị lên Dashboard ${activeGroup.name}.`)
+            ? `Đã lưu cập nhật bảng chia CAP ngày ${record.date} vào lịch sử và Dashboard ${latestGroup.name}.`
+            : `Đã lưu bảng chia CAP ngày ${record.date} vào lịch sử và hiển thị lên Dashboard ${latestGroup.name}.`)
       );
       return true;
-    } catch {
-      messageApi.error('Không thể lưu lịch sử lên máy chủ.');
+    } catch (err) {
+      messageApi.error(formatSyncErrorMessage(err, 'Không thể lưu lịch sử lên máy chủ.'));
       return false;
     }
   };
@@ -1046,9 +1219,11 @@ export default function App() {
     publishingRef.current = true;
     setIsPublishingDistribution(true);
     try {
+      await flushPendingCellEdits();
       const targetDate = dateStr || distributionDate || getTodayDateString();
+      const latestGroup =
+        groupsRef.current.find((g) => g.id === activeGroup?.id) || activeGroup;
       const existingForDate = getSavedDistributionForDate(history, targetDate);
-      const nextStats = computeDistributionStats(matrix, campaigns, members, targetDate);
 
       const saved = await handleSaveHistory(
         targetDate,
@@ -1059,10 +1234,29 @@ export default function App() {
       );
       if (!saved) return false;
 
+      const updatedGroup =
+        groupsRef.current.find((g) => g.id === latestGroup?.id) || latestGroup;
+      const latestMembers = updatedGroup?.members || members;
+      const latestState = resolveDateDistributionState({
+        dateStr: targetDate,
+        todayStr: getTodayDateString(),
+        dailyDrafts: updatedGroup?.dailyDrafts || {},
+        history,
+        masterCampaigns: sortOffersByPointsDesc(updatedGroup?.campaigns || []),
+        members: latestMembers,
+        legacyMatrix: updatedGroup?.matrix,
+      });
+      const nextStats = computeDistributionStats(
+        latestState.matrix,
+        latestState.campaigns,
+        latestMembers,
+        targetDate
+      );
+
       setDashboardDate(targetDate);
 
       await dispatchDistributionTelegram({
-        targetGroup: activeGroup,
+        targetGroup: updatedGroup,
         targetDate,
         nextStats,
         existingForDate,
@@ -1083,6 +1277,7 @@ export default function App() {
     publishingRef.current = true;
     setIsPublishingDistribution(true);
     try {
+      await flushPendingCellEdits();
       const targetDate = dateStr || distributionDate || getTodayDateString();
       const existingForDate = getSavedDistributionForDate(history, targetDate);
       const nextStats = computeDistributionStats(matrix, campaigns, members, targetDate);
@@ -1211,12 +1406,12 @@ export default function App() {
 
   // Real-time CAP Completion Toggle (allowed for both Viewer & Leader)
   const handleToggleCompletion = async (offerId, memberId, nextDone, dateOverride = null) => {
-    if (!activeGroup?.id) return;
-    const targetId = activeGroup.id;
+    const targetId = activeGroup?.id;
+    if (!targetId) return;
     const targetDate = dateOverride || dashboardDate || getTodayDateString();
     const prevCompletions = activeGroup.completions || {};
 
-    setGroups((prev) =>
+    commitGroupsState((prev) =>
       prev.map((g) => {
         if (g.id !== targetId) return g;
         const nextComp = { ...(g.completions || {}) };
@@ -1243,19 +1438,22 @@ export default function App() {
 
     try {
       await toggleCapCompletionInFirestore(targetId, targetDate, offerId, memberId, nextDone);
-    } catch {
-      setGroups((prev) =>
+    } catch (err) {
+      commitGroupsState((prev) =>
         prev.map((g) => (g.id === targetId ? { ...g, completions: prevCompletions } : g))
       );
-      messageApi.error('Không thể đồng bộ trạng thái hoàn thành lên máy chủ.');
+      messageApi.error(
+        formatSyncErrorMessage(err, 'Không thể đồng bộ trạng thái hoàn thành lên máy chủ.')
+      );
     }
   };
 
   // Distribution
   const runDistribution = async (customSeed, switchToDistribute = true) => {
     if (!requireLeaderPermission()) return;
+    await flushPendingCellEdits();
     const targetDate = distributionDate || getTodayDateString();
-    const groupLocked = lockedCellsByGroup[activeGroup.id] || {};
+    const groupLocked = lockedCellsByGroup[currentLockKey] || {};
     const res = autoDistributeCaps(members, campaigns, settings, customSeed, targetDate, {
       lockedCells: groupLocked,
       baseMatrix: matrix,
@@ -1267,18 +1465,14 @@ export default function App() {
     }
 
     const synced = await updateActiveGroup(
-      (g) => ({
-        ...g,
-        matrix: res.matrix,
-        autoBackup: res.matrix,
-      }),
+      (g) => applyDateDraftUpdate(g, targetDate, campaigns, res.matrix),
       '',
       { preserveLatestMembers: true }
     );
     if (!synced) return;
     setAlternativesByGroup((prev) => ({
       ...prev,
-      [activeGroup.id]: res.alternatives || [],
+      [currentAlternativesKey]: res.alternatives || [],
     }));
 
     if (switchToDistribute) {
@@ -1304,13 +1498,11 @@ export default function App() {
 
   const handleSelectAlternative = async (altMatrix) => {
     if (!requireLeaderPermission()) return;
+    await flushPendingCellEdits();
+    const targetDate = distributionDate || getTodayDateString();
     const normalized = normalizeMatrix(altMatrix, campaigns, members);
     const synced = await updateActiveGroup(
-      (g) => ({
-        ...g,
-        matrix: normalized,
-        autoBackup: normalized,
-      }),
+      (g) => applyDateDraftUpdate(g, targetDate, campaigns, normalized),
       '',
       { preserveLatestMembers: true }
     );
@@ -1318,29 +1510,99 @@ export default function App() {
     messageApi.success('Đã chuyển sang phương án phân chia được chọn.');
   };
 
-  const handleCellChange = async (campaignId, memberId, value) => {
+  const handleCellChange = (campaignId, memberId, value) => {
     if (!requireLeaderPermission()) return;
-    const cleanVal = Math.max(0, Math.floor(Number(value) || 0));
-    await updateActiveGroup(
-      (g) => ({
-        ...g,
-        matrix: {
-          ...(g.matrix || {}),
+    const targetGroupId = activeGroup?.id;
+    if (!targetGroupId) return;
+    const targetDate = distributionDate || getTodayDateString();
+    const cleanVal = Math.max(0, Math.min(10000, Math.floor(Number(value) || 0)));
+
+    // Apply optimistic state immediately on the freshest group snapshot
+    commitGroupsState((prev) =>
+      prev.map((g) => {
+        if (g.id !== targetGroupId) return g;
+        const gMaster = sortOffersByPointsDesc(g.campaigns || []);
+        const gMembers = g.members || [];
+        const gDateState = resolveDateDistributionState({
+          dateStr: targetDate,
+          todayStr: getTodayDateString(),
+          dailyDrafts: g.dailyDrafts || {},
+          history,
+          masterCampaigns: gMaster,
+          members: gMembers,
+          legacyMatrix: g.matrix,
+        });
+        const nextDateMatrix = {
+          ...gDateState.matrix,
           [campaignId]: {
-            ...((g.matrix && g.matrix[campaignId]) || {}),
+            ...(gDateState.matrix[campaignId] || {}),
             [memberId]: cleanVal,
           },
-        },
-      }),
+        };
+        return applyDateDraftUpdate(g, targetDate, gDateState.campaigns, nextDateMatrix);
+      })
+    );
+
+    if (pendingCellFlushRef.current?.timer) {
+      clearTimeout(pendingCellFlushRef.current.timer);
+    }
+
+    const flushFn = () => {
+      pendingCellFlushRef.current = null;
+      return enqueueGroupAction(targetGroupId, async () => {
+        const latestGroup = groupsRef.current.find((g) => g.id === targetGroupId);
+        if (!latestGroup) return false;
+        try {
+          await updateGroupInFirestore(targetGroupId, latestGroup, '', {
+            preserveLatestMembers: true,
+          });
+          return true;
+        } catch (err) {
+          messageApi.error(
+            formatSyncErrorMessage(
+              err,
+              'Không thể đồng bộ thay đổi lên máy chủ. Vui lòng thử lại.'
+            )
+          );
+          return false;
+        }
+      });
+    };
+
+    const timer = setTimeout(() => {
+      void flushFn();
+    }, 280);
+
+    pendingCellFlushRef.current = {
+      timer,
+      flush: flushFn,
+    };
+  };
+
+  const handleApplyDailyOffers = async (dateStr, nextOffers, nextMatrix) => {
+    if (!requireLeaderPermission()) return false;
+    await flushPendingCellEdits();
+    const targetDate = dateStr || distributionDate || getTodayDateString();
+    const synced = await updateActiveGroup(
+      (g) => applyDateDraftUpdate(g, targetDate, nextOffers, nextMatrix),
       '',
       { preserveLatestMembers: true }
     );
+    if (!synced) return false;
+    setAlternativesByGroup((prev) => ({
+      ...prev,
+      [`${activeGroup.id}:${targetDate}`]: [],
+    }));
+    messageApi.success(
+      `Đã cập nhật ${nextOffers.length} offer riêng cho ngày ${targetDate} (không ảnh hưởng Kho offer và các ngày khác).`
+    );
+    return true;
   };
 
   const handleToggleLockCell = (campaignId, memberId) => {
-    if (!activeGroup?.id) return;
+    if (!activeGroup?.id || !currentLockKey) return;
     setLockedCellsByGroup((prev) => {
-      const groupMap = { ...(prev[activeGroup.id] || {}) };
+      const groupMap = { ...(prev[currentLockKey] || {}) };
       const campMap = { ...(groupMap[campaignId] || {}) };
       if (campMap[memberId]) {
         delete campMap[memberId];
@@ -1348,15 +1610,15 @@ export default function App() {
         campMap[memberId] = true;
       }
       groupMap[campaignId] = campMap;
-      return { ...prev, [activeGroup.id]: groupMap };
+      return { ...prev, [currentLockKey]: groupMap };
     });
   };
 
   const handleUnlockAllCells = () => {
-    if (!activeGroup?.id) return;
+    if (!activeGroup?.id || !currentLockKey) return;
     setLockedCellsByGroup((prev) => ({
       ...prev,
-      [activeGroup.id]: {},
+      [currentLockKey]: {},
     }));
     messageApi.info('Đã mở khóa tất cả ô CAP đã ghim.');
   };
@@ -1365,8 +1627,9 @@ export default function App() {
     if (!requireLeaderPermission()) {
       return { ok: false, error: 'Cần đăng nhập Leader để điều chỉnh bảng chia CAP.' };
     }
+    await flushPendingCellEdits();
     const targetDate = distributionDate || getTodayDateString();
-    const groupLocked = lockedCellsByGroup[activeGroup.id] || {};
+    const groupLocked = lockedCellsByGroup[currentLockKey] || {};
     const nextSeed = seedCounter + 313;
     setSeedCounter(nextSeed);
 
@@ -1388,15 +1651,11 @@ export default function App() {
 
     setLockedCellsByGroup((prev) => ({
       ...prev,
-      [activeGroup.id]: res.lockedCells || groupLocked,
+      [currentLockKey]: res.lockedCells || groupLocked,
     }));
 
     const synced = await updateActiveGroup(
-      (g) => ({
-        ...g,
-        matrix: res.matrix,
-        autoBackup: res.matrix,
-      }),
+      (g) => applyDateDraftUpdate(g, targetDate, campaigns, res.matrix),
       '',
       { preserveLatestMembers: true }
     );
@@ -1406,7 +1665,7 @@ export default function App() {
 
     setAlternativesByGroup((prev) => ({
       ...prev,
-      [activeGroup.id]: res.alternatives || [],
+      [currentAlternativesKey]: res.alternatives || [],
     }));
 
     messageApi.success(`AI đã điều chỉnh: ${res.appliedSummary}`);
@@ -1507,8 +1766,8 @@ export default function App() {
 
   // Member CRUD + Atomic Multi-Day Shift Management
   const handleAddMember = async (member) => {
-    if (!requireLeaderPermission()) return;
-    await updateActiveGroup((g) => {
+    if (!requireLeaderPermission()) return false;
+    return updateActiveGroup((g) => {
       const nextMembers = [...g.members, member];
       return {
         ...g,
@@ -1519,8 +1778,8 @@ export default function App() {
   };
 
   const handleUpdateMember = async (updated) => {
-    if (!requireLeaderPermission()) return;
-    await updateActiveGroup((g) => ({
+    if (!requireLeaderPermission()) return false;
+    return updateActiveGroup((g) => ({
       ...g,
       members: g.members.map((m) => (m.id === updated.id ? updated : m)),
     }));
@@ -1547,10 +1806,15 @@ export default function App() {
       return;
     }
 
+    const targetGroupId = activeGroup?.id;
+    if (!targetGroupId) return;
+    const previousMembers =
+      groupsRef.current.find((g) => g.id === targetGroupId)?.members || activeGroup.members;
+
     // Optimistic local state update
-    setGroups((prev) =>
+    commitGroupsState((prev) =>
       prev.map((g) => {
-        if (g.id !== activeGroup?.id) return g;
+        if (g.id !== targetGroupId) return g;
         return {
           ...g,
           members: g.members.map((m) => {
@@ -1574,13 +1838,26 @@ export default function App() {
     );
 
     try {
-      if (entries.length === 1) {
-        await updateMemberDateShiftsInFirestore(activeGroup.id, memberId, entries[0][0], entries[0][1]);
-      } else {
-        await updateMemberMultiDateShiftsInFirestore(activeGroup.id, memberId, filteredMap);
-      }
-    } catch {
-      messageApi.error('Không thể lưu thay đổi ca làm lên máy chủ.');
+      await enqueueGroupAction(targetGroupId, async () => {
+        if (entries.length === 1) {
+          await updateMemberDateShiftsInFirestore(
+            targetGroupId,
+            memberId,
+            entries[0][0],
+            entries[0][1]
+          );
+        } else {
+          await updateMemberMultiDateShiftsInFirestore(targetGroupId, memberId, filteredMap);
+        }
+        return true;
+      });
+    } catch (err) {
+      commitGroupsState((prev) =>
+        prev.map((g) => (g.id === targetGroupId ? { ...g, members: previousMembers } : g))
+      );
+      messageApi.error(
+        formatSyncErrorMessage(err, 'Không thể lưu thay đổi ca làm lên máy chủ.')
+      );
     }
   };
 
@@ -1592,14 +1869,15 @@ export default function App() {
     if (!requireLeaderPermission()) return false;
     if (!activeGroup?.id) return false;
     const targetGroupId = activeGroup.id;
-    const previousMembers = activeGroup.members;
+    const previousMembers =
+      groupsRef.current.find((g) => g.id === targetGroupId)?.members || activeGroup.members;
     const todayStr = getTodayDateString();
     const entries = Object.entries(memberDateShiftsMap || {}).filter(
       ([, dateMap]) => dateMap && Object.keys(dateMap).length > 0
     );
     if (entries.length === 0) return false;
 
-    setGroups((prev) =>
+    commitGroupsState((prev) =>
       prev.map((g) => {
         if (g.id !== targetGroupId) return g;
         return {
@@ -1628,27 +1906,27 @@ export default function App() {
     );
 
     try {
-      await batchUpdateGroupShiftScheduleInFirestore(targetGroupId, memberDateShiftsMap);
+      await enqueueGroupAction(targetGroupId, async () => {
+        await batchUpdateGroupShiftScheduleInFirestore(targetGroupId, memberDateShiftsMap);
+        return true;
+      });
       return true;
     } catch (error) {
-      setGroups((prev) =>
+      commitGroupsState((prev) =>
         prev.map((g) => (g.id === targetGroupId ? { ...g, members: previousMembers } : g))
       );
-      const errMsg = error instanceof Error ? error.message : String(error || '');
-      if (errMsg.includes('Quota exceeded')) {
-        messageApi.error('Đã vượt hạn mức Firestore hôm nay (Quota exceeded). Hạn mức sẽ tự đặt lại vào ngày mai.');
-      } else {
-        messageApi.error('Không thể đồng bộ lịch tháng lên máy chủ.');
-      }
+      messageApi.error(
+        formatSyncErrorMessage(error, 'Không thể đồng bộ lịch tháng lên máy chủ.')
+      );
       return false;
     }
   };
 
   const handleDeleteMember = async (memberId) => {
-    if (!requireLeaderPermission()) return;
+    if (!requireLeaderPermission()) return false;
     if (members.length <= 1) {
       messageApi.warning('Nhóm cần giữ lại ít nhất 1 thành viên.');
-      return;
+      return false;
     }
     const synced = await updateActiveGroup((g) => {
       const nextMembers = g.members.filter((m) => m.id !== memberId);
@@ -1656,20 +1934,49 @@ export default function App() {
         ...g,
         members: nextMembers,
         matrix: normalizeMatrix(g.matrix, g.campaigns, nextMembers),
+        dailyDrafts: sanitizeDailyDraftsMap(g.dailyDrafts, nextMembers),
       };
     });
     if (synced) messageApi.success('Đã xóa thành viên.');
+    return synced;
   };
 
-  // Offer CRUD (preserveLatestMembers avoids overwriting concurrent viewer shift updates)
+  // Helper to preserve legacy unsaved today matrix as a draft before editing Master Catalog
+  const preserveLegacyTodayDraftIfNeeded = (g) => {
+    const todayStr = getTodayDateString();
+    const existingDrafts = g.dailyDrafts || {};
+    if (existingDrafts[todayStr] || getSavedDistributionForDate(history, todayStr)) {
+      return existingDrafts;
+    }
+    const activePrev = getActiveOffers(sortOffersByPointsDesc(g.campaigns || []));
+    if (!hasNonZeroAllocation(g.matrix, activePrev, g.members || [])) {
+      return existingDrafts;
+    }
+    return sanitizeDailyDraftsMap(
+      {
+        ...existingDrafts,
+        [todayStr]: {
+          campaigns: activePrev,
+          matrix: normalizeMatrix(g.matrix, activePrev, g.members || []),
+          updatedAt: new Date().toISOString(),
+        },
+      },
+      g.members || []
+    );
+  };
+
+  // Master Catalog Offer CRUD (does not overwrite per-date CAP drafts or saved days)
   const handleAddCampaign = async (offer) => {
-    if (!requireLeaderPermission()) return;
-    await updateActiveGroup(
+    if (!requireLeaderPermission()) return false;
+    await flushPendingCellEdits();
+    return updateActiveGroup(
       (g) => {
+        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
         const nextOffers = sortOffersByPointsDesc([...g.campaigns, offer]);
         return {
           ...g,
           campaigns: nextOffers,
+          dailyDrafts: preservedDrafts,
           matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
         };
       },
@@ -1679,15 +1986,18 @@ export default function App() {
   };
 
   const handleUpdateCampaign = async (updated) => {
-    if (!requireLeaderPermission()) return;
-    await updateActiveGroup(
+    if (!requireLeaderPermission()) return false;
+    await flushPendingCellEdits();
+    return updateActiveGroup(
       (g) => {
+        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
         const nextOffers = sortOffersByPointsDesc(
           g.campaigns.map((c) => (c.id === updated.id ? updated : c))
         );
         return {
           ...g,
           campaigns: nextOffers,
+          dailyDrafts: preservedDrafts,
           matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
         };
       },
@@ -1697,62 +2007,70 @@ export default function App() {
   };
 
   const handleDeleteCampaign = async (offerId) => {
-    if (!requireLeaderPermission()) return;
+    if (!requireLeaderPermission()) return false;
+    await flushPendingCellEdits();
     const synced = await updateActiveGroup(
       (g) => {
+        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
         const nextOffers = g.campaigns.filter((c) => c.id !== offerId);
         return {
           ...g,
           campaigns: nextOffers,
+          dailyDrafts: preservedDrafts,
           matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
         };
       },
       '',
       { preserveLatestMembers: true }
     );
-    if (synced) messageApi.success('Đã xóa offer.');
+    if (synced) messageApi.success('Đã xóa offer khỏi Kho offer.');
+    return synced;
   };
 
   const handleReplaceCampaigns = async (nextOffers) => {
-    if (!requireLeaderPermission()) return;
+    if (!requireLeaderPermission()) return false;
+    await flushPendingCellEdits();
     const sorted = sortOffersByPointsDesc(nextOffers);
-    await updateActiveGroup(
-      (g) => ({
-        ...g,
-        campaigns: sorted,
-        matrix: normalizeMatrix(g.matrix, getActiveOffers(sorted), g.members),
-      }),
+    return updateActiveGroup(
+      (g) => {
+        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
+        return {
+          ...g,
+          campaigns: sorted,
+          dailyDrafts: preservedDrafts,
+          matrix: normalizeMatrix(g.matrix, getActiveOffers(sorted), g.members),
+        };
+      },
       '',
       { preserveLatestMembers: true }
     );
   };
 
-  // History actions
+  // History actions (restore strictly into that date's draft without clobbering Master Catalog)
   const handleReopenHistory = async (record) => {
     if (!requireLeaderPermission()) return;
-    const synced = await updateActiveGroup((g) => {
-      const nextMembers =
-        Array.isArray(record.members) && record.members.length > 0 ? record.members : g.members;
-      const nextOffers = sortOffersByPointsDesc(
-        Array.isArray(record.campaigns) ? record.campaigns : g.campaigns
-      );
-      const restoredMatrix = normalizeMatrix(record.matrix, getActiveOffers(nextOffers), nextMembers);
-      return {
-        ...g,
-        members: nextMembers,
-        campaigns: nextOffers,
-        matrix: restoredMatrix,
-        autoBackup: restoredMatrix,
-      };
-    });
+    await flushPendingCellEdits();
+    const targetDate = record.date || distributionDate || getTodayDateString();
+    const synced = await updateActiveGroup(
+      (g) => {
+        const nextOffers = getActiveOffers(
+          sortOffersByPointsDesc(Array.isArray(record.campaigns) ? record.campaigns : [])
+        );
+        const restoredMatrix = normalizeMatrix(record.matrix, nextOffers, g.members);
+        return applyDateDraftUpdate(g, targetDate, nextOffers, restoredMatrix);
+      },
+      '',
+      { preserveLatestMembers: true }
+    );
     if (!synced) return;
-    if (record.date) setDistributionDate(record.date);
+    setDistributionDate(targetDate);
     setActiveTab('distribute');
-    messageApi.success(`Đã mở lại bảng chia CAP ngày ${record.date}.`);
+    messageApi.success(`Đã mở lại bảng chia CAP ngày ${targetDate} để chỉnh sửa.`);
   };
 
   const handleCopyCampaignsFromHistory = async (record) => {
     if (!requireLeaderPermission()) return;
+    await flushPendingCellEdits();
     const cloned = sortOffersByPointsDesc(
       (record.campaigns || []).map((c) => ({
         ...c,
@@ -1760,11 +2078,15 @@ export default function App() {
         hidden: false,
       }))
     );
-    const synced = await updateActiveGroup((g) => ({
-      ...g,
-      campaigns: cloned,
-      matrix: createEmptyMatrix(cloned, g.members),
-    }));
+    const synced = await updateActiveGroup(
+      (g) => ({
+        ...g,
+        campaigns: cloned,
+        matrix: createEmptyMatrix(cloned, g.members),
+      }),
+      '',
+      { preserveLatestMembers: true }
+    );
     if (!synced) return;
     setActiveTab('campaigns');
     messageApi.success(`Đã sao chép ${cloned.length} offer từ ngày ${record.date}.`);
@@ -1775,15 +2097,15 @@ export default function App() {
     try {
       await deleteHistoryRecordInFirestore(activeGroup.id, historyId);
       messageApi.success('Đã xóa bản lưu lịch sử.');
-    } catch {
-      messageApi.error('Không thể xóa bản lưu lịch sử.');
+    } catch (err) {
+      messageApi.error(formatSyncErrorMessage(err, 'Không thể xóa bản lưu lịch sử.'));
     }
   };
 
   // Settings & Data management
   const handleUpdateSettings = async (nextSettings) => {
-    if (!requireLeaderPermission()) return;
-    await updateActiveGroup(
+    if (!requireLeaderPermission()) return false;
+    return updateActiveGroup(
       (g) => ({ ...g, settings: nextSettings }),
       '',
       { preserveLatestMembers: true }
@@ -1792,6 +2114,7 @@ export default function App() {
 
   const handleResetDefaults = async () => {
     if (!requireLeaderPermission()) return;
+    await flushPendingCellEdits();
     const nextMatrix = createEmptyMatrix([], DEFAULT_MEMBERS);
     const synced = await updateActiveGroup((g) => ({
       ...g,
@@ -1905,17 +2228,20 @@ export default function App() {
               }}
               members={members}
               campaigns={campaigns}
+              masterCampaigns={allCampaigns}
+              dateStateSource={dateStateSource}
               matrix={matrix}
               history={history}
               stats={stats}
               settings={settings}
               distributionDate={distributionDate}
               onChangeDistributionDate={setDistributionDate}
-              alternatives={alternativesByGroup[activeGroup?.id] || []}
+              alternatives={alternativesByGroup[currentAlternativesKey] || []}
               onUpdateSettings={handleUpdateSettings}
               onAutoDistribute={handleAutoDistribute}
               onSelectAlternative={handleSelectAlternative}
               onCellChange={handleCellChange}
+              onApplyDailyOffers={handleApplyDailyOffers}
               onPublishDistribution={handlePublishDistribution}
               isPublishing={isPublishingDistribution}
               telegramConfigured={Boolean(activeGroupTelegramStatus?.configured)}
@@ -1924,7 +2250,7 @@ export default function App() {
               onResendTelegram={() => handleResendDistributionTelegram(distributionDate)}
               onSaveHistory={handleSaveHistory}
               onExportExcel={handleExportExcel}
-              lockedCells={lockedCellsByGroup[activeGroup?.id] || {}}
+              lockedCells={lockedCellsByGroup[currentLockKey] || {}}
               onToggleLockCell={handleToggleLockCell}
               onUnlockAllCells={handleUnlockAllCells}
               rolloverInfo={rolloverInfo}

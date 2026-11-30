@@ -11,6 +11,7 @@
 8. `/groupTelegramBots/{groupId}` forbids collection `list` queries (`allow list: if false`), requires an existing parent `/groups/{groupId}` for `get`/`create`/`update`, enforces immutable `groupId` matching the document path, and validates strict schema bounds (`botToken` 20–512 chars, `botUsername` <= 64, `tokenMasked` <= 32, `encrypted` bool, `updatedAt == request.time`).
 9. `settings.telegramTemplates` (when present) only allows keys `['capPublish', 'capUpdate', 'shiftReminder', 'testMessage']`, each bounded to strings `<= 800` characters; 2-way Telegram / AI Butler fields (`telegramInteractiveEnabled`, `aiButlerEnabled`, `telegramDeadlineReminderTime`, `telegramDailySummaryTime`) are strictly typed booleans and `HH:MM` strings (`<= 5` chars).
 10. Every `/groups/{groupId}/transfers/{transferId}` record must reference an existing parent group, start in `status == 'pending'`, enforce `qty` 1..100, keep core transfer fields immutable, and lock terminal state (`approved` / `rejected`) so `existing().status == 'pending'` is required for updates.
+11. `dailyDrafts` on `/groups/{groupId}` is bounded to `<= 20` date entries and restricted exclusively to Tier 1 Leader management updates (`affectedKeys().hasOnly(...)`).
 
 ## 2. The "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
 1. **Shadow/Ghost Field on Group Create**: `{ ..., isAdmin: true }` -> rejected by `keys().hasOnly(...)`.

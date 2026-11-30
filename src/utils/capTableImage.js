@@ -1,4 +1,8 @@
-import { getMemberEffectiveShiftsForDay } from './capAlgorithm.js';
+import {
+  getMemberEffectiveShiftsForDay,
+  isMemberAvailableForCapCycle,
+} from './capAlgorithm.js';
+import { addDaysToIso, getTodayDateString } from './storage.js';
 import { formatShortDateVi } from './telegramMessages.js';
 
 const SHIFT_LABEL_MAP = {
@@ -7,11 +11,55 @@ const SHIFT_LABEL_MAP = {
   ca3: '3',
 };
 
-function formatCompactShiftTag(member, dateStr) {
-  if (!member || member.active === false) return 'Nghỉ';
-  const { todayShifts } = getMemberEffectiveShiftsForDay(member, dateStr);
-  if (!todayShifts || todayShifts.length === 0) return 'Nghỉ';
-  return `Ca ${todayShifts.map((s) => SHIFT_LABEL_MAP[s] || s).join(',')}`;
+function formatShiftNumList(shifts) {
+  if (!Array.isArray(shifts) || shifts.length === 0) return 'Nghỉ';
+  return `Ca${shifts.map((s) => SHIFT_LABEL_MAP[s] || s).join(',')}`;
+}
+
+export function buildMemberShiftHeaderMeta(member, dateStr) {
+  if (!member || member.active === false) {
+    return {
+      isActive: false,
+      isAvailableForCycle: false,
+      hasTodayCycleShift: false,
+      hasNextCa1: false,
+      todayShiftLine: 'Tạm nghỉ',
+      nextShiftLine: '',
+      statusLine: '',
+      shiftTag: 'Nghỉ',
+    };
+  }
+
+  const hasValidDate =
+    typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim());
+  const effDate = hasValidDate ? dateStr.trim() : getTodayDateString();
+  const nextDate = addDaysToIso(effDate, 1);
+  const todayLabel = hasValidDate ? formatShortDateVi(effDate) : 'Nay';
+  const nextLabel = hasValidDate ? formatShortDateVi(nextDate) : 'Mai';
+
+  const { todayShifts, nextDayShifts } = getMemberEffectiveShiftsForDay(member, effDate);
+  const hasTodayCycleShift =
+    todayShifts.includes('ca2') || todayShifts.includes('ca3');
+  const hasNextCa1 = nextDayShifts.includes('ca1');
+  const isAvailableForCycle = isMemberAvailableForCapCycle(member, effDate);
+
+  const todayText = formatShiftNumList(todayShifts);
+  const nextText = hasNextCa1 ? 'Ca1' : formatShiftNumList(nextDayShifts);
+  const todayShiftLine = `${todayLabel}: ${todayText}`;
+  const nextShiftLine = `${nextLabel}: ${nextText}`;
+
+  return {
+    isActive: true,
+    isAvailableForCycle,
+    hasTodayCycleShift,
+    hasNextCa1,
+    todayShiftLine,
+    nextShiftLine,
+    statusLine: isAvailableForCycle ? '' : 'Không chia CAP',
+    shiftTag: isAvailableForCycle
+      ? `${todayShiftLine} | ${nextShiftLine}`
+      : 'Nghỉ',
+  };
 }
 
 /**
@@ -31,8 +79,18 @@ export function computeCapTableImageLayout({
     (c) => c && c.id && !c.hidden
   );
 
+  const memberHeaders = validMembers.map((mem) => ({
+    id: mem.id,
+    name: String(mem.name || 'TV'),
+    isNew: Boolean(mem.isNew),
+    ...buildMemberShiftHeaderMeta(mem, dateStr),
+  }));
+  const hasUnavailableStatusLine = memberHeaders.some(
+    (mh) => mh.isActive && !mh.isAvailableForCycle
+  );
+
   const memberColWidth =
-    validMembers.length <= 7 ? 96 : Math.max(82, Math.floor(680 / validMembers.length));
+    validMembers.length <= 7 ? 104 : Math.max(88, Math.floor(720 / validMembers.length));
   const offerColWidth = 260;
   const hourColWidth = 98;
   const totalColWidth = 56;
@@ -40,7 +98,7 @@ export function computeCapTableImageLayout({
   const padX = 24;
   const padTop = 22;
   const headerBlockHeight = 64;
-  const tableHeaderHeight = 52;
+  const tableHeaderHeight = hasUnavailableStatusLine ? 76 : 64;
   const rowHeight = 40;
   const summaryRowHeight = 40;
   const pointsSummaryRowHeight = 40;
@@ -121,12 +179,7 @@ export function computeCapTableImageLayout({
     tableWidth,
     canvasWidth,
     canvasHeight,
-    memberHeaders: validMembers.map((mem) => ({
-      id: mem.id,
-      name: String(mem.name || 'TV'),
-      isNew: Boolean(mem.isNew),
-      shiftTag: formatCompactShiftTag(mem, dateStr),
-    })),
+    memberHeaders,
     rows,
     memberTotals,
     memberPointTotals,
@@ -240,18 +293,49 @@ export function renderCapTablePngBase64(params) {
 
   layout.memberHeaders.forEach((mh, idx) => {
     const cx = colXs[4 + idx] + layout.memberColWidth / 2;
+    const maxTextW = layout.memberColWidth - 8;
+    const shiftFontSize = layout.memberColWidth >= 96 ? 10 : 9.5;
     ctx.fillStyle = '#0F172A';
     ctx.font = `700 12px ${fontFamily}`;
     const label = mh.isNew ? `${mh.name} (Mới)` : mh.name;
     ctx.fillText(
-      fitTextWithEllipsis(ctx, label, layout.memberColWidth - 10),
+      fitTextWithEllipsis(ctx, label, maxTextW),
       cx,
-      tableTop + 17
+      mh.isActive ? tableTop + 16 : tableTop + 22
     );
 
-    ctx.fillStyle = mh.shiftTag === 'Nghỉ' ? '#94A3B8' : '#2563EB';
-    ctx.font = `500 10.5px ${fontFamily}`;
-    ctx.fillText(mh.shiftTag, cx, tableTop + 35);
+    if (!mh.isActive) {
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = `500 ${shiftFontSize}px ${fontFamily}`;
+      ctx.fillText(fitTextWithEllipsis(ctx, mh.todayShiftLine, maxTextW), cx, tableTop + 42);
+      return;
+    }
+
+    ctx.fillStyle = mh.hasTodayCycleShift ? '#475569' : '#94A3B8';
+    ctx.font = `500 ${shiftFontSize}px ${fontFamily}`;
+    ctx.fillText(
+      fitTextWithEllipsis(ctx, mh.todayShiftLine, maxTextW),
+      cx,
+      tableTop + 34
+    );
+
+    ctx.fillStyle = mh.hasNextCa1 ? '#2563EB' : '#94A3B8';
+    ctx.font = `500 ${shiftFontSize}px ${fontFamily}`;
+    ctx.fillText(
+      fitTextWithEllipsis(ctx, mh.nextShiftLine, maxTextW),
+      cx,
+      tableTop + 49
+    );
+
+    if (mh.statusLine) {
+      ctx.fillStyle = '#EF4444';
+      ctx.font = `700 9.5px ${fontFamily}`;
+      ctx.fillText(
+        fitTextWithEllipsis(ctx, mh.statusLine, maxTextW),
+        cx,
+        tableTop + 64
+      );
+    }
   });
 
   // Offer rows

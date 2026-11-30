@@ -610,12 +610,13 @@ export default function SettingsView({
           <div className="flex flex-col gap-4">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-medium text-slate-800">Chia theo ca làm &amp; giờ mở / CAP chung</div>
+                <div className="text-sm font-medium text-slate-800">Theo ca &amp; giờ CAP chung</div>
                 <div className="text-xs text-slate-500">Cả ngày / 10h chia cả 3 ca (ưu tiên Ca 1 mai); mở 20h – CAP 23h chia Ca 2 &amp; Ca 3; mở 20h khác 23h chia Ca 3 &amp; Ca 1 mai</div>
               </div>
               <Switch
                 disabled={!canEdit}
                 checked={settings.useShiftMatching !== false}
+                aria-label="Theo ca và giờ CAP chung"
                 onChange={(checked) =>
                   onUpdateSettings({ ...settings, useShiftMatching: checked })
                 }
@@ -629,6 +630,7 @@ export default function SettingsView({
               </div>
               <Select
                 disabled={!canEdit}
+                aria-label="Ưu tiên nhóm trưởng"
                 value={settings.leaderPriority}
                 onChange={(val) => onUpdateSettings({ ...settings, leaderPriority: val })}
                 className="w-44"
@@ -648,6 +650,7 @@ export default function SettingsView({
               </div>
               <Select
                 disabled={!canEdit}
+                aria-label="Chế độ thành viên mới"
                 value={settings.newMemberMode}
                 onChange={(val) => onUpdateSettings({ ...settings, newMemberMode: val })}
                 className="w-44"
@@ -660,11 +663,12 @@ export default function SettingsView({
 
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-medium text-slate-800">Cân bằng số lượng CAP</div>
-                <div className="text-xs text-slate-500">Ưu tiên đồng đều số CAP giữa các thành viên</div>
+                <div className="text-sm font-medium text-slate-800">Cân bằng CAP</div>
+                <div className="text-xs text-slate-500">Ưu tiên đồng đều số lượng CAP giữa các thành viên</div>
               </div>
               <Select
                 disabled={!canEdit}
+                aria-label="Cân bằng CAP"
                 value={settings.capBalanceLevel}
                 onChange={(val) => onUpdateSettings({ ...settings, capBalanceLevel: val })}
                 className="w-44"
@@ -677,11 +681,12 @@ export default function SettingsView({
 
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-medium text-slate-800">Cân bằng tổng điểm</div>
-                <div className="text-xs text-slate-500">Ưu tiên giảm chênh lệch điểm thưởng</div>
+                <div className="text-sm font-medium text-slate-800">Cân bằng điểm</div>
+                <div className="text-xs text-slate-500">Ưu tiên giảm chênh lệch tổng điểm thưởng</div>
               </div>
               <Select
                 disabled={!canEdit}
+                aria-label="Cân bằng điểm"
                 value={settings.pointBalanceLevel}
                 onChange={(val) => onUpdateSettings({ ...settings, pointBalanceLevel: val })}
                 className="w-44"
@@ -699,6 +704,7 @@ export default function SettingsView({
               </div>
               <InputNumber
                 disabled={!canEdit}
+                aria-label="Số phương án tìm kiếm mỗi lần chia"
                 min={1}
                 max={40}
                 precision={0}
@@ -712,11 +718,12 @@ export default function SettingsView({
 
             <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-100">
               <div>
-                <div className="text-sm font-medium text-slate-800">Bù chênh lệch điểm từ lần lưu gần nhất</div>
-                <div className="text-xs text-slate-500">Ưu tiên bù nhẹ cho thành viên bị hụt điểm ở lần lưu lịch sử trước đó</div>
+                <div className="text-sm font-medium text-slate-800">Bù lệch điểm ngày trước</div>
+                <div className="text-xs text-slate-500">Ưu tiên bù nhẹ cho thành viên bị hụt điểm ở lần lưu lịch sử gần nhất</div>
               </div>
               <Switch
                 disabled={!canEdit}
+                aria-label="Bù lệch điểm ngày trước"
                 checked={Boolean(settings.useRolloverFairness)}
                 onChange={(checked) =>
                   onUpdateSettings({ ...settings, useRolloverFairness: checked })

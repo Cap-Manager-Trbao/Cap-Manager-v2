@@ -31,7 +31,6 @@ import {
   ChevronDown,
   ChevronRight,
   LayoutList,
-  Wand2,
 } from 'lucide-react';
 import { getOfferOpenHour, sortOffersByPointsDesc } from '../utils/capAlgorithm.js';
 import {
@@ -41,7 +40,6 @@ import {
 } from '../utils/offerParser.js';
 import {
   assignFolderGroupToOffers,
-  autoAssignAllOfferFolderGroups,
   collectAvailableFolderGroups,
   groupOffersByFolder,
   renameFolderGroupInOffers,
@@ -269,10 +267,12 @@ export default function CampaignsView({
 
       if (editingOffer) {
         const { folderGroup: _removedFolder, ...editingBase } = editingOffer;
-        onUpdateCampaign({ ...editingBase, ...payload });
+        const ok = await onUpdateCampaign({ ...editingBase, ...payload });
+        if (!ok) return;
         onNotify('success', `Đã cập nhật offer ID ${payload.code}`);
       } else {
-        onAddCampaign({ id: createId('offer'), ...payload });
+        const ok = await onAddCampaign({ id: createId('offer'), ...payload });
+        if (!ok) return;
         onNotify('success', `Đã thêm offer ID ${payload.code}`);
       }
       setModalOpen(false);
@@ -281,25 +281,28 @@ export default function CampaignsView({
     }
   };
 
-  const handleDeduplicateExisting = () => {
+  const handleDeduplicateExisting = async () => {
     const { merged } = mergeOffersByCode([], campaigns);
     const removed = campaigns.length - merged.length;
-    onReplaceCampaigns(sortOffersByPointsDesc(merged));
+    const ok = await onReplaceCampaigns(sortOffersByPointsDesc(merged));
+    if (!ok) return;
     onNotify('success', `Đã gộp xong ${removed} offer trùng ID, giữ lại ${merged.length} offer duy nhất.`);
   };
 
-  const handleBulkDelete = () => {
+  const handleBulkDelete = async () => {
     if (selectedRowKeys.length === 0) return;
     const selectedSet = new Set(selectedRowKeys);
     const remaining = campaigns.filter((c) => !selectedSet.has(c.id));
     const count = campaigns.length - remaining.length;
-    onReplaceCampaigns(remaining);
+    const ok = await onReplaceCampaigns(remaining);
+    if (!ok) return;
     setSelectedRowKeys([]);
     onNotify('success', `Đã xóa ${count} offer đã chọn.`);
   };
 
-  const handleToggleHideOffer = (offer, nextHidden) => {
-    onUpdateCampaign({ ...offer, hidden: Boolean(nextHidden) });
+  const handleToggleHideOffer = async (offer, nextHidden) => {
+    const ok = await onUpdateCampaign({ ...offer, hidden: Boolean(nextHidden) });
+    if (!ok) return;
     onNotify(
       'success',
       nextHidden
@@ -308,13 +311,14 @@ export default function CampaignsView({
     );
   };
 
-  const handleBulkToggleHidden = (nextHidden) => {
+  const handleBulkToggleHidden = async (nextHidden) => {
     if (selectedRowKeys.length === 0) return;
     const selectedSet = new Set(selectedRowKeys);
     const updated = campaigns.map((c) =>
       selectedSet.has(c.id) ? { ...c, hidden: Boolean(nextHidden) } : c
     );
-    onReplaceCampaigns(updated);
+    const ok = await onReplaceCampaigns(updated);
+    if (!ok) return;
     onNotify(
       'success',
       nextHidden
@@ -324,14 +328,7 @@ export default function CampaignsView({
     setSelectedRowKeys([]);
   };
 
-  const handleShowAllHidden = () => {
-    if (hiddenOfferCount === 0) return;
-    const updated = campaigns.map((c) => (c.hidden ? { ...c, hidden: false } : c));
-    onReplaceCampaigns(updated);
-    onNotify('success', `Đã hiện lại toàn bộ ${hiddenOfferCount} offer đang ẩn.`);
-  };
-
-  const handleBulkUpdateCapHour = () => {
+  const handleBulkUpdateCapHour = async () => {
     const nextHour = bulkCapHour.trim();
     const nextOpen = bulkOpenHour.trim();
     if (!nextHour || selectedRowKeys.length === 0) {
@@ -348,7 +345,8 @@ export default function CampaignsView({
           }
         : c
     );
-    onReplaceCampaigns(updated);
+    const ok = await onReplaceCampaigns(updated);
+    if (!ok) return;
     onNotify(
       'success',
       `Đã đổi giờ CAP chung thành "${nextHour}"${nextOpen ? ` (mở: ${nextOpen})` : ''} cho ${selectedRowKeys.length} offer.`
@@ -375,17 +373,6 @@ export default function CampaignsView({
     }
   };
 
-  const handleAutoGroupAllOffers = () => {
-    if (campaigns.length === 0) return;
-    const updated = autoAssignAllOfferFolderGroups(campaigns, true);
-    onReplaceCampaigns(updated);
-    setActiveFolderFilter('all');
-    onNotify(
-      'success',
-      'Đã tự phân nhóm tất cả offer vào thư mục (Group 47, Group 13, Khác).'
-    );
-  };
-
   const openCreateFolderModal = () => {
     setFolderModalMode('create');
     setTargetFolderValue('');
@@ -400,7 +387,7 @@ export default function CampaignsView({
     setFolderModalOpen(true);
   };
 
-  const handleConfirmFolderModal = () => {
+  const handleConfirmFolderModal = async () => {
     const cleanName = sanitizeFolderGroupName(targetFolderValue);
     if (folderModalMode === 'create') {
       if (!cleanName) {
@@ -420,7 +407,8 @@ export default function CampaignsView({
 
     if (selectedRowKeys.length === 0) return;
     const updated = assignFolderGroupToOffers(campaigns, selectedRowKeys, cleanName);
-    onReplaceCampaigns(updated);
+    const ok = await onReplaceCampaigns(updated);
+    if (!ok) return;
     if (cleanName) {
       setCustomEmptyFolders((prev) => prev.filter((f) => f !== cleanName));
     }
@@ -439,7 +427,7 @@ export default function CampaignsView({
     setRenameTargetValue(folderName);
   };
 
-  const handleConfirmRenameFolder = () => {
+  const handleConfirmRenameFolder = async () => {
     const oldName = sanitizeFolderGroupName(renameModalFolder);
     const nextName = sanitizeFolderGroupName(renameTargetValue);
     if (!oldName || !nextName) {
@@ -451,7 +439,8 @@ export default function CampaignsView({
       return;
     }
     const updated = renameFolderGroupInOffers(campaigns, oldName, nextName);
-    onReplaceCampaigns(updated);
+    const ok = await onReplaceCampaigns(updated);
+    if (!ok) return;
     setCustomEmptyFolders((prev) =>
       prev.map((f) => (f === oldName ? nextName : f))
     );
@@ -462,7 +451,7 @@ export default function CampaignsView({
     onNotify('success', `Đã đổi tên thư mục "${oldName}" thành "${nextName}".`);
   };
 
-  const handleApplyQuickPaste = (mode) => {
+  const handleApplyQuickPaste = async (mode) => {
     if (!pastePreview || !pastePreview.ok) {
       onNotify('warning', pastePreview?.error || 'Vui lòng dán danh sách offer hợp lệ.');
       return;
@@ -472,7 +461,8 @@ export default function CampaignsView({
 
     if (mode === 'replace') {
       const { merged } = mergeOffersByCode([], cleaned);
-      onReplaceCampaigns(sortOffersByPointsDesc(merged));
+      const ok = await onReplaceCampaigns(sortOffersByPointsDesc(merged));
+      if (!ok) return;
       setPasteModalOpen(false);
       setPasteText('');
       onNotify('success', `Đã thay thế toàn bộ bằng ${merged.length} offer vừa dán.`);
@@ -480,7 +470,8 @@ export default function CampaignsView({
     }
 
     const { merged, updatedCount, addedCount } = mergeOffersByCode(campaigns, cleaned);
-    onReplaceCampaigns(sortOffersByPointsDesc(merged));
+    const ok = await onReplaceCampaigns(sortOffersByPointsDesc(merged));
+    if (!ok) return;
     setPasteModalOpen(false);
     setPasteText('');
     onNotify(
@@ -569,7 +560,7 @@ export default function CampaignsView({
     }
   };
 
-  const handleApplyAiExtracted = (mode) => {
+  const handleApplyAiExtracted = async (mode) => {
     const picked = aiExtractedOffers
       .filter((o) => aiSelectedRowIds.includes(o.id))
       .map(({ isExistingMatch, ...rest }) => rest);
@@ -580,14 +571,16 @@ export default function CampaignsView({
 
     if (mode === 'replace') {
       const { merged } = mergeOffersByCode([], picked);
-      onReplaceCampaigns(sortOffersByPointsDesc(merged));
+      const ok = await onReplaceCampaigns(sortOffersByPointsDesc(merged));
+      if (!ok) return;
       setAiModalOpen(false);
       onNotify('success', `Đã thay thế toàn bộ bằng ${merged.length} offer từ AI.`);
       return;
     }
 
     const { merged, updatedCount, addedCount } = mergeOffersByCode(campaigns, picked);
-    onReplaceCampaigns(sortOffersByPointsDesc(merged));
+    const ok = await onReplaceCampaigns(sortOffersByPointsDesc(merged));
+    if (!ok) return;
     setAiModalOpen(false);
     onNotify('success', `AI đã cập nhật ${updatedCount} offer và thêm mới ${addedCount} offer.`);
   };
@@ -812,11 +805,6 @@ export default function CampaignsView({
                   ? `${activeOfferCount}/${campaigns.length} offer đang bật (${hiddenOfferCount} đang ẩn) · ${totalCap} CAP · ${totalPoints.toLocaleString('vi-VN')} point`
                   : `${filteredOffers.length} offer · ${allFolderGroups.length} thư mục · ${totalCap} CAP · ${totalPoints.toLocaleString('vi-VN')} point`}
               </span>
-              {canEdit && hiddenOfferCount > 0 && (
-                <Button size="small" icon={<Eye className="w-3.5 h-3.5" />} onClick={handleShowAllHidden}>
-                  Hiện tất cả ({hiddenOfferCount})
-                </Button>
-              )}
             </div>
           </div>
 
@@ -862,14 +850,6 @@ export default function CampaignsView({
                   className="whitespace-nowrap shrink-0"
                 >
                   Tạo thư mục
-                </Button>
-                <Button
-                  icon={<Wand2 className="w-4 h-4 text-[#2563EB]" />}
-                  onClick={handleAutoGroupAllOffers}
-                  disabled={campaigns.length === 0}
-                  className="whitespace-nowrap shrink-0"
-                >
-                  Tự xếp thư mục
                 </Button>
                 <Button
                   icon={<Sparkles className="w-4 h-4 text-[#2563EB]" />}

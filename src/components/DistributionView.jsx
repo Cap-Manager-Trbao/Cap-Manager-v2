@@ -2,11 +2,11 @@ import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Button,
+  Checkbox,
   Input,
   InputNumber,
   Modal,
   Select,
-  Switch,
   Table,
   Tooltip,
 } from 'antd';
@@ -25,6 +25,9 @@ import {
   ShieldCheck,
   Wand2,
   Send,
+  ListChecks,
+  RefreshCw,
+  Search,
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
 import {
@@ -43,6 +46,10 @@ import {
   getSavedDistributionForDate,
   hasMatrixChangesSinceSaved,
 } from '../utils/dashboardSchedule.js';
+import {
+  applyQuickDailyOfferSelection,
+  buildQuickDailyOfferList,
+} from '../utils/dailyDrafts.js';
 import { aiAuditDistribution, aiDistributionCommand } from '../utils/aiClient.js';
 import { computeAnalyticsDataset } from '../utils/aiHelpers.js';
 import { addDaysToIso, formatCalendarDateHeader, getTodayDateString } from '../utils/storage.js';
@@ -58,6 +65,8 @@ export default function DistributionView({
   onOpenLogin,
   members,
   campaigns,
+  masterCampaigns = [],
+  dateStateSource = 'catalog',
   matrix,
   history = [],
   stats,
@@ -69,6 +78,7 @@ export default function DistributionView({
   onAutoDistribute,
   onSelectAlternative,
   onCellChange,
+  onApplyDailyOffers,
   onPublishDistribution,
   isPublishing = false,
   telegramConfigured = false,
@@ -89,6 +99,10 @@ export default function DistributionView({
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveDate, setSaveDate] = useState(distributionDate || getTodayDateString());
   const [saveNote, setSaveNote] = useState('');
+  const [dailyOffersModalOpen, setDailyOffersModalOpen] = useState(false);
+  const [dailyOfferItems, setDailyOfferItems] = useState([]);
+  const [dailyOfferSearch, setDailyOfferSearch] = useState('');
+  const [dailyOfferSaving, setDailyOfferSaving] = useState(false);
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiCommandLoading, setAiCommandLoading] = useState(false);
   const [aiCommandError, setAiCommandError] = useState('');
@@ -154,6 +168,58 @@ export default function DistributionView({
     onSaveHistory(saveDate, saveNote, null, overwriteHistoryId);
     setSaveModalOpen(false);
     setSaveNote('');
+  };
+
+  const handleOpenDailyOffersModal = () => {
+    const catalog = masterCampaigns.length > 0 ? masterCampaigns : campaigns;
+    setDailyOfferItems(buildQuickDailyOfferList(catalog, campaigns));
+    setDailyOfferSearch('');
+    setDailyOffersModalOpen(true);
+  };
+
+  const filteredDailyOfferItems = useMemo(() => {
+    const q = dailyOfferSearch.trim().toLowerCase();
+    if (!q) return dailyOfferItems;
+    return dailyOfferItems.filter(
+      (item) =>
+        String(item.code || '').toLowerCase().includes(q) ||
+        String(item.name || '').toLowerCase().includes(q)
+    );
+  }, [dailyOfferItems, dailyOfferSearch]);
+
+  const dailyOfferSummary = useMemo(() => {
+    let selectedCount = 0;
+    let totalCap = 0;
+    let totalPoints = 0;
+    for (const item of dailyOfferItems) {
+      if (!item.checked) continue;
+      selectedCount++;
+      const cap = Math.max(0, Number(item.totalCap) || 0);
+      totalCap += cap;
+      totalPoints += cap * (Number(item.pointsPerCap) || 0);
+    }
+    return { selectedCount, totalCap, totalPoints };
+  }, [dailyOfferItems]);
+
+  const handleApplyDailyOfferModal = async () => {
+    if (!onApplyDailyOffers || dailyOfferSaving) return;
+    setDailyOfferSaving(true);
+    try {
+      const catalog = masterCampaigns.length > 0 ? masterCampaigns : campaigns;
+      const next = applyQuickDailyOfferSelection({
+        catalogCampaigns: catalog,
+        currentDateCampaigns: campaigns,
+        currentDateMatrix: matrix,
+        members,
+        selectionItems: dailyOfferItems,
+      });
+      const ok = await onApplyDailyOffers(targetDate, next.campaigns, next.matrix);
+      if (ok !== false) {
+        setDailyOffersModalOpen(false);
+      }
+    } finally {
+      setDailyOfferSaving(false);
+    }
   };
 
   const handleRunAiCommand = async (overridePrompt) => {
@@ -516,8 +582,8 @@ export default function DistributionView({
 
       {/* Algorithm Configuration & Actions Bar */}
       <section className="cap-card p-4 sm:p-5">
-        <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto] gap-3 items-end">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
             <div>
               <label htmlFor="cfg-dist-date" className="block text-xs font-medium text-slate-600 mb-1.5 whitespace-nowrap">
                 Ngày chia CAP
@@ -566,102 +632,29 @@ export default function DistributionView({
                 ]}
               />
             </div>
-
-            <div>
-              <label htmlFor="cfg-cap-balance" className="block text-xs font-medium text-slate-600 mb-1.5 whitespace-nowrap">
-                Cân bằng CAP
-              </label>
-              <Select
-                id="cfg-cap-balance"
-                disabled={!canEdit}
-                value={settings.capBalanceLevel}
-                onChange={(val) => onUpdateSettings({ ...settings, capBalanceLevel: val })}
-                className="w-full"
-                options={[
-                  { value: 'high', label: 'Cao' },
-                  { value: 'medium', label: 'Trung bình' },
-                ]}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="cfg-point-balance" className="block text-xs font-medium text-slate-600 mb-1.5 whitespace-nowrap">
-                Cân bằng điểm
-              </label>
-              <Select
-                id="cfg-point-balance"
-                disabled={!canEdit}
-                value={settings.pointBalanceLevel}
-                onChange={(val) => onUpdateSettings({ ...settings, pointBalanceLevel: val })}
-                className="w-full"
-                options={[
-                  { value: 'high', label: 'Cao' },
-                  { value: 'medium', label: 'Trung bình' },
-                ]}
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 h-8">
-              <span className="text-xs font-medium text-slate-700 whitespace-nowrap">
-                Theo ca &amp; giờ CAP chung
-              </span>
-              <Switch
-                size="small"
-                disabled={!canEdit}
-                checked={settings.useShiftMatching !== false}
-                aria-label="Bật chia theo ca làm và giờ CAP chung"
-                onChange={(checked) => onUpdateSettings({ ...settings, useShiftMatching: checked })}
-              />
-            </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="primary"
+              size="large"
+              disabled={!canEdit}
+              icon={<Sparkles className="w-4 h-4" />}
+              onClick={onAutoDistribute}
+              className="font-semibold whitespace-nowrap"
+            >
+              TỰ ĐỘNG CHIA CAP
+            </Button>
+            {canEdit && lockedCount > 0 && (
               <Button
-                type="primary"
                 size="large"
-                disabled={!canEdit}
-                icon={<Sparkles className="w-4 h-4" />}
-                onClick={onAutoDistribute}
-                className="font-semibold whitespace-nowrap"
+                icon={<Unlock className="w-4 h-4" />}
+                onClick={onUnlockAllCells}
+                className="whitespace-nowrap"
               >
-                TỰ ĐỘNG CHIA CAP
+                Mở khóa ({lockedCount} ô)
               </Button>
-              {canEdit && lockedCount > 0 && (
-                <>
-                  <Button
-                    size="large"
-                    icon={<Unlock className="w-4 h-4" />}
-                    onClick={onUnlockAllCells}
-                    className="whitespace-nowrap"
-                  >
-                    Mở khóa ({lockedCount} ô)
-                  </Button>
-                </>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600">
-              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                <Switch
-                  size="small"
-                  disabled={!canEdit}
-                  checked={Boolean(settings.useRolloverFairness)}
-                  aria-label="Bù chênh lệch điểm từ lần chia gần nhất"
-                  onChange={(checked) => onUpdateSettings({ ...settings, useRolloverFairness: checked })}
-                />
-                <span className="font-medium text-slate-700 whitespace-nowrap">
-                  Bù lệch điểm ngày trước
-                </span>
-              </label>
-              {settings.useRolloverFairness && (
-                <span className="text-xs text-[#2563EB] font-tabular whitespace-nowrap">
-                  {rolloverInfo?.sourceDate
-                    ? `(Nguồn: ${rolloverInfo.sourceDate})`
-                    : `(Chưa có lịch sử trước ${targetDate})`}
-                </span>
-              )}
-            </div>
+            )}
           </div>
         </div>
 
@@ -964,15 +957,18 @@ export default function DistributionView({
 
       {/* Distribution Matrix Table */}
       <section className="cap-card p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-col gap-3 mb-4">
+          <div className="min-w-0">
             <h2 className="text-base font-semibold text-slate-900 m-0">
               Bảng kết quả phân chia CAP ({todayLabel}) – {activeGroup?.name}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 mb-0">
               Offer mở cả ngày / 10h chia cả 3 ca (ưu tiên Ca 1 {nextDayLabel}); mở 20h – CAP 23h chia Ca 2 &amp; Ca 3 (ưu tiên Ca 3); mở 20h khác 23h (vd 21h30) chia Ca 3 &amp; Ca 1 {nextDayLabel}. Nhóm cùng bậc giữ chênh lệch điểm trong biên 5–10 điểm.
             </p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs min-w-0">
               {!savedForTargetDate ? (
                 <span className="inline-flex items-center gap-1.5 font-medium text-amber-700">
                   <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -994,6 +990,15 @@ export default function DistributionView({
                   .
                 </span>
               )}
+
+              <span className="inline-flex items-center gap-1 font-medium text-slate-600">
+                <ListChecks className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                {dateStateSource === 'draft'
+                  ? `Bộ offer riêng ngày ${todayLabel} (${sortedOffers.length} offer)`
+                  : dateStateSource === 'history'
+                  ? `Theo bản đã lưu ngày ${todayLabel} (${sortedOffers.length} offer)`
+                  : `Khởi tạo từ Kho offer (${sortedOffers.length} offer)`}
+              </span>
 
               {settings.telegramEnabled && (
                 <span
@@ -1017,10 +1022,18 @@ export default function DistributionView({
                 </span>
               )}
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
             {canEdit && (
               <>
+                <Button
+                  icon={<ListChecks className="w-4 h-4" />}
+                  disabled={isPublishing}
+                  onClick={handleOpenDailyOffersModal}
+                  className="whitespace-nowrap"
+                >
+                  Chọn offer ngày này
+                </Button>
                 <Button
                   type="primary"
                   icon={<Save className="w-4 h-4" />}
@@ -1062,6 +1075,7 @@ export default function DistributionView({
             >
               Xuất Excel
             </Button>
+            </div>
           </div>
         </div>
 
@@ -1075,7 +1089,7 @@ export default function DistributionView({
           scroll={{ x: Math.max(990, 600 + members.length * 112) }}
           locale={{
             emptyText:
-              'Hiện không có offer nào đang bật để chia CAP (các offer có thể đang được ẩn bên Quản lý offer).',
+              'Chưa có offer nào được chọn cho ngày này. Bấm "Chọn offer ngày này" hoặc bật offer bên Quản lý offer.',
           }}
           summary={() => (
             <Table.Summary>
@@ -1210,6 +1224,219 @@ export default function DistributionView({
           </div>
           <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 font-tabular">
             Tổng offer: {sortedOffers.length} · Tổng CAP: {stats.assignedTotalCap}/{stats.expectedTotalCap} · Tổng điểm: {stats.assignedTotalPoints.toLocaleString('vi-VN')} point
+          </div>
+        </div>
+      </Modal>
+
+      {/* Quick Per-Day Offer Picker Modal */}
+      <Modal
+        title={`Chọn nhanh offer cho ngày ${todayLabel} (${targetDate})`}
+        open={dailyOffersModalOpen}
+        onCancel={() => setDailyOffersModalOpen(false)}
+        width={860}
+        footer={[
+          <Button key="cancel" onClick={() => setDailyOffersModalOpen(false)}>
+            Hủy
+          </Button>,
+          <Button
+            key="apply"
+            type="primary"
+            loading={dailyOfferSaving}
+            onClick={handleApplyDailyOfferModal}
+          >
+            Áp dụng cho ngày {todayLabel}
+          </Button>,
+        ]}
+      >
+        <div className="flex flex-col gap-3 pt-1">
+          <p className="text-xs text-slate-600 m-0">
+            Tick chọn các offer chạy trong ngày <strong>{todayLabel}</strong> và chỉnh nhanh{' '}
+            <strong>Số CAP</strong> nếu hôm nay thay đổi. Thay đổi tại đây{' '}
+            <strong>chỉ áp dụng cho ngày {todayLabel}</strong>, không làm đổi Kho offer hay các ngày khác.
+          </p>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Input
+              value={dailyOfferSearch}
+              onChange={(e) => setDailyOfferSearch(e.target.value)}
+              placeholder="Tìm theo mã ID hoặc tên offer..."
+              prefix={<Search className="w-3.5 h-3.5 text-slate-400" />}
+              allowClear
+              className="flex-1 min-w-[220px]"
+            />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                size="small"
+                onClick={() =>
+                  setDailyOfferItems((prev) => prev.map((it) => ({ ...it, checked: true })))
+                }
+              >
+                Chọn tất cả
+              </Button>
+              <Button
+                size="small"
+                onClick={() =>
+                  setDailyOfferItems((prev) => prev.map((it) => ({ ...it, checked: false })))
+                }
+              >
+                Bỏ chọn hết
+              </Button>
+              <Button
+                size="small"
+                icon={<RefreshCw className="w-3 h-3" />}
+                onClick={() => {
+                  const catalogMap = new Map(
+                    (masterCampaigns || []).map((c) => [c.id, c])
+                  );
+                  setDailyOfferItems((prev) =>
+                    prev.map((it) => {
+                      const cat = catalogMap.get(it.id);
+                      if (!cat) return { ...it, checked: false };
+                      return {
+                        ...it,
+                        checked: !cat.hidden,
+                        totalCap: Number(cat.totalCap) || 0,
+                      };
+                    })
+                  );
+                }}
+              >
+                Lấy theo Kho đang bật
+              </Button>
+            </div>
+          </div>
+
+          <Table
+            dataSource={filteredDailyOfferItems}
+            rowKey="id"
+            pagination={false}
+            size="small"
+            bordered
+            scroll={{ y: 360, x: 640 }}
+            locale={{ emptyText: 'Không tìm thấy offer phù hợp.' }}
+            columns={[
+              {
+                title: 'Chọn',
+                key: 'checked',
+                width: 60,
+                align: 'center',
+                render: (_, row) => (
+                  <Checkbox
+                    checked={row.checked}
+                    aria-label={`Chọn offer ${row.code}`}
+                    onChange={(e) => {
+                      const nextChecked = e.target.checked;
+                      setDailyOfferItems((prev) =>
+                        prev.map((it) =>
+                          it.id === row.id ? { ...it, checked: nextChecked } : it
+                        )
+                      );
+                    }}
+                  />
+                ),
+              },
+              {
+                title: 'ID',
+                dataIndex: 'code',
+                key: 'code',
+                width: 80,
+                render: (code) => (
+                  <span className="font-tabular font-semibold text-slate-900 text-xs">{code}</span>
+                ),
+              },
+              {
+                title: 'Tên offer',
+                dataIndex: 'name',
+                key: 'name',
+                render: (name, row) => {
+                  const currentAssigned = validationByCampId[row.id]?.assignedCap || 0;
+                  return (
+                    <div className="min-w-0">
+                      <div
+                        className={`text-xs font-medium truncate ${
+                          row.checked ? 'text-slate-900' : 'text-slate-400'
+                        }`}
+                        title={name}
+                      >
+                        {name}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 mt-0.5">
+                        {row.catalogHidden && <span>Đang ẩn ở Kho offer</span>}
+                        {!row.inCatalog && <span>Offer riêng của ngày này</span>}
+                        {currentAssigned > 0 && (
+                          <span className="text-[#2563EB] font-tabular">
+                            Đang chia {currentAssigned} CAP trên bảng
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                },
+              },
+              {
+                title: 'Giờ CAP',
+                key: 'capHour',
+                width: 96,
+                align: 'center',
+                render: (_, row) => (
+                  <div className="text-xs font-tabular leading-tight">
+                    <div className="font-semibold text-slate-700">{row.capHour || '-'}</div>
+                    <div className="text-[10px] text-slate-400">Mở: {row.openHour}</div>
+                  </div>
+                ),
+              },
+              {
+                title: 'Điểm/CAP',
+                dataIndex: 'pointsPerCap',
+                key: 'pointsPerCap',
+                width: 92,
+                align: 'right',
+                render: (pts) => (
+                  <span className="font-tabular text-xs text-slate-700 whitespace-nowrap">
+                    {pts} point
+                  </span>
+                ),
+              },
+              {
+                title: `Số CAP (${todayLabel})`,
+                key: 'totalCap',
+                width: 118,
+                align: 'right',
+                render: (_, row) => (
+                  <InputNumber
+                    min={0}
+                    max={9999}
+                    precision={0}
+                    size="small"
+                    disabled={!row.checked}
+                    aria-label={`Số CAP ngày ${todayLabel} cho ${row.code}`}
+                    value={row.totalCap}
+                    onChange={(val) => {
+                      const nextCap = Math.max(0, Math.round(Number(val) || 0));
+                      setDailyOfferItems((prev) =>
+                        prev.map((it) =>
+                          it.id === row.id ? { ...it, totalCap: nextCap } : it
+                        )
+                      );
+                    }}
+                    className="w-20"
+                  />
+                ),
+              },
+            ]}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 font-tabular">
+            <span>
+              Đã chọn <strong>{dailyOfferSummary.selectedCount}</strong> / {dailyOfferItems.length}{' '}
+              offer cho ngày {todayLabel}
+            </span>
+            <span>
+              Tổng mục tiêu: <strong>{dailyOfferSummary.totalCap} CAP</strong> ·{' '}
+              <strong className="text-[#2563EB]">
+                {dailyOfferSummary.totalPoints.toLocaleString('vi-VN')} point
+              </strong>
+            </span>
           </div>
         </div>
       </Modal>

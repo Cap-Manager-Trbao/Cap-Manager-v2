@@ -35,6 +35,55 @@ import {
 } from './telegramMessages.js';
 import { normalizeTelegramUsername } from './telegramCommands.js';
 import { applyCapTransferToState } from './aiHelpers.js';
+import { sanitizeDailyDraftsMap } from './dailyDrafts.js';
+
+const VALID_SHIFT_CODES = new Set(['ca1', 'ca2', 'ca3']);
+const MAX_SHIFT_SCHEDULE_DAYS = 150;
+const RETRYABLE_FIRESTORE_CODES = new Set(['aborted', 'unavailable', 'deadline-exceeded']);
+
+const groupWriteQueues = new Map();
+
+function enqueueGroupWrite(groupId, taskFn) {
+  const key = String(groupId || 'default');
+  const prev = groupWriteQueues.get(key) || Promise.resolve();
+  const next = prev.catch(() => undefined).then(() => taskFn());
+  const cleanup = next.finally(() => {
+    if (groupWriteQueues.get(key) === cleanup) {
+      groupWriteQueues.delete(key);
+    }
+  });
+  groupWriteQueues.set(key, cleanup);
+  return next;
+}
+
+function isRetryableFirestoreError(err) {
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  if (msg.includes('quota exceeded')) return false;
+  return RETRYABLE_FIRESTORE_CODES.has(code);
+}
+
+async function withFirestoreRetry(fn, maxAttempts = 3) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt >= maxAttempts || !isRetryableFirestoreError(err)) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, 80 * attempt));
+    }
+  }
+  throw lastErr;
+}
+
+function sanitizeDateString(raw, fallback = null) {
+  const clean = String(raw || '').trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
+  return fallback || getTodayDateString();
+}
 
 function sanitizeId(raw, fallbackPrefix = 'id') {
   const clean = String(raw || '')
@@ -95,18 +144,42 @@ function sanitizeSettings(raw) {
   };
 }
 
-function sanitizeMembers(list) {
+function sanitizeShiftArray(raw, allowEmpty = false) {
+  const list = Array.isArray(raw)
+    ? Array.from(new Set(raw.filter((s) => VALID_SHIFT_CODES.has(s)))).slice(0, 5)
+    : [];
+  if (list.length > 0 || allowEmpty) return list;
+  return ['ca1', 'ca2', 'ca3'];
+}
+
+function sanitizeShiftSchedule(raw) {
+  if (!raw || typeof raw !== 'object') return {};
+  const validDates = Object.keys(raw)
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort((a, b) => b.localeCompare(a))
+    .slice(0, MAX_SHIFT_SCHEDULE_DAYS);
+  const out = {};
+  for (const d of validDates) {
+    if (Array.isArray(raw[d])) {
+      out[d] = sanitizeShiftArray(raw[d], true);
+    }
+  }
+  return out;
+}
+
+export function sanitizeMembers(list) {
   if (!Array.isArray(list)) return [];
   return list.slice(0, 100).map((m, idx) => {
+    const cleanName = String(m?.name || '').trim().slice(0, 100) || `Thành viên ${idx + 1}`;
     const clean = {
       id: sanitizeId(m?.id, `mem-${idx + 1}`),
-      name: String(m?.name || `Thành viên ${idx + 1}`).trim().slice(0, 100),
+      name: cleanName,
       isLeader: Boolean(m?.isLeader),
       isNew: Boolean(m?.isNew),
       active: m?.active !== false,
       priority: ['low', 'normal', 'high'].includes(m?.priority) ? m.priority : 'normal',
-      shifts: Array.isArray(m?.shifts) && m.shifts.length > 0 ? m.shifts.slice(0, 5) : ['ca1', 'ca2', 'ca3'],
-      shiftSchedule: m?.shiftSchedule && typeof m.shiftSchedule === 'object' ? m.shiftSchedule : {},
+      shifts: sanitizeShiftArray(m?.shifts, false),
+      shiftSchedule: sanitizeShiftSchedule(m?.shiftSchedule),
     };
     const tgUsername = normalizeTelegramUsername(m?.telegramUsername);
     if (tgUsername) {
@@ -120,23 +193,25 @@ function sanitizeMembers(list) {
   });
 }
 
-function sanitizeCampaigns(list) {
+export function sanitizeCampaigns(list) {
   if (!Array.isArray(list)) return [];
   return sortOffersByPointsDesc(list)
     .slice(0, 200)
     .map((c, idx) => {
       const folderGroup = sanitizeFolderGroupName(c?.folderGroup);
+      const rawTotalCap = Number(c?.totalCap);
+      const rawPoints = Number(c?.pointsPerCap);
       return {
         id: sanitizeId(c?.id, `offer-${idx + 1}`),
-        code: String(c?.code || `OF-${idx + 1}`).trim().slice(0, 50),
-        name: String(c?.name || `Offer ${idx + 1}`).trim().slice(0, 200),
-        totalCap: Math.max(0, Math.round(Number(c?.totalCap) || 0)),
-        pointsPerCap: Math.max(0, Math.round(Number(c?.pointsPerCap) || 0)),
-        openHour: String(c?.openHour || getOfferOpenHour(c)).trim().slice(0, 20),
-        capHour: String(c?.capHour || '10h').trim().slice(0, 20),
-        timeWindow: String(c?.timeWindow || 'Cả ngày').trim().slice(0, 80),
+        code: String(c?.code || '').trim().slice(0, 50) || `OF-${idx + 1}`,
+        name: String(c?.name || '').trim().slice(0, 200) || `Offer ${idx + 1}`,
+        totalCap: Math.max(0, Math.min(10000, Math.round(Number.isFinite(rawTotalCap) ? rawTotalCap : 0))),
+        pointsPerCap: Math.max(0, Math.min(100000, Math.round(Number.isFinite(rawPoints) ? rawPoints : 0))),
+        openHour: String(c?.openHour || getOfferOpenHour(c)).trim().slice(0, 20) || 'Cả ngày',
+        capHour: String(c?.capHour || '').trim().slice(0, 20) || '10h',
+        timeWindow: String(c?.timeWindow || '').trim().slice(0, 80) || 'Cả ngày',
         note: String(c?.note || '').trim().slice(0, 300),
-        condition: String(c?.condition || 'Tất cả thành viên').trim().slice(0, 150),
+        condition: String(c?.condition || '').trim().slice(0, 150) || 'Tất cả thành viên',
         eligibilityType: ['all', 'exclude_new', 'custom'].includes(c?.eligibilityType)
           ? c.eligibilityType
           : 'all',
@@ -149,13 +224,14 @@ function sanitizeCampaigns(list) {
     });
 }
 
-function sanitizeMatrix(matrix, campaigns, members) {
+export function sanitizeMatrix(matrix, campaigns, members) {
   const normalized = normalizeMatrix(matrix, campaigns, members);
   const out = {};
   for (const camp of campaigns.slice(0, 200)) {
     out[camp.id] = {};
     for (const mem of members.slice(0, 100)) {
-      out[camp.id][mem.id] = Math.max(0, Math.floor(Number(normalized?.[camp.id]?.[mem.id]) || 0));
+      const val = Number(normalized?.[camp.id]?.[mem.id]);
+      out[camp.id][mem.id] = Math.max(0, Math.min(10000, Math.floor(Number.isFinite(val) ? val : 0)));
     }
   }
   return out;
@@ -193,7 +269,7 @@ function sanitizeCompletions(raw) {
   return out;
 }
 
-function buildGroupFirestorePayload(groupObj, isCreate = false) {
+export function buildGroupFirestorePayload(groupObj, isCreate = false) {
   const id = sanitizeId(groupObj.id, 'group');
   const members = sanitizeMembers(groupObj.members);
   const campaigns = sanitizeCampaigns(groupObj.campaigns);
@@ -218,6 +294,7 @@ function buildGroupFirestorePayload(groupObj, isCreate = false) {
     autoBackup,
     settings: sanitizeSettings(groupObj.settings),
     completions: sanitizeCompletions(groupObj.completions),
+    dailyDrafts: sanitizeDailyDraftsMap(groupObj.dailyDrafts, members),
     visibility: 'shared',
     updatedAt: serverTimestamp(),
   };
@@ -248,6 +325,7 @@ function mapGroupDoc(docSnap) {
     matrix,
     autoBackup,
     completions: sanitizeCompletions(data.completions),
+    dailyDrafts: sanitizeDailyDraftsMap(data.dailyDrafts, members),
     settings: sanitizeSettings(data.settings),
     createdAtMs: data.createdAt?.toMillis?.() || 0,
   };
@@ -447,70 +525,88 @@ export async function updateGroupInFirestore(
   const cleanId = sanitizeId(groupId, 'group');
   const path = `groups/${cleanId}`;
   const preserveLatestMembers = Boolean(options?.preserveLatestMembers);
+  const preserveLatestWorkspace = Boolean(options?.preserveLatestWorkspace);
+  const preserveLatestCompletions = options?.preserveLatestCompletions !== false;
+  const shouldSyncCredentials = Boolean(newPlainPassword) || Boolean(options?.syncLeaderCredentials);
+
   try {
-    const payload = buildGroupFirestorePayload({ ...nextGroupObj, id: cleanId }, false);
-
-    if (newPlainPassword || nextGroupObj.leaderAccount) {
-      const credRef = doc(db, 'groupCredentials', cleanId);
-      const existingCredSnap = await getDoc(credRef);
-      const existingCred = existingCredSnap.exists() ? existingCredSnap.data() : null;
-
-      let salt = existingCred?.salt;
-      let passwordHash = existingCred?.passwordHash;
-      if (newPlainPassword) {
-        const hashed = await hashPassword(newPlainPassword);
-        salt = hashed.salt;
-        passwordHash = hashed.passwordHash;
-      }
-
-      if (salt && passwordHash) {
+    await enqueueGroupWrite(cleanId, () =>
+      withFirestoreRetry(async () => {
+        const payload = buildGroupFirestorePayload({ ...nextGroupObj, id: cleanId }, false);
         const groupRef = doc(db, 'groups', cleanId);
+        const credRef = doc(db, 'groupCredentials', cleanId);
+
+        let newHashed = null;
+        if (newPlainPassword) {
+          newHashed = await hashPassword(newPlainPassword);
+        }
+
         await runTransaction(db, async (tx) => {
           const latestSnap = await tx.get(groupRef);
-          const mergedPayload =
-            preserveLatestMembers && latestSnap.exists()
-              ? {
-                  ...payload,
-                  members: sanitizeMembers(latestSnap.data().members),
-                }
-              : payload;
+          if (!latestSnap.exists()) {
+            throw new Error(`Không tìm thấy nhóm ${cleanId} trên máy chủ.`);
+          }
+          const existingCredSnap = shouldSyncCredentials ? await tx.get(credRef) : null;
+          const latestData = latestSnap.data();
+
+          const effectiveMembers =
+            preserveLatestWorkspace || preserveLatestMembers
+              ? sanitizeMembers(latestData.members)
+              : payload.members;
+          const effectiveCampaigns = preserveLatestWorkspace
+            ? sanitizeCampaigns(latestData.campaigns)
+            : payload.campaigns;
+          const effectiveCompletions = preserveLatestCompletions
+            ? sanitizeCompletions(latestData.completions)
+            : payload.completions;
+          const effectiveDailyDrafts = preserveLatestWorkspace
+            ? sanitizeDailyDraftsMap(latestData.dailyDrafts, effectiveMembers)
+            : sanitizeDailyDraftsMap(nextGroupObj.dailyDrafts, effectiveMembers);
+          const effectiveMatrix = preserveLatestWorkspace
+            ? sanitizeMatrix(latestData.matrix, effectiveCampaigns, effectiveMembers)
+            : sanitizeMatrix(nextGroupObj.matrix, effectiveCampaigns, effectiveMembers);
+          const effectiveAutoBackup = preserveLatestWorkspace
+            ? sanitizeMatrix(
+                latestData.autoBackup || latestData.matrix,
+                effectiveCampaigns,
+                effectiveMembers
+              )
+            : sanitizeMatrix(
+                nextGroupObj.autoBackup || nextGroupObj.matrix,
+                effectiveCampaigns,
+                effectiveMembers
+              );
+
+          const mergedPayload = {
+            ...payload,
+            members: effectiveMembers,
+            campaigns: effectiveCampaigns,
+            matrix: effectiveMatrix,
+            autoBackup: effectiveAutoBackup,
+            completions: effectiveCompletions,
+            dailyDrafts: effectiveDailyDrafts,
+          };
+
           tx.update(groupRef, mergedPayload);
-          tx.set(credRef, {
-            groupId: cleanId,
-            username: mergedPayload.leaderUsername,
-            displayName: mergedPayload.leaderDisplayName,
-            salt,
-            passwordHash,
-            updatedAt: serverTimestamp(),
-          });
-        });
-        return;
-      }
-    }
 
-    const groupRef = doc(db, 'groups', cleanId);
-    if (preserveLatestMembers) {
-      await runTransaction(db, async (tx) => {
-        const latestSnap = await tx.get(groupRef);
-        if (!latestSnap.exists()) return;
-        const latestData = latestSnap.data();
-        const latestMembers = sanitizeMembers(latestData.members);
-        tx.update(groupRef, {
-          ...payload,
-          members: latestMembers,
-          completions: sanitizeCompletions(latestData.completions),
-          matrix: sanitizeMatrix(nextGroupObj.matrix, nextGroupObj.campaigns || [], latestMembers),
-          autoBackup: sanitizeMatrix(
-            nextGroupObj.autoBackup || nextGroupObj.matrix,
-            nextGroupObj.campaigns || [],
-            latestMembers
-          ),
+          if (shouldSyncCredentials) {
+            const existingCred = existingCredSnap?.exists() ? existingCredSnap.data() : null;
+            const salt = newHashed?.salt || existingCred?.salt;
+            const passwordHash = newHashed?.passwordHash || existingCred?.passwordHash;
+            if (salt && passwordHash) {
+              tx.set(credRef, {
+                groupId: cleanId,
+                username: mergedPayload.leaderUsername,
+                displayName: mergedPayload.leaderDisplayName,
+                salt,
+                passwordHash,
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
         });
-      });
-      return;
-    }
-
-    await updateDoc(groupRef, payload);
+      })
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -525,39 +621,43 @@ export async function toggleCapCompletionInFirestore(
 ) {
   const cleanId = sanitizeId(groupId, 'group');
   const path = `groups/${cleanId}`;
-  const cleanDate = String(dateStr || getTodayDateString()).slice(0, 10);
+  const cleanDate = sanitizeDateString(dateStr);
   try {
-    await runTransaction(db, async (tx) => {
-      const groupRef = doc(db, 'groups', cleanId);
-      const snap = await tx.get(groupRef);
-      if (!snap.exists()) return;
-      const current = sanitizeCompletions(snap.data().completions);
-      const nextDateMap = { ...(current[cleanDate] || {}) };
-      const nextOfferMap = { ...(nextDateMap[offerId] || {}) };
+    await enqueueGroupWrite(cleanId, () =>
+      withFirestoreRetry(async () => {
+        await runTransaction(db, async (tx) => {
+          const groupRef = doc(db, 'groups', cleanId);
+          const snap = await tx.get(groupRef);
+          if (!snap.exists()) return;
+          const current = sanitizeCompletions(snap.data().completions);
+          const nextDateMap = { ...(current[cleanDate] || {}) };
+          const nextOfferMap = { ...(nextDateMap[offerId] || {}) };
 
-      if (isCompleted) {
-        nextOfferMap[memberId] = true;
-      } else {
-        delete nextOfferMap[memberId];
-      }
+          if (isCompleted) {
+            nextOfferMap[memberId] = true;
+          } else {
+            delete nextOfferMap[memberId];
+          }
 
-      if (Object.keys(nextOfferMap).length > 0) {
-        nextDateMap[offerId] = nextOfferMap;
-      } else {
-        delete nextDateMap[offerId];
-      }
+          if (Object.keys(nextOfferMap).length > 0) {
+            nextDateMap[offerId] = nextOfferMap;
+          } else {
+            delete nextDateMap[offerId];
+          }
 
-      if (Object.keys(nextDateMap).length > 0) {
-        current[cleanDate] = nextDateMap;
-      } else {
-        delete current[cleanDate];
-      }
+          if (Object.keys(nextDateMap).length > 0) {
+            current[cleanDate] = nextDateMap;
+          } else {
+            delete current[cleanDate];
+          }
 
-      tx.update(groupRef, {
-        completions: sanitizeCompletions(current),
-        updatedAt: serverTimestamp(),
-      });
-    });
+          tx.update(groupRef, {
+            completions: sanitizeCompletions(current),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      })
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -588,11 +688,13 @@ export async function changeLeaderPasswordInFirestore(
     }
 
     const { salt, passwordHash } = await hashPassword(newPassword);
-    await runTransaction(db, async (tx) => {
-      tx.update(credRef, {
-        salt,
-        passwordHash,
-        updatedAt: serverTimestamp(),
+    await withFirestoreRetry(async () => {
+      await runTransaction(db, async (tx) => {
+        tx.update(credRef, {
+          salt,
+          passwordHash,
+          updatedAt: serverTimestamp(),
+        });
       });
     });
 
@@ -610,40 +712,46 @@ export async function updateMemberMultiDateShiftsInFirestore(groupId, memberId, 
   const cleanId = sanitizeId(groupId, 'group');
   const path = `groups/${cleanId}`;
   const todayStr = getTodayDateString();
-  const entries = Object.entries(dateShiftsMap || {});
+  const entries = Object.entries(dateShiftsMap || {}).filter(([d]) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(String(d || '').trim())
+  );
   if (entries.length === 0) return;
 
   try {
-    await runTransaction(db, async (tx) => {
-      const groupRef = doc(db, 'groups', cleanId);
-      const snap = await tx.get(groupRef);
-      if (!snap.exists()) return;
-      const data = snap.data();
-      const updatedMembers = sanitizeMembers(data.members).map((m) => {
-        if (m.id !== memberId) return m;
-        const nextSchedule = { ...(m.shiftSchedule || {}) };
-        let nextDefaultShifts = m.shifts;
+    await enqueueGroupWrite(cleanId, () =>
+      withFirestoreRetry(async () => {
+        await runTransaction(db, async (tx) => {
+          const groupRef = doc(db, 'groups', cleanId);
+          const snap = await tx.get(groupRef);
+          if (!snap.exists()) return;
+          const data = snap.data();
+          const updatedMembers = sanitizeMembers(data.members).map((m) => {
+            if (m.id !== memberId) return m;
+            const nextSchedule = { ...(m.shiftSchedule || {}) };
+            let nextDefaultShifts = m.shifts;
 
-        for (const [dateStr, shifts] of entries) {
-          const cleanShifts = Array.isArray(shifts) ? shifts.slice(0, 5) : [];
-          nextSchedule[dateStr] = cleanShifts;
-          if (dateStr === todayStr && cleanShifts.length > 0) {
-            nextDefaultShifts = cleanShifts;
-          }
-        }
+            for (const [dateStr, shifts] of entries) {
+              const cleanShifts = sanitizeShiftArray(shifts, true);
+              nextSchedule[dateStr] = cleanShifts;
+              if (dateStr === todayStr && cleanShifts.length > 0) {
+                nextDefaultShifts = cleanShifts;
+              }
+            }
 
-        return {
-          ...m,
-          shiftSchedule: nextSchedule,
-          shifts: nextDefaultShifts,
-        };
-      });
+            return {
+              ...m,
+              shiftSchedule: sanitizeShiftSchedule(nextSchedule),
+              shifts: nextDefaultShifts,
+            };
+          });
 
-      tx.update(groupRef, {
-        members: updatedMembers,
-        updatedAt: serverTimestamp(),
-      });
-    });
+          tx.update(groupRef, {
+            members: updatedMembers,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      })
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -657,38 +765,42 @@ export async function batchUpdateGroupShiftScheduleInFirestore(groupId, memberDa
   if (memberEntries.length === 0) return;
 
   try {
-    await runTransaction(db, async (tx) => {
-      const groupRef = doc(db, 'groups', cleanId);
-      const snap = await tx.get(groupRef);
-      if (!snap.exists()) return;
-      const data = snap.data();
-      const updatedMembers = sanitizeMembers(data.members).map((m) => {
-        const dateMap = memberDateShiftsMap[m.id];
-        if (!dateMap || typeof dateMap !== 'object') return m;
-        const nextSchedule = { ...(m.shiftSchedule || {}) };
-        let nextDefaultShifts = m.shifts;
+    await enqueueGroupWrite(cleanId, () =>
+      withFirestoreRetry(async () => {
+        await runTransaction(db, async (tx) => {
+          const groupRef = doc(db, 'groups', cleanId);
+          const snap = await tx.get(groupRef);
+          if (!snap.exists()) return;
+          const data = snap.data();
+          const updatedMembers = sanitizeMembers(data.members).map((m) => {
+            const dateMap = memberDateShiftsMap[m.id];
+            if (!dateMap || typeof dateMap !== 'object') return m;
+            const nextSchedule = { ...(m.shiftSchedule || {}) };
+            let nextDefaultShifts = m.shifts;
 
-        for (const [dateStr, shifts] of Object.entries(dateMap)) {
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
-          const cleanShifts = Array.isArray(shifts) ? shifts.slice(0, 5) : [];
-          nextSchedule[dateStr] = cleanShifts;
-          if (dateStr === todayStr && cleanShifts.length > 0) {
-            nextDefaultShifts = cleanShifts;
-          }
-        }
+            for (const [dateStr, shifts] of Object.entries(dateMap)) {
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
+              const cleanShifts = sanitizeShiftArray(shifts, true);
+              nextSchedule[dateStr] = cleanShifts;
+              if (dateStr === todayStr && cleanShifts.length > 0) {
+                nextDefaultShifts = cleanShifts;
+              }
+            }
 
-        return {
-          ...m,
-          shiftSchedule: nextSchedule,
-          shifts: nextDefaultShifts,
-        };
-      });
+            return {
+              ...m,
+              shiftSchedule: sanitizeShiftSchedule(nextSchedule),
+              shifts: nextDefaultShifts,
+            };
+          });
 
-      tx.update(groupRef, {
-        members: updatedMembers,
-        updatedAt: serverTimestamp(),
-      });
-    });
+          tx.update(groupRef, {
+            members: updatedMembers,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      })
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -723,13 +835,15 @@ export async function addHistoryRecordInFirestore(groupId, record, overwriteHist
     const members = sanitizeMembers(record.members);
     const campaigns = sanitizeCampaigns(record.campaigns);
     const matrix = sanitizeMatrix(record.matrix, campaigns, members);
+    const rawSavedAt = String(record.savedAt || new Date().toISOString()).trim().slice(0, 40);
+    const cleanSavedAt = rawSavedAt.length >= 10 ? rawSavedAt : new Date().toISOString().slice(0, 40);
 
     const payload = {
       id: cleanHistId,
       groupId: cleanGroupId,
-      date: String(record.date || getTodayDateString()).slice(0, 10),
+      date: sanitizeDateString(record.date),
       note: String(record.note || '').trim().slice(0, 300),
-      savedAt: String(record.savedAt || new Date().toISOString()).slice(0, 40),
+      savedAt: cleanSavedAt,
       members,
       campaigns,
       matrix,
@@ -743,13 +857,15 @@ export async function addHistoryRecordInFirestore(groupId, record, overwriteHist
       createdAt: serverTimestamp(),
     };
 
-    const batch = writeBatch(db);
-    if (overwriteHistoryId && overwriteHistoryId !== cleanHistId) {
-      const oldHistId = sanitizeId(overwriteHistoryId, 'hist');
-      batch.delete(doc(db, 'groups', cleanGroupId, 'history', oldHistId));
-    }
-    batch.set(doc(db, 'groups', cleanGroupId, 'history', cleanHistId), payload);
-    await batch.commit();
+    await withFirestoreRetry(async () => {
+      const batch = writeBatch(db);
+      if (overwriteHistoryId && overwriteHistoryId !== cleanHistId) {
+        const oldHistId = sanitizeId(overwriteHistoryId, 'hist');
+        batch.delete(doc(db, 'groups', cleanGroupId, 'history', oldHistId));
+      }
+      batch.set(doc(db, 'groups', cleanGroupId, 'history', cleanHistId), payload);
+      await batch.commit();
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -807,18 +923,30 @@ export async function createCapTransferInFirestore(groupId, transferObj) {
   );
   const path = `groups/${cleanGroupId}/transfers/${cleanId}`;
   try {
+    const offerId = String(transferObj?.offerId || '').trim().slice(0, 128);
+    const fromMemberId = String(transferObj?.fromMemberId || '').trim().slice(0, 128);
+    const toMemberId = String(transferObj?.toMemberId || '').trim().slice(0, 128);
+    const fromMemberName = String(transferObj?.fromMemberName || 'Thành viên').trim().slice(0, 100) || 'Thành viên';
+    const toMemberName = String(transferObj?.toMemberName || 'Thành viên').trim().slice(0, 100) || 'Thành viên';
+    if (!offerId || !fromMemberId || !toMemberId) {
+      throw new Error('Thiếu thông tin Offer hoặc thành viên nhượng CAP.');
+    }
+    if (fromMemberId === toMemberId) {
+      throw new Error('Người nhượng và người nhận CAP không được trùng nhau.');
+    }
+
     const qty = Math.max(1, Math.min(100, Math.floor(Number(transferObj?.qty) || 1)));
     const payload = {
       id: cleanId,
       groupId: cleanGroupId,
-      date: String(transferObj?.date || getTodayDateString()).slice(0, 10),
-      offerId: String(transferObj?.offerId || '').trim().slice(0, 128),
+      date: sanitizeDateString(transferObj?.date),
+      offerId,
       offerCode: String(transferObj?.offerCode || 'OFFER').trim().slice(0, 50) || 'OFFER',
       offerName: String(transferObj?.offerName || '').trim().slice(0, 200),
-      fromMemberId: String(transferObj?.fromMemberId || '').trim().slice(0, 128),
-      fromMemberName: String(transferObj?.fromMemberName || 'Thành viên').trim().slice(0, 100),
-      toMemberId: String(transferObj?.toMemberId || '').trim().slice(0, 128),
-      toMemberName: String(transferObj?.toMemberName || 'Thành viên').trim().slice(0, 100),
+      fromMemberId,
+      fromMemberName,
+      toMemberId,
+      toMemberName,
       qty,
       note: String(transferObj?.note || '').trim().slice(0, 200),
       source: transferObj?.source === 'telegram' ? 'telegram' : 'app',
@@ -862,85 +990,104 @@ export async function resolveCapTransferInFirestore({
       return { ok: true, status: 'rejected' };
     }
 
-    const groupRef = doc(db, 'groups', cleanGroupId);
-    const groupSnap = await getDoc(groupRef);
-    if (!groupSnap.exists()) {
-      return { ok: false, error: 'Không tìm thấy dữ liệu nhóm.' };
-    }
-    const groupData = groupSnap.data();
-    const members = sanitizeMembers(groupData.members);
-    const campaigns = sanitizeCampaigns(groupData.campaigns);
+    return await enqueueGroupWrite(cleanGroupId, () =>
+      withFirestoreRetry(async () => {
+        const groupRef = doc(db, 'groups', cleanGroupId);
+        const groupSnap = await getDoc(groupRef);
+        if (!groupSnap.exists()) {
+          return { ok: false, error: 'Không tìm thấy dữ liệu nhóm.' };
+        }
+        const groupData = groupSnap.data();
+        const members = sanitizeMembers(groupData.members);
+        const campaigns = sanitizeCampaigns(groupData.campaigns);
 
-    const applied = applyCapTransferToState({
-      matrix: groupData.matrix || null,
-      record: savedRecord || null,
-      completions: sanitizeCompletions(groupData.completions),
-      dateStr: transfer.date,
-      offerId: transfer.offerId,
-      fromMemberId: transfer.fromMemberId,
-      toMemberId: transfer.toMemberId,
-      qty: transfer.qty,
-      members,
-      campaigns,
-    });
+        const currentDailyDrafts = sanitizeDailyDraftsMap(groupData.dailyDrafts, members);
+        const draftForTransferDate = currentDailyDrafts[transfer.date] || null;
+        const effectiveDraftMatrix = draftForTransferDate?.matrix || groupData.matrix || null;
+        const effectiveDraftOffers = draftForTransferDate?.campaigns || campaigns;
 
-    if (!applied.ok) {
-      return { ok: false, error: applied.error };
-    }
+        const applied = applyCapTransferToState({
+          matrix: effectiveDraftMatrix,
+          record: savedRecord || null,
+          completions: sanitizeCompletions(groupData.completions),
+          dateStr: transfer.date,
+          offerId: transfer.offerId,
+          fromMemberId: transfer.fromMemberId,
+          toMemberId: transfer.toMemberId,
+          qty: transfer.qty,
+          members,
+          campaigns: effectiveDraftOffers,
+        });
 
-    const batch = writeBatch(db);
+        if (!applied.ok) {
+          return { ok: false, error: applied.error };
+        }
 
-    if (savedRecord && applied.nextRecord) {
-      const recMembers = sanitizeMembers(applied.nextRecord.members || members);
-      const recOffers = sanitizeCampaigns(applied.nextRecord.campaigns || campaigns);
-      const recMatrix = sanitizeMatrix(applied.nextRecord.matrix, recOffers, recMembers);
-      const oldHistId = sanitizeId(savedRecord.id, 'hist');
-      const updatedHistId = sanitizeId(
-        `hist-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-        'hist'
-      );
+        const batch = writeBatch(db);
 
-      batch.delete(doc(db, 'groups', cleanGroupId, 'history', oldHistId));
-      batch.set(doc(db, 'groups', cleanGroupId, 'history', updatedHistId), {
-        id: updatedHistId,
-        groupId: cleanGroupId,
-        date: String(savedRecord.date || transfer.date).slice(0, 10),
-        note: String(
-          savedRecord.note || `Nhượng ${transfer.qty} CAP (${transfer.offerCode})`
-        )
-          .trim()
-          .slice(0, 300),
-        savedAt: new Date().toISOString().slice(0, 40),
-        members: recMembers,
-        campaigns: recOffers,
-        matrix: recMatrix,
-        stats: {
-          assignedTotalCap: Math.max(0, Number(applied.nextRecord.stats?.assignedTotalCap) || 0),
-          expectedTotalCap: Math.max(0, Number(applied.nextRecord.stats?.expectedTotalCap) || 0),
-          assignedTotalPoints: Math.max(0, Number(applied.nextRecord.stats?.assignedTotalPoints) || 0),
-          capSpread: Math.max(0, Number(applied.nextRecord.stats?.capSpread) || 0),
-          pointSpread: Math.max(0, Number(applied.nextRecord.stats?.pointSpread) || 0),
-        },
-        createdAt: serverTimestamp(),
-      });
-    }
+        if (savedRecord && applied.nextRecord) {
+          const recMembers = sanitizeMembers(applied.nextRecord.members || members);
+          const recOffers = sanitizeCampaigns(applied.nextRecord.campaigns || campaigns);
+          const recMatrix = sanitizeMatrix(applied.nextRecord.matrix, recOffers, recMembers);
+          const oldHistId = sanitizeId(savedRecord.id, 'hist');
+          const updatedHistId = sanitizeId(
+            `hist-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+            'hist'
+          );
 
-    const groupUpdates = {
-      completions: sanitizeCompletions(applied.nextCompletions),
-      updatedAt: serverTimestamp(),
-    };
-    if (applied.nextGroupMatrix) {
-      groupUpdates.matrix = sanitizeMatrix(applied.nextGroupMatrix, campaigns, members);
-    }
-    batch.update(groupRef, groupUpdates);
-    batch.update(transferRef, {
-      status: 'approved',
-      resolvedBy: cleanResolver,
-      updatedAt: serverTimestamp(),
-    });
+          batch.delete(doc(db, 'groups', cleanGroupId, 'history', oldHistId));
+          batch.set(doc(db, 'groups', cleanGroupId, 'history', updatedHistId), {
+            id: updatedHistId,
+            groupId: cleanGroupId,
+            date: sanitizeDateString(savedRecord.date || transfer.date),
+            note: String(
+              savedRecord.note || `Nhượng ${transfer.qty} CAP (${transfer.offerCode})`
+            )
+              .trim()
+              .slice(0, 300),
+            savedAt: new Date().toISOString().slice(0, 40),
+            members: recMembers,
+            campaigns: recOffers,
+            matrix: recMatrix,
+            stats: {
+              assignedTotalCap: Math.max(0, Number(applied.nextRecord.stats?.assignedTotalCap) || 0),
+              expectedTotalCap: Math.max(0, Number(applied.nextRecord.stats?.expectedTotalCap) || 0),
+              assignedTotalPoints: Math.max(0, Number(applied.nextRecord.stats?.assignedTotalPoints) || 0),
+              capSpread: Math.max(0, Number(applied.nextRecord.stats?.capSpread) || 0),
+              pointSpread: Math.max(0, Number(applied.nextRecord.stats?.pointSpread) || 0),
+            },
+            createdAt: serverTimestamp(),
+          });
+        }
 
-    await batch.commit();
-    return { ok: true, status: 'approved' };
+        const groupUpdates = {
+          completions: sanitizeCompletions(applied.nextCompletions),
+          updatedAt: serverTimestamp(),
+        };
+        if (draftForTransferDate && applied.nextGroupMatrix) {
+          const updatedDrafts = {
+            ...currentDailyDrafts,
+            [transfer.date]: {
+              ...draftForTransferDate,
+              matrix: sanitizeMatrix(applied.nextGroupMatrix, effectiveDraftOffers, members),
+              updatedAt: new Date().toISOString().slice(0, 40),
+            },
+          };
+          groupUpdates.dailyDrafts = sanitizeDailyDraftsMap(updatedDrafts, members);
+        } else if (applied.nextGroupMatrix) {
+          groupUpdates.matrix = sanitizeMatrix(applied.nextGroupMatrix, campaigns, members);
+        }
+        batch.update(groupRef, groupUpdates);
+        batch.update(transferRef, {
+          status: 'approved',
+          resolvedBy: cleanResolver,
+          updatedAt: serverTimestamp(),
+        });
+
+        await batch.commit();
+        return { ok: true, status: 'approved' };
+      })
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `groups/${cleanGroupId}/transfers/${cleanTransferId}`);
   }
