@@ -190,6 +190,10 @@ service cloud.firestore {
       return val is string && val.size() <= 10 && (val == '' || val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
     }
 
+    function isValidTimeOrEmpty(val) {
+      return val is string && val.size() <= 5 && (val == '' || val.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'));
+    }
+
     function isValidGroupSchedulerState(data, groupId) {
       return data is map
         && data.keys().hasAll(['groupId', 'updatedAt'])
@@ -200,7 +204,11 @@ service cloud.firestore {
           'lastShiftReminderStatus',
           'lastShiftReminderError',
           'lastCutoffNudgeDate',
+          'lastCutoffNudgeTargetTime',
+          'lastCutoffNudgeSentAt',
           'lastDailySummaryDate',
+          'lastDailySummaryTargetTime',
+          'lastDailySummarySentAt',
           'lastDistributionSentDate',
           'lastDistributionMatrixHash',
           'lastDistributionSentAt',
@@ -212,7 +220,11 @@ service cloud.firestore {
         && (!('lastShiftReminderStatus' in data) || data.lastShiftReminderStatus in ['none', 'sent', 'failed'])
         && (!('lastShiftReminderError' in data) || (data.lastShiftReminderError is string && data.lastShiftReminderError.size() <= 300))
         && (!('lastCutoffNudgeDate' in data) || isValidDateOrEmpty(data.lastCutoffNudgeDate))
+        && (!('lastCutoffNudgeTargetTime' in data) || isValidTimeOrEmpty(data.lastCutoffNudgeTargetTime))
+        && (!('lastCutoffNudgeSentAt' in data) || (data.lastCutoffNudgeSentAt is string && data.lastCutoffNudgeSentAt.size() <= 40))
         && (!('lastDailySummaryDate' in data) || isValidDateOrEmpty(data.lastDailySummaryDate))
+        && (!('lastDailySummaryTargetTime' in data) || isValidTimeOrEmpty(data.lastDailySummaryTargetTime))
+        && (!('lastDailySummarySentAt' in data) || (data.lastDailySummarySentAt is string && data.lastDailySummarySentAt.size() <= 40))
         && (!('lastDistributionSentDate' in data) || isValidDateOrEmpty(data.lastDistributionSentDate))
         && (!('lastDistributionMatrixHash' in data) || (data.lastDistributionMatrixHash is string && data.lastDistributionMatrixHash.size() <= 128))
         && (!('lastDistributionSentAt' in data) || (data.lastDistributionSentAt is string && data.lastDistributionSentAt.size() <= 40))
@@ -461,7 +473,11 @@ service cloud.firestore {
           'lastShiftReminderStatus',
           'lastShiftReminderError',
           'lastCutoffNudgeDate',
+          'lastCutoffNudgeTargetTime',
+          'lastCutoffNudgeSentAt',
           'lastDailySummaryDate',
+          'lastDailySummaryTargetTime',
+          'lastDailySummarySentAt',
           'lastDistributionSentDate',
           'lastDistributionMatrixHash',
           'lastDistributionSentAt',

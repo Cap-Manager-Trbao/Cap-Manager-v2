@@ -350,6 +350,12 @@ export default function App() {
   }, [canEditActiveGroup, activeTab]);
 
   useEffect(() => {
+    if (activeTab === 'settings' && activeGroup?.id) {
+      void refreshTelegramStatus(activeGroup.id);
+    }
+  }, [activeTab, activeGroup?.id]);
+
+  useEffect(() => {
     if (activeGroup?.id) {
       saveToStorage(STORAGE_KEYS.ACTIVE_GROUP_ID, activeGroup.id);
     }
@@ -506,6 +512,7 @@ export default function App() {
       defaultConfigured: status.defaultConfigured,
       encryptionEnvConfigured: status.encryptionEnvConfigured,
       aiConfigured: Boolean(status.aiConfigured),
+      publicBaseUrl: status.publicBaseUrl || '',
       byGroup: status.byGroup || {},
       serverDateVN: status.serverDateVN || '',
       serverTimeVN: status.serverTimeVN,
@@ -2268,11 +2275,15 @@ export default function App() {
   // Settings & Data management
   const handleUpdateSettings = async (nextSettings) => {
     if (!requireLeaderPermission()) return false;
-    return updateActiveGroup(
+    const ok = await updateActiveGroup(
       (g) => ({ ...g, settings: nextSettings }),
       '',
       { preserveLatestMembers: true }
     );
+    if (ok && activeGroup?.id) {
+      void refreshTelegramStatus(activeGroup.id);
+    }
+    return ok;
   };
 
   const handleResetDefaults = async () => {

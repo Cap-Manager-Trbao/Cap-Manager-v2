@@ -34,6 +34,7 @@ import {
   formatTelegramTestMessage,
   getVietnamDateTimeParts,
   isValidTelegramChatId,
+  normalizeTimeHHMM,
   resolveAppBaseUrl,
   shouldRunScheduledJob,
   stripTelegramHtml,
@@ -763,7 +764,11 @@ interface GroupSchedulerStateData {
   lastShiftReminderStatus: 'none' | 'sent' | 'failed';
   lastShiftReminderError: string;
   lastCutoffNudgeDate: string;
+  lastCutoffNudgeTargetTime: string;
+  lastCutoffNudgeSentAt: string;
   lastDailySummaryDate: string;
+  lastDailySummaryTargetTime: string;
+  lastDailySummarySentAt: string;
   lastDistributionSentDate: string;
   lastDistributionMatrixHash: string;
   lastDistributionSentAt: string;
@@ -776,7 +781,11 @@ const DEFAULT_SCHEDULER_STATE = (groupId: string): GroupSchedulerStateData => ({
   lastShiftReminderStatus: 'none',
   lastShiftReminderError: '',
   lastCutoffNudgeDate: '',
+  lastCutoffNudgeTargetTime: '',
+  lastCutoffNudgeSentAt: '',
   lastDailySummaryDate: '',
+  lastDailySummaryTargetTime: '',
+  lastDailySummarySentAt: '',
   lastDistributionSentDate: '',
   lastDistributionMatrixHash: '',
   lastDistributionSentAt: '',
@@ -800,7 +809,13 @@ async function getGroupSchedulerState(groupId: string): Promise<GroupSchedulerSt
           : 'none',
       lastShiftReminderError: typeof d.lastShiftReminderError === 'string' ? d.lastShiftReminderError : '',
       lastCutoffNudgeDate: typeof d.lastCutoffNudgeDate === 'string' ? d.lastCutoffNudgeDate : '',
+      lastCutoffNudgeTargetTime:
+        typeof d.lastCutoffNudgeTargetTime === 'string' ? normalizeTimeHHMM(d.lastCutoffNudgeTargetTime) : '',
+      lastCutoffNudgeSentAt: typeof d.lastCutoffNudgeSentAt === 'string' ? d.lastCutoffNudgeSentAt : '',
       lastDailySummaryDate: typeof d.lastDailySummaryDate === 'string' ? d.lastDailySummaryDate : '',
+      lastDailySummaryTargetTime:
+        typeof d.lastDailySummaryTargetTime === 'string' ? normalizeTimeHHMM(d.lastDailySummaryTargetTime) : '',
+      lastDailySummarySentAt: typeof d.lastDailySummarySentAt === 'string' ? d.lastDailySummarySentAt : '',
       lastDistributionSentDate: typeof d.lastDistributionSentDate === 'string' ? d.lastDistributionSentDate : '',
       lastDistributionMatrixHash: typeof d.lastDistributionMatrixHash === 'string' ? d.lastDistributionMatrixHash : '',
       lastDistributionSentAt: typeof d.lastDistributionSentAt === 'string' ? d.lastDistributionSentAt : '',
@@ -825,7 +840,15 @@ async function upsertGroupSchedulerState(
       lastShiftReminderStatus: patch.lastShiftReminderStatus ?? current.lastShiftReminderStatus,
       lastShiftReminderError: (patch.lastShiftReminderError ?? current.lastShiftReminderError).slice(0, 300),
       lastCutoffNudgeDate: (patch.lastCutoffNudgeDate ?? current.lastCutoffNudgeDate).slice(0, 10),
+      lastCutoffNudgeTargetTime: normalizeTimeHHMM(
+        patch.lastCutoffNudgeTargetTime ?? current.lastCutoffNudgeTargetTime
+      ),
+      lastCutoffNudgeSentAt: (patch.lastCutoffNudgeSentAt ?? current.lastCutoffNudgeSentAt).slice(0, 40),
       lastDailySummaryDate: (patch.lastDailySummaryDate ?? current.lastDailySummaryDate).slice(0, 10),
+      lastDailySummaryTargetTime: normalizeTimeHHMM(
+        patch.lastDailySummaryTargetTime ?? current.lastDailySummaryTargetTime
+      ),
+      lastDailySummarySentAt: (patch.lastDailySummarySentAt ?? current.lastDailySummarySentAt).slice(0, 40),
       lastDistributionSentDate: (patch.lastDistributionSentDate ?? current.lastDistributionSentDate).slice(0, 10),
       lastDistributionMatrixHash: (patch.lastDistributionMatrixHash ?? current.lastDistributionMatrixHash).slice(0, 128),
       lastDistributionSentAt: (patch.lastDistributionSentAt ?? current.lastDistributionSentAt).slice(0, 40),
@@ -881,8 +904,10 @@ async function runScheduledTelegramJobs(): Promise<{
         continue;
       }
 
+      const sentTimeLabel = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} VN`;
+
       // Job 2: Scheduled Pre-Cutoff Unfinished CAP Nudge
-      const nudgeTime = String(settings.telegramDeadlineReminderTime || '').trim();
+      const nudgeTime = normalizeTimeHHMM(settings.telegramDeadlineReminderTime);
       if (
         nudgeTime &&
         shouldRunScheduledJob({
@@ -891,10 +916,11 @@ async function runScheduledTelegramJobs(): Promise<{
           curMinute: minute,
           dateStr,
           lastSentDate: schedState.lastCutoffNudgeDate,
-          catchUpMinutes: 60,
+          lastSentTargetTime: schedState.lastCutoffNudgeTargetTime,
+          catchUpMinutes: 5,
         })
       ) {
-        const cooldownKey = `nudge:${groupId}:${dateStr}`;
+        const cooldownKey = `nudge:${groupId}:${dateStr}:${nudgeTime}`;
         if (Date.now() >= (schedulerFailureCooldown.get(cooldownKey) || 0)) {
           const saved = await fetchGroupSavedDistributionForDate(groupId, dateStr);
           const eff = getEffectiveRecordForDate(groupData, saved);
@@ -913,22 +939,30 @@ async function runScheduledTelegramJobs(): Promise<{
               const sendRes = await sendTelegramMessage(chatId, nudgeText, botCfg.token);
               if (sendRes.ok) {
                 triggeredCount += 1;
-                await upsertGroupSchedulerState(groupId, { lastCutoffNudgeDate: dateStr });
+                await upsertGroupSchedulerState(groupId, {
+                  lastCutoffNudgeDate: dateStr,
+                  lastCutoffNudgeTargetTime: nudgeTime,
+                  lastCutoffNudgeSentAt: sentTimeLabel,
+                });
                 console.info(
-                  `[Telegram Scheduler] Đã gửi nhắc CAP chưa xong (${nudgeTime}) cho ${groupId}.`
+                  `[Telegram Scheduler] Đã gửi nhắc CAP chưa xong (hẹn ${nudgeTime}, gửi lúc ${sentTimeLabel}) cho ${groupId}.`
                 );
               } else {
                 schedulerFailureCooldown.set(cooldownKey, Date.now() + 5 * 60_000);
               }
             } else {
-              await upsertGroupSchedulerState(groupId, { lastCutoffNudgeDate: dateStr });
+              await upsertGroupSchedulerState(groupId, {
+                lastCutoffNudgeDate: dateStr,
+                lastCutoffNudgeTargetTime: nudgeTime,
+                lastCutoffNudgeSentAt: `${sentTimeLabel} (đã xong 100%)`,
+              });
             }
           }
         }
       }
 
       // Job 3: Scheduled End-of-Day Summary
-      const summaryTime = String(settings.telegramDailySummaryTime || '').trim();
+      const summaryTime = normalizeTimeHHMM(settings.telegramDailySummaryTime);
       if (
         summaryTime &&
         shouldRunScheduledJob({
@@ -937,10 +971,11 @@ async function runScheduledTelegramJobs(): Promise<{
           curMinute: minute,
           dateStr,
           lastSentDate: schedState.lastDailySummaryDate,
-          catchUpMinutes: 60,
+          lastSentTargetTime: schedState.lastDailySummaryTargetTime,
+          catchUpMinutes: 5,
         })
       ) {
-        const cooldownKey = `summary:${groupId}:${dateStr}`;
+        const cooldownKey = `summary:${groupId}:${dateStr}:${summaryTime}`;
         if (Date.now() >= (schedulerFailureCooldown.get(cooldownKey) || 0)) {
           const saved = await fetchGroupSavedDistributionForDate(groupId, dateStr);
           const eff = getEffectiveRecordForDate(groupData, saved);
@@ -957,9 +992,13 @@ async function runScheduledTelegramJobs(): Promise<{
               const sendRes = await sendTelegramMessage(chatId, summaryText, botCfg.token);
               if (sendRes.ok) {
                 triggeredCount += 1;
-                await upsertGroupSchedulerState(groupId, { lastDailySummaryDate: dateStr });
+                await upsertGroupSchedulerState(groupId, {
+                  lastDailySummaryDate: dateStr,
+                  lastDailySummaryTargetTime: summaryTime,
+                  lastDailySummarySentAt: sentTimeLabel,
+                });
                 console.info(
-                  `[Telegram Scheduler] Đã gửi tổng kết cuối ngày (${summaryTime}) cho ${groupId}.`
+                  `[Telegram Scheduler] Đã gửi tổng kết cuối ngày (hẹn ${summaryTime}, gửi lúc ${sentTimeLabel}) cho ${groupId}.`
                 );
               } else {
                 schedulerFailureCooldown.set(cooldownKey, Date.now() + 5 * 60_000);
@@ -1686,15 +1725,22 @@ async function startServer(): Promise<void> {
     setTimeout(() => {
       void runScheduledTelegramJobs();
     }, 3_500);
-    setInterval(() => {
-      const now = Date.now();
-      for (const [k, expiresAt] of schedulerFailureCooldown.entries()) {
-        if (now >= expiresAt) {
-          schedulerFailureCooldown.delete(k);
+    const scheduleNextMinuteTick = () => {
+      const nowMs = Date.now();
+      const msIntoMinute = nowMs % 60_000;
+      const delayMs = msIntoMinute < 3_000 ? 3_000 - msIntoMinute : 60_000 - msIntoMinute + 3_000;
+      setTimeout(() => {
+        const curNow = Date.now();
+        for (const [k, expiresAt] of schedulerFailureCooldown.entries()) {
+          if (curNow >= expiresAt) {
+            schedulerFailureCooldown.delete(k);
+          }
         }
-      }
-      void runScheduledTelegramJobs();
-    }, 60_000);
+        void runScheduledTelegramJobs();
+        scheduleNextMinuteTick();
+      }, delayMs);
+    };
+    scheduleNextMinuteTick();
   });
 }
 

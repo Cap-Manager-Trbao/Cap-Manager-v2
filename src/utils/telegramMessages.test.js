@@ -17,11 +17,13 @@ import {
   getVietnamDateTimeParts,
   isPrivateAiStudioUrl,
   isValidTelegramChatId,
+  normalizeTimeHHMM,
   renderCustomTelegramTemplate,
   resolveAppBaseUrl,
   sanitizePublicAppUrl,
   sanitizeTelegramTemplates,
   shouldRunScheduledJob,
+  splitTimeHHMM,
   stripTelegramHtml,
 } from './telegramMessages.js';
 
@@ -411,6 +413,94 @@ test('shouldRunScheduledJob supports 180-min catch-up and deduplicates by VN dat
       dateStr: '2026-11-24',
     }),
     false
+  );
+});
+
+test('normalizeTimeHHMM, splitTimeHHMM, and shouldRunScheduledJob enforce strict 24h VN timing without late 30-min triggers', () => {
+  assert.equal(normalizeTimeHHMM('21:45'), '21:45');
+  assert.equal(normalizeTimeHHMM('9:05'), '09:05');
+  assert.equal(normalizeTimeHHMM('00:00'), '00:00');
+  assert.equal(normalizeTimeHHMM('24:00'), '');
+  assert.equal(normalizeTimeHHMM('21:60'), '');
+  assert.deepEqual(splitTimeHHMM('22:40'), { hour: '22', minute: '40' });
+  assert.deepEqual(splitTimeHHMM(''), { hour: '', minute: '' });
+
+  // Verify UTC -> Asia/Ho_Chi_Minh 24h conversion across evening & midnight
+  const ev = getVietnamDateTimeParts(new Date('2026-12-01T14:45:03Z'));
+  assert.equal(ev.dateStr, '2026-12-01');
+  assert.equal(ev.hour, 21);
+  assert.equal(ev.minute, 45);
+  assert.equal(ev.second, 3);
+
+  const mid = getVietnamDateTimeParts(new Date('2026-12-01T17:00:05Z'));
+  assert.equal(mid.dateStr, '2026-12-02');
+  assert.equal(mid.hour, 0);
+  assert.equal(mid.minute, 0);
+
+  // Default tight 5-minute window: 21:45 runs at 21:45..21:50, NOT 30 mins late at 22:15!
+  assert.equal(
+    shouldRunScheduledJob({
+      targetHHMM: '21:45',
+      curHour: 21,
+      curMinute: 45,
+      dateStr: '2026-12-01',
+    }),
+    true
+  );
+  assert.equal(
+    shouldRunScheduledJob({
+      targetHHMM: '21:45',
+      curHour: 21,
+      curMinute: 50,
+      dateStr: '2026-12-01',
+    }),
+    true
+  );
+  assert.equal(
+    shouldRunScheduledJob({
+      targetHHMM: '21:45',
+      curHour: 22,
+      curMinute: 15,
+      dateStr: '2026-12-01',
+    }),
+    false
+  );
+
+  // Deduplicates when same target time already ran today, OR legacy empty lastSentTargetTime
+  assert.equal(
+    shouldRunScheduledJob({
+      targetHHMM: '21:45',
+      curHour: 21,
+      curMinute: 46,
+      dateStr: '2026-12-01',
+      lastSentDate: '2026-12-01',
+      lastSentTargetTime: '21:45',
+    }),
+    false
+  );
+  assert.equal(
+    shouldRunScheduledJob({
+      targetHHMM: '21:45',
+      curHour: 21,
+      curMinute: 46,
+      dateStr: '2026-12-01',
+      lastSentDate: '2026-12-01',
+      lastSentTargetTime: '',
+    }),
+    false
+  );
+
+  // Re-scheduling to a NEW target time later the same day (e.g. fixing 09:45 -> 21:45) still runs at 21:45
+  assert.equal(
+    shouldRunScheduledJob({
+      targetHHMM: '21:45',
+      curHour: 21,
+      curMinute: 45,
+      dateStr: '2026-12-01',
+      lastSentDate: '2026-12-01',
+      lastSentTargetTime: '09:45',
+    }),
+    true
   );
 });
 

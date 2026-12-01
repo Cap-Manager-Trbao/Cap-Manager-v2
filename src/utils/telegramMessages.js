@@ -187,6 +187,31 @@ export function resolveAppBaseUrl({
 }
 
 /**
+ * Validate & normalize a 24-hour HH:MM string (`00:00`..`23:59`). Returns `''` if invalid.
+ */
+export function normalizeTimeHHMM(raw) {
+  const clean = String(raw || '').trim();
+  const match = clean.match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return '';
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return '';
+  }
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+/**
+ * Split a 24-hour HH:MM string into `{ hour: 'HH', minute: 'MM' }` (or empty strings if invalid).
+ */
+export function splitTimeHHMM(raw) {
+  const normalized = normalizeTimeHHMM(raw);
+  if (!normalized) return { hour: '', minute: '' };
+  const [hour, minute] = normalized.split(':');
+  return { hour, minute };
+}
+
+/**
  * Return current date & time parts in Asia/Ho_Chi_Minh (UTC+7).
  */
 export function getVietnamDateTimeParts(now = new Date()) {
@@ -197,7 +222,9 @@ export function getVietnamDateTimeParts(now = new Date()) {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    second: '2-digit',
     hour12: false,
+    hourCycle: 'h23',
   });
   const parts = formatter.formatToParts(now);
   const map = {};
@@ -209,13 +236,15 @@ export function getVietnamDateTimeParts(now = new Date()) {
     dateStr: `${map.year}-${map.month}-${map.day}`,
     hour: rawHour === 24 ? 0 : rawHour,
     minute: Number(map.minute),
+    second: Number(map.second || 0),
   };
 }
 
 /**
  * Determine whether a scheduled daily Telegram job should run now (VN time),
- * allowing a bounded catch-up window after target HH:MM (for serverless cold starts)
- * while strictly deduplicating against `lastSentDate`.
+ * allowing a tight catch-up window after target HH:MM (for slight cron/startup jitter)
+ * while deduplicating against `lastSentDate` and `lastSentTargetTime` so modifying
+ * a schedule to a new HH:MM on the same day still triggers at the newly chosen time.
  */
 export function shouldRunScheduledJob({
   targetHHMM = '11:00',
@@ -223,15 +252,24 @@ export function shouldRunScheduledJob({
   curMinute,
   dateStr,
   lastSentDate = '',
-  catchUpMinutes = 180,
+  lastSentTargetTime = '',
+  catchUpMinutes = 5,
 }) {
-  if (!dateStr || lastSentDate === dateStr) return false;
-  const match = String(targetHHMM || '').trim().match(/^([01]\d|2[0-3]):([0-5]\d)$/);
-  if (!match) return false;
-  const targetTotal = Number(match[1]) * 60 + Number(match[2]);
+  if (!dateStr) return false;
+  const cleanTarget = normalizeTimeHHMM(targetHHMM);
+  if (!cleanTarget) return false;
+  const cleanPrevTarget = normalizeTimeHHMM(lastSentTargetTime);
+  if (lastSentDate === dateStr) {
+    if (!cleanPrevTarget || cleanPrevTarget === cleanTarget) {
+      return false;
+    }
+  }
+  const [tHour, tMin] = cleanTarget.split(':').map(Number);
+  const targetTotal = tHour * 60 + tMin;
   const curTotal = Number(curHour) * 60 + Number(curMinute);
   if (!Number.isFinite(curTotal)) return false;
-  const maxWindow = Math.max(10, Number(catchUpMinutes) || 10);
+  const parsedWindow = Number(catchUpMinutes);
+  const maxWindow = Number.isFinite(parsedWindow) ? Math.max(0, parsedWindow) : 5;
   return curTotal >= targetTotal && curTotal <= targetTotal + maxWindow;
 }
 

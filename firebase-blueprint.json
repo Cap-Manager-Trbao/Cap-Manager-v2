@@ -432,10 +432,30 @@
           "description": "Last VN date YYYY-MM-DD when cutoff nudge ran",
           "maxLength": 10
         },
+        "lastCutoffNudgeTargetTime": {
+          "type": "string",
+          "description": "Target HH:MM (VN) for the last cutoff nudge execution",
+          "maxLength": 5
+        },
+        "lastCutoffNudgeSentAt": {
+          "type": "string",
+          "description": "VN time label when the last cutoff nudge ran",
+          "maxLength": 40
+        },
         "lastDailySummaryDate": {
           "type": "string",
           "description": "Last VN date YYYY-MM-DD when daily summary ran",
           "maxLength": 10
+        },
+        "lastDailySummaryTargetTime": {
+          "type": "string",
+          "description": "Target HH:MM (VN) for the last daily summary execution",
+          "maxLength": 5
+        },
+        "lastDailySummarySentAt": {
+          "type": "string",
+          "description": "VN time label when the last daily summary ran",
+          "maxLength": 40
         },
         "lastDistributionSentDate": {
           "type": "string",

@@ -1,15 +1,35 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Input, InputNumber, Popconfirm, Select, Switch } from 'antd';
-import { RotateCcw, Download, KeyRound, Send, Bell, Save, Bot, Trash2, Link2 } from 'lucide-react';
+import { RotateCcw, Download, KeyRound, Send, Bell, Save, Bot, Trash2, Link2, Clock } from 'lucide-react';
 import {
   DEFAULT_PUBLIC_APP_URL,
+  formatShortDateVi,
   getDefaultBotLabel,
   isPrivateAiStudioUrl,
   isValidTelegramChatId,
+  normalizeTimeHHMM,
   sanitizePublicAppUrl,
+  splitTimeHHMM,
 } from '../utils/telegramMessages.js';
 import { isValidTelegramBotToken, normalizeGroupEnvKey } from '../utils/telegramBotConfig.js';
 import TelegramMessageCustomizer from './TelegramMessageCustomizer.jsx';
+
+const HOUR_24_OPTIONS = Array.from({ length: 24 }, (_, idx) => {
+  const val = String(idx).padStart(2, '0');
+  return { value: val, label: `${val}h` };
+});
+
+const MINUTE_60_OPTIONS = Array.from({ length: 60 }, (_, idx) => {
+  const val = String(idx).padStart(2, '0');
+  return { value: val, label: val };
+});
+
+function toMinutesOfDay(hhmm) {
+  const clean = normalizeTimeHHMM(hhmm);
+  if (!clean) return null;
+  const [h, m] = clean.split(':').map(Number);
+  return h * 60 + m;
+}
 
 export default function SettingsView({
   activeGroup,
@@ -43,6 +63,19 @@ export default function SettingsView({
     settings.publicAppUrl || DEFAULT_PUBLIC_APP_URL
   );
   const [botTokenDraft, setBotTokenDraft] = useState('');
+  const [nudgeHourDraft, setNudgeHourDraft] = useState(
+    () => splitTimeHHMM(settings.telegramDeadlineReminderTime).hour
+  );
+  const [nudgeMinDraft, setNudgeMinDraft] = useState(
+    () => splitTimeHHMM(settings.telegramDeadlineReminderTime).minute
+  );
+  const [summaryHourDraft, setSummaryHourDraft] = useState(
+    () => splitTimeHHMM(settings.telegramDailySummaryTime).hour
+  );
+  const [summaryMinDraft, setSummaryMinDraft] = useState(
+    () => splitTimeHHMM(settings.telegramDailySummaryTime).minute
+  );
+  const [savingScheduleField, setSavingScheduleField] = useState('');
   const [savingBotToken, setSavingBotToken] = useState(false);
   const [deletingBotToken, setDeletingBotToken] = useState(false);
   const [testingTelegram, setTestingTelegram] = useState(false);
@@ -52,6 +85,15 @@ export default function SettingsView({
     setPublicUrlDraft(settings.publicAppUrl || DEFAULT_PUBLIC_APP_URL);
     setBotTokenDraft('');
   }, [activeGroup?.id, settings.telegramChatId, settings.publicAppUrl]);
+
+  useEffect(() => {
+    const nudgeParts = splitTimeHHMM(settings.telegramDeadlineReminderTime);
+    setNudgeHourDraft(nudgeParts.hour);
+    setNudgeMinDraft(nudgeParts.minute);
+    const summaryParts = splitTimeHHMM(settings.telegramDailySummaryTime);
+    setSummaryHourDraft(summaryParts.hour);
+    setSummaryMinDraft(summaryParts.minute);
+  }, [activeGroup?.id, settings.telegramDeadlineReminderTime, settings.telegramDailySummaryTime]);
 
   const botLabel = getDefaultBotLabel(activeGroup?.id);
   const trimmedChatId = String(chatIdDraft || '').trim();
@@ -166,6 +208,93 @@ export default function SettingsView({
     } finally {
       setTestingTelegram(false);
     }
+  };
+
+  const savedNudgeTime = normalizeTimeHHMM(settings.telegramDeadlineReminderTime);
+  const draftNudgeTime =
+    nudgeHourDraft && nudgeMinDraft ? normalizeTimeHHMM(`${nudgeHourDraft}:${nudgeMinDraft}`) : '';
+  const isNudgeDirty = draftNudgeTime !== savedNudgeTime;
+
+  const savedSummaryTime = normalizeTimeHHMM(settings.telegramDailySummaryTime);
+  const draftSummaryTime =
+    summaryHourDraft && summaryMinDraft
+      ? normalizeTimeHHMM(`${summaryHourDraft}:${summaryMinDraft}`)
+      : '';
+  const isSummaryDirty = draftSummaryTime !== savedSummaryTime;
+
+  const handleSaveScheduleTime = async (fieldKey, targetValue, label) => {
+    if (!canEdit) return;
+    const clean = targetValue ? normalizeTimeHHMM(targetValue) : '';
+    if (targetValue && !clean) {
+      onNotify?.('error', 'Vui lòng chọn đầy đủ cả Giờ (00–23) và Phút (00–59).');
+      return;
+    }
+    setSavingScheduleField(fieldKey);
+    try {
+      const ok = await onUpdateSettings({ ...settings, [fieldKey]: clean });
+      if (ok) {
+        if (clean) {
+          onNotify?.('success', `Đã lưu lịch ${label} lúc ${clean} (giờ VN).`);
+        } else {
+          onNotify?.('info', `Đã tắt lịch ${label} tự động.`);
+        }
+      }
+    } finally {
+      setSavingScheduleField('');
+    }
+  };
+
+  const renderScheduleStatusHint = ({
+    savedTime,
+    draftTime,
+    isDirty,
+    lastSentDate,
+    lastSentTargetTime,
+    lastSentAt,
+    emptyHint,
+  }) => {
+    if (isDirty) {
+      return (
+        <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+          {draftTime
+            ? `Chưa lưu (${draftTime} VN) — bấm "Lưu giờ" để áp dụng.`
+            : 'Chưa chọn đủ giờ và phút (hoặc bấm "Tắt" để xóa lịch).'}
+        </span>
+      );
+    }
+    if (!savedTime) {
+      return <span className="text-[11px] text-slate-500 dark:text-slate-400">{emptyHint}</span>;
+    }
+    const srvDate = telegramStatus.serverDateVN || '';
+    const srvTime = telegramStatus.serverTimeVN || '';
+    const alreadyHandledToday =
+      Boolean(srvDate) &&
+      lastSentDate === srvDate &&
+      (!lastSentTargetTime || lastSentTargetTime === savedTime);
+
+    if (alreadyHandledToday) {
+      return (
+        <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+          Đã lưu <strong>{savedTime} VN</strong> · Hôm nay đã xử lý lúc {lastSentAt || `${savedTime} VN`}.
+        </span>
+      );
+    }
+
+    const savedMins = toMinutesOfDay(savedTime);
+    const srvMins = toMinutesOfDay(srvTime);
+    if (savedMins !== null && srvMins !== null && srvMins > savedMins + 5) {
+      return (
+        <span className="text-[11px] text-slate-600 dark:text-slate-300">
+          Đã lưu <strong>{savedTime} VN</strong> · Đã qua khung giờ hôm nay ({srvTime} VN), sẽ tự gửi lúc {savedTime} ngày mai.
+        </span>
+      );
+    }
+
+    return (
+      <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+        Đã lưu <strong>{savedTime} VN</strong> · Hẹn tự gửi hôm nay lúc {savedTime} (giờ VN).
+      </span>
+    );
   };
 
   const renderBotStatusLabel = () => {
@@ -506,82 +635,208 @@ export default function SettingsView({
           )}
         </div>
 
-        {/* Scheduled CAP Nudge & Daily Summary (Outbound-only) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
-          <div>
-            <label
-              htmlFor="settings-tg-deadline-nudge"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
-            >
-              Nhắc CAP chưa xong lúc (VN)
-            </label>
-            <div className="flex items-center gap-1.5">
-              <Input
-                id="settings-tg-deadline-nudge"
-                type="time"
-                size="small"
-                disabled={!canEdit}
-                value={settings.telegramDeadlineReminderTime || ''}
-                onChange={(e) =>
-                  onUpdateSettings({
-                    ...settings,
-                    telegramDeadlineReminderTime: e.target.value || '',
-                  })
-                }
-                className="font-tabular"
-              />
-              {canEdit && settings.telegramDeadlineReminderTime && (
-                <Button
-                  size="small"
-                  onClick={() =>
-                    onUpdateSettings({ ...settings, telegramDeadlineReminderTime: '' })
-                  }
-                >
-                  Tắt
-                </Button>
-              )}
+        {/* Scheduled CAP Nudge & Daily Summary (Outbound-only, strict 24h VN time) */}
+        <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/80 dark:border-slate-700/80">
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
+              Hẹn giờ gửi tự động theo giờ Việt Nam (định dạng 24h)
             </div>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Để trống nếu không tự động nhắc trước giờ chốt.
-            </span>
+            {telegramStatus.serverTimeVN && (
+              <span className="text-[11px] font-tabular text-slate-600 dark:text-slate-300">
+                Giờ VN máy chủ hiện tại:{' '}
+                <strong className="text-slate-900 dark:text-slate-100">
+                  {telegramStatus.serverTimeVN}
+                </strong>
+                {telegramStatus.serverDateVN
+                  ? ` (${formatShortDateVi(telegramStatus.serverDateVN)})`
+                  : ''}
+              </span>
+            )}
           </div>
 
-          <div>
-            <label
-              htmlFor="settings-tg-daily-summary"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
-            >
-              Tổng kết cuối ngày lúc (VN)
-            </label>
-            <div className="flex items-center gap-1.5">
-              <Input
-                id="settings-tg-daily-summary"
-                type="time"
-                size="small"
-                disabled={!canEdit}
-                value={settings.telegramDailySummaryTime || ''}
-                onChange={(e) =>
-                  onUpdateSettings({
-                    ...settings,
-                    telegramDailySummaryTime: e.target.value || '',
-                  })
-                }
-                className="font-tabular"
-              />
-              {canEdit && settings.telegramDailySummaryTime && (
-                <Button
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="settings-tg-deadline-hour"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
+                Nhắc CAP chưa xong lúc (VN · 24h)
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Select
+                  id="settings-tg-deadline-hour"
+                  aria-label="Giờ nhắc CAP chưa xong (VN)"
                   size="small"
-                  onClick={() =>
-                    onUpdateSettings({ ...settings, telegramDailySummaryTime: '' })
-                  }
-                >
-                  Tắt
-                </Button>
-              )}
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Giờ"
+                  disabled={!canEdit}
+                  value={nudgeHourDraft || undefined}
+                  options={HOUR_24_OPTIONS}
+                  onChange={(val) => {
+                    setNudgeHourDraft(val || '');
+                    if (val && !nudgeMinDraft) {
+                      setNudgeMinDraft('00');
+                    }
+                  }}
+                  className="w-[74px] font-tabular"
+                />
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">:</span>
+                <Select
+                  id="settings-tg-deadline-minute"
+                  aria-label="Phút nhắc CAP chưa xong (VN)"
+                  size="small"
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Phút"
+                  disabled={!canEdit}
+                  value={nudgeMinDraft || undefined}
+                  options={MINUTE_60_OPTIONS}
+                  onChange={(val) => setNudgeMinDraft(val || '')}
+                  className="w-[70px] font-tabular"
+                />
+                {canEdit && (
+                  <>
+                    <Button
+                      size="small"
+                      type={isNudgeDirty && draftNudgeTime ? 'primary' : 'default'}
+                      icon={<Save className="w-3.5 h-3.5" />}
+                      loading={savingScheduleField === 'telegramDeadlineReminderTime'}
+                      disabled={!draftNudgeTime || !isNudgeDirty}
+                      onClick={() =>
+                        handleSaveScheduleTime(
+                          'telegramDeadlineReminderTime',
+                          draftNudgeTime,
+                          'nhắc CAP chưa xong'
+                        )
+                      }
+                    >
+                      Lưu giờ
+                    </Button>
+                    {(savedNudgeTime || nudgeHourDraft || nudgeMinDraft) && (
+                      <Button
+                        size="small"
+                        loading={savingScheduleField === 'telegramDeadlineReminderTime'}
+                        onClick={() => {
+                          setNudgeHourDraft('');
+                          setNudgeMinDraft('');
+                          if (savedNudgeTime) {
+                            void handleSaveScheduleTime(
+                              'telegramDeadlineReminderTime',
+                              '',
+                              'nhắc CAP chưa xong'
+                            );
+                          }
+                        }}
+                      >
+                        Tắt
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
+              {renderScheduleStatusHint({
+                savedTime: savedNudgeTime,
+                draftTime: draftNudgeTime,
+                isDirty: isNudgeDirty,
+                lastSentDate: telegramStatus.schedulerState?.lastCutoffNudgeDate || '',
+                lastSentTargetTime: telegramStatus.schedulerState?.lastCutoffNudgeTargetTime || '',
+                lastSentAt: telegramStatus.schedulerState?.lastCutoffNudgeSentAt || '',
+                emptyHint: 'Để tắt nếu không tự động nhắc trước giờ chốt.',
+              })}
             </div>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Tự gửi tỷ lệ hoàn thành &amp; lịch ca ngày mai.
-            </span>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="settings-tg-summary-hour"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
+                Tổng kết cuối ngày lúc (VN · 24h)
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Select
+                  id="settings-tg-summary-hour"
+                  aria-label="Giờ tổng kết cuối ngày (VN)"
+                  size="small"
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Giờ"
+                  disabled={!canEdit}
+                  value={summaryHourDraft || undefined}
+                  options={HOUR_24_OPTIONS}
+                  onChange={(val) => {
+                    setSummaryHourDraft(val || '');
+                    if (val && !summaryMinDraft) {
+                      setSummaryMinDraft('00');
+                    }
+                  }}
+                  className="w-[74px] font-tabular"
+                />
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">:</span>
+                <Select
+                  id="settings-tg-summary-minute"
+                  aria-label="Phút tổng kết cuối ngày (VN)"
+                  size="small"
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Phút"
+                  disabled={!canEdit}
+                  value={summaryMinDraft || undefined}
+                  options={MINUTE_60_OPTIONS}
+                  onChange={(val) => setSummaryMinDraft(val || '')}
+                  className="w-[70px] font-tabular"
+                />
+                {canEdit && (
+                  <>
+                    <Button
+                      size="small"
+                      type={isSummaryDirty && draftSummaryTime ? 'primary' : 'default'}
+                      icon={<Save className="w-3.5 h-3.5" />}
+                      loading={savingScheduleField === 'telegramDailySummaryTime'}
+                      disabled={!draftSummaryTime || !isSummaryDirty}
+                      onClick={() =>
+                        handleSaveScheduleTime(
+                          'telegramDailySummaryTime',
+                          draftSummaryTime,
+                          'tổng kết cuối ngày'
+                        )
+                      }
+                    >
+                      Lưu giờ
+                    </Button>
+                    {(savedSummaryTime || summaryHourDraft || summaryMinDraft) && (
+                      <Button
+                        size="small"
+                        loading={savingScheduleField === 'telegramDailySummaryTime'}
+                        onClick={() => {
+                          setSummaryHourDraft('');
+                          setSummaryMinDraft('');
+                          if (savedSummaryTime) {
+                            void handleSaveScheduleTime(
+                              'telegramDailySummaryTime',
+                              '',
+                              'tổng kết cuối ngày'
+                            );
+                          }
+                        }}
+                      >
+                        Tắt
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
+              {renderScheduleStatusHint({
+                savedTime: savedSummaryTime,
+                draftTime: draftSummaryTime,
+                isDirty: isSummaryDirty,
+                lastSentDate: telegramStatus.schedulerState?.lastDailySummaryDate || '',
+                lastSentTargetTime: telegramStatus.schedulerState?.lastDailySummaryTargetTime || '',
+                lastSentAt: telegramStatus.schedulerState?.lastDailySummarySentAt || '',
+                emptyHint: 'Tự gửi tỷ lệ hoàn thành & lịch ca ngày mai.',
+              })}
+            </div>
           </div>
         </div>
 
