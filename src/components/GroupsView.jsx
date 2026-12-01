@@ -17,6 +17,8 @@ import {
   ArrowRightLeft,
   Send,
   Bell,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { isValidTelegramChatId } from '../utils/telegramMessages.js';
 import { isValidTelegramBotToken } from '../utils/telegramBotConfig.js';
@@ -43,10 +45,12 @@ export default function GroupsView({
   const [saving, setSaving] = useState(false);
   const [testingTelegram, setTestingTelegram] = useState(false);
   const [deletingToken, setDeletingToken] = useState(false);
+  const [showBotToken, setShowBotToken] = useState(false);
   const [form] = Form.useForm();
 
   const openCreateModal = () => {
     setEditingGroup(null);
+    setShowBotToken(false);
     form.resetFields();
     const nextIdx = groups.length + 1;
     form.setFieldsValue({
@@ -65,6 +69,7 @@ export default function GroupsView({
 
   const openEditModal = (group) => {
     setEditingGroup(group);
+    setShowBotToken(false);
     form.resetFields();
     form.setFieldsValue({
       name: group.name,
@@ -396,7 +401,7 @@ export default function GroupsView({
                 },
               ]}
             >
-              <Input placeholder="Ví dụ: leader2" />
+              <Input placeholder="Ví dụ: leader2" autoComplete="off" />
             </Form.Item>
           </div>
 
@@ -535,15 +540,38 @@ export default function GroupsView({
                         },
                       ]}
                     >
-                      <Input.Password
+                      <Input
                         id="groups-telegram-bot-token"
+                        type="text"
+                        name="tg_bot_api_key_draft"
                         autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        data-bwignore="true"
+                        data-form-type="other"
                         placeholder={
                           hasCustomBot
                             ? `Đã lưu ${editingBotStatus?.tokenMasked || 'Bot riêng'} — nhập token mới để đổi`
                             : 'Để trống nếu dùng Bot mặc định, hoặc dán token từ @BotFather'
                         }
-                        className="font-tabular"
+                        className={`font-tabular ${!showBotToken ? 'cap-secret-masked' : ''}`}
+                        suffix={
+                          <button
+                            type="button"
+                            onClick={() => setShowBotToken((prev) => !prev)}
+                            aria-label={showBotToken ? 'Ẩn Bot Token' : 'Hiện Bot Token'}
+                            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer flex items-center"
+                          >
+                            {showBotToken ? (
+                              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                            ) : (
+                              <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                          </button>
+                        }
                       />
                     </Form.Item>
                   </div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Input, InputNumber, Popconfirm, Select, Switch } from 'antd';
-import { RotateCcw, Download, KeyRound, Send, Bell, Save, Bot, Trash2, Link2, Clock } from 'lucide-react';
+import { RotateCcw, Download, KeyRound, Send, Bell, Save, Bot, Trash2, Link2, Clock, Eye, EyeOff } from 'lucide-react';
 import {
   DEFAULT_PUBLIC_APP_URL,
   formatShortDateVi,
@@ -63,6 +63,7 @@ export default function SettingsView({
     settings.publicAppUrl || DEFAULT_PUBLIC_APP_URL
   );
   const [botTokenDraft, setBotTokenDraft] = useState('');
+  const [showBotToken, setShowBotToken] = useState(false);
   const [nudgeHourDraft, setNudgeHourDraft] = useState(
     () => splitTimeHHMM(settings.telegramDeadlineReminderTime).hour
   );
@@ -84,6 +85,7 @@ export default function SettingsView({
     setChatIdDraft(settings.telegramChatId || '');
     setPublicUrlDraft(settings.publicAppUrl || DEFAULT_PUBLIC_APP_URL);
     setBotTokenDraft('');
+    setShowBotToken(false);
   }, [activeGroup?.id, settings.telegramChatId, settings.publicAppUrl]);
 
   useEffect(() => {
@@ -454,19 +456,42 @@ export default function SettingsView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <Input.Password
+                <Input
                   id="settings-telegram-bot-token"
+                  type="text"
+                  name="tg_bot_api_key_settings_draft"
                   disabled={!canEdit}
                   value={botTokenDraft}
                   onChange={(e) => setBotTokenDraft(e.target.value)}
                   autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   placeholder={
                     telegramStatus.source === 'custom'
                       ? `Đã lưu ${telegramStatus.tokenMasked || 'token riêng'} — nhập token mới nếu muốn đổi`
                       : 'Dán token từ @BotFather (vd: 123456789:AAH...)'
                   }
                   status={!isBotTokenValid ? 'error' : ''}
-                  className="flex-1 min-w-[200px] font-tabular"
+                  className={`flex-1 min-w-[200px] font-tabular ${!showBotToken ? 'cap-secret-masked' : ''}`}
+                  suffix={
+                    <button
+                      type="button"
+                      onClick={() => setShowBotToken((prev) => !prev)}
+                      aria-label={showBotToken ? 'Ẩn Bot Token' : 'Hiện Bot Token'}
+                      className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer flex items-center"
+                    >
+                      {showBotToken ? (
+                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  }
                 />
                 {canEdit && (
                   <Button
