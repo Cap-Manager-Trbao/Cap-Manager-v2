@@ -5,6 +5,7 @@ export const STORAGE_KEYS = {
   ACTIVE_GROUP_ID: 'cap_manager_active_group_v3',
   AUTH_SESSION: 'cap_manager_auth_v4',
   LOCKED_CELLS: 'cap_manager_locked_cells_v1',
+  THEME: 'cap_manager_theme_v1',
 };
 
 export const SHIFTS = [
@@ -277,6 +278,7 @@ export function createDefaultGroup1(initialMatrix = null) {
     },
     members: structuredClone(DEFAULT_MEMBERS),
     campaigns: [],
+    customFolders: [],
     matrix: initialMatrix,
     autoBackup: initialMatrix,
     completions: {},

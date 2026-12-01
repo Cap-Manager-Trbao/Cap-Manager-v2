@@ -8,10 +8,22 @@
     <meta property="og:title" content="CAP Manager – Quản lý & Phân chia CAP thông minh" />
     <meta property="og:description" content="Ứng dụng quản lý thành viên, chiến dịch và tự động phân chia CAP cùng điểm thưởng thông minh cho đội nhóm." />
     <meta property="og:type" content="website" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('cap_manager_theme_v1');
+          var theme = raw ? JSON.parse(raw) : 'light';
+          if (theme === 'dark') {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

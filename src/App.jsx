@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { ConfigProvider, Spin, message } from 'antd';
+import { ConfigProvider, Spin, message, theme as antdThemeConfig } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import {
   DEFAULT_MEMBERS,
@@ -22,6 +22,16 @@ import {
   normalizeMatrix,
   sortOffersByPointsDesc,
 } from './utils/capAlgorithm.js';
+import {
+  addCustomFolder,
+  assignFolderGroupToOffers,
+  deleteFolderGroup,
+  PRESET_OFFER_FOLDER_GROUPS,
+  renameCustomFolder,
+  renameFolderGroupInOffers,
+  sanitizeCustomFolders,
+  sanitizeFolderGroupName,
+} from './utils/offerGrouping.js';
 import { getSavedDistributionForDate } from './utils/dashboardSchedule.js';
 import {
   hasNonZeroAllocation,
@@ -87,16 +97,32 @@ const GroupsView = lazy(() => import('./components/GroupsView.jsx'));
 const HistoryView = lazy(() => import('./components/HistoryView.jsx'));
 const SettingsView = lazy(() => import('./components/SettingsView.jsx'));
 
-const ANTD_THEME = {
-  token: {
-    colorPrimary: '#2563EB',
-    colorInfo: '#2563EB',
-    colorTextBase: '#0F172A',
-    colorBgContainer: '#FFFFFF',
-    borderRadius: 8,
-    fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-  },
-};
+function getAntdTheme(isDark) {
+  return {
+    algorithm: isDark ? antdThemeConfig.darkAlgorithm : antdThemeConfig.defaultAlgorithm,
+    token: isDark
+      ? {
+          colorPrimary: '#3B82F6',
+          colorInfo: '#3B82F6',
+          colorTextBase: '#F1F5F9',
+          colorBgBase: '#090F1D',
+          colorBgContainer: '#0F172A',
+          colorBgElevated: '#1E293B',
+          colorBorder: '#334155',
+          colorBorderSecondary: '#1E293B',
+          borderRadius: 8,
+          fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+        }
+      : {
+          colorPrimary: '#2563EB',
+          colorInfo: '#2563EB',
+          colorTextBase: '#0F172A',
+          colorBgContainer: '#FFFFFF',
+          borderRadius: 8,
+          fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+        },
+  };
+}
 
 function loadSavedAuthSession() {
   const saved = loadFromStorage(STORAGE_KEYS.AUTH_SESSION, null);
@@ -177,6 +203,21 @@ export default function App() {
     return saved && typeof saved === 'object' ? saved : {};
   });
   const [seedCounter, setSeedCounter] = useState(1);
+  const [themeMode, setThemeMode] = useState(() => {
+    const saved = loadFromStorage(STORAGE_KEYS.THEME, 'light');
+    return saved === 'dark' ? 'dark' : 'light';
+  });
+  const isDarkMode = themeMode === 'dark';
+  const antdTheme = useMemo(() => getAntdTheme(isDarkMode), [isDarkMode]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDarkMode);
+    saveToStorage(STORAGE_KEYS.THEME, themeMode);
+  }, [isDarkMode, themeMode]);
+
+  const handleToggleTheme = () => {
+    setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
 
   const commitGroupsState = (updaterOrList) => {
     const nextList =
@@ -762,6 +803,7 @@ export default function App() {
         },
         members: newMembers,
         campaigns: newCampaigns,
+        customFolders: [],
         matrix: newMatrix,
         autoBackup: newMatrix,
         settings: {
@@ -774,6 +816,24 @@ export default function App() {
 
       const created = await createGroupInFirestore(newGroup, leaderPassword);
       const serverLogin = await loginLeaderOnServer(created.leaderAccount.username, leaderPassword);
+      const optimisticGroup = {
+        id: newId,
+        name,
+        description,
+        leaderAccount: created.leaderAccount,
+        members: newMembers,
+        campaigns: newCampaigns,
+        customFolders: [],
+        matrix: newMatrix,
+        autoBackup: newMatrix,
+        completions: {},
+        dailyDrafts: {},
+        settings: newGroup.settings,
+        createdAtMs: Date.now(),
+      };
+      commitGroupsState((prev) =>
+        prev.some((g) => g.id === newId) ? prev : [...prev, optimisticGroup]
+      );
       setActiveGroupId(newId);
       setAuthSession({
         username: created.leaderAccount.username,
@@ -1965,6 +2025,14 @@ export default function App() {
     );
   };
 
+  const maybeEnsureCustomFolder = (existingFolders, folderName) => {
+    const cleanFolder = sanitizeFolderGroupName(folderName);
+    if (!cleanFolder || PRESET_OFFER_FOLDER_GROUPS.includes(cleanFolder)) {
+      return sanitizeCustomFolders(existingFolders);
+    }
+    return addCustomFolder(existingFolders, cleanFolder);
+  };
+
   // Master Catalog Offer CRUD (does not overwrite per-date CAP drafts or saved days)
   const handleAddCampaign = async (offer) => {
     if (!requireLeaderPermission()) return false;
@@ -1976,6 +2044,7 @@ export default function App() {
         return {
           ...g,
           campaigns: nextOffers,
+          customFolders: maybeEnsureCustomFolder(g.customFolders, offer?.folderGroup),
           dailyDrafts: preservedDrafts,
           matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
         };
@@ -1997,6 +2066,7 @@ export default function App() {
         return {
           ...g,
           campaigns: nextOffers,
+          customFolders: maybeEnsureCustomFolder(g.customFolders, updated?.folderGroup),
           dailyDrafts: preservedDrafts,
           matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
         };
@@ -2039,6 +2109,99 @@ export default function App() {
           campaigns: sorted,
           dailyDrafts: preservedDrafts,
           matrix: normalizeMatrix(g.matrix, getActiveOffers(sorted), g.members),
+        };
+      },
+      '',
+      { preserveLatestMembers: true }
+    );
+  };
+
+  // Persistent per-group offer folder management
+  const handleCreateOfferFolder = async (folderName) => {
+    if (!requireLeaderPermission()) return false;
+    const cleanName = sanitizeFolderGroupName(folderName);
+    if (!cleanName) return false;
+    return updateActiveGroup(
+      (g) => ({
+        ...g,
+        customFolders: addCustomFolder(g.customFolders, cleanName),
+      }),
+      '',
+      { preserveLatestMembers: true }
+    );
+  };
+
+  const handleMoveOffersToFolder = async (offerIds, folderName) => {
+    if (!requireLeaderPermission()) return false;
+    await flushPendingCellEdits();
+    const cleanFolder = sanitizeFolderGroupName(folderName);
+    return updateActiveGroup(
+      (g) => {
+        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
+        const updatedOffers = sortOffersByPointsDesc(
+          assignFolderGroupToOffers(g.campaigns, offerIds, cleanFolder)
+        );
+        return {
+          ...g,
+          campaigns: updatedOffers,
+          customFolders: cleanFolder
+            ? maybeEnsureCustomFolder(g.customFolders, cleanFolder)
+            : sanitizeCustomFolders(g.customFolders),
+          dailyDrafts: preservedDrafts,
+          matrix: normalizeMatrix(g.matrix, getActiveOffers(updatedOffers), g.members),
+        };
+      },
+      '',
+      { preserveLatestMembers: true }
+    );
+  };
+
+  const handleRenameOfferFolder = async (oldName, newName) => {
+    if (!requireLeaderPermission()) return false;
+    await flushPendingCellEdits();
+    const cleanOld = sanitizeFolderGroupName(oldName);
+    const cleanNew = sanitizeFolderGroupName(newName);
+    if (!cleanOld || !cleanNew || cleanOld === cleanNew) return false;
+    return updateActiveGroup(
+      (g) => {
+        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
+        const updatedOffers = sortOffersByPointsDesc(
+          renameFolderGroupInOffers(g.campaigns, cleanOld, cleanNew)
+        );
+        return {
+          ...g,
+          campaigns: updatedOffers,
+          customFolders: renameCustomFolder(g.customFolders, cleanOld, cleanNew),
+          dailyDrafts: preservedDrafts,
+          matrix: normalizeMatrix(g.matrix, getActiveOffers(updatedOffers), g.members),
+        };
+      },
+      '',
+      { preserveLatestMembers: true }
+    );
+  };
+
+  const handleDeleteOfferFolder = async (folderName, mode = 'move_to_other') => {
+    if (!requireLeaderPermission()) return false;
+    await flushPendingCellEdits();
+    const cleanName = sanitizeFolderGroupName(folderName);
+    if (!cleanName) return false;
+    return updateActiveGroup(
+      (g) => {
+        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
+        const { offers: nextOffersRaw, customFolders: nextCustomFolders } = deleteFolderGroup(
+          g.campaigns,
+          g.customFolders,
+          cleanName,
+          mode
+        );
+        const nextOffers = sortOffersByPointsDesc(nextOffersRaw);
+        return {
+          ...g,
+          campaigns: nextOffers,
+          customFolders: nextCustomFolders,
+          dailyDrafts: preservedDrafts,
+          matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
         };
       },
       '',
@@ -2120,6 +2283,7 @@ export default function App() {
       ...g,
       members: structuredClone(DEFAULT_MEMBERS),
       campaigns: [],
+      customFolders: [],
       settings: { ...DEFAULT_SETTINGS },
       matrix: nextMatrix,
       autoBackup: nextMatrix,
@@ -2150,11 +2314,11 @@ export default function App() {
 
   if (!groupsLoaded) {
     return (
-      <ConfigProvider locale={viVN} theme={ANTD_THEME}>
+      <ConfigProvider locale={viVN} theme={antdTheme}>
         {contextHolder}
-        <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] gap-3">
+        <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] dark:bg-[#090F1D] gap-3">
           <Spin size="large" />
-          <div className="text-sm font-medium text-slate-600">
+          <div className="text-sm font-medium text-slate-600 dark:text-slate-300">
             Đang đồng bộ dữ liệu CAP Manager...
           </div>
         </div>
@@ -2165,7 +2329,7 @@ export default function App() {
   const safeTab = !canEditActiveGroup && !VIEWER_ALLOWED_TABS.has(activeTab) ? 'dashboard' : activeTab;
 
   return (
-    <ConfigProvider locale={viVN} theme={ANTD_THEME}>
+    <ConfigProvider locale={viVN} theme={antdTheme}>
       {contextHolder}
       <LayoutShell
         activeTab={safeTab}
@@ -2183,6 +2347,8 @@ export default function App() {
         onLogout={handleLogout}
         onAutoDistribute={handleAutoDistribute}
         onExportExcel={handleExportExcel}
+        isDarkMode={isDarkMode}
+        onToggleTheme={handleToggleTheme}
       >
         {safeTab === 'dashboard' && (
           <DashboardView
@@ -2270,11 +2436,16 @@ export default function App() {
                 setLoginModalOpen(true);
               }}
               campaigns={allCampaigns}
+              customFolders={activeGroup?.customFolders || []}
               members={members}
               onAddCampaign={handleAddCampaign}
               onUpdateCampaign={handleUpdateCampaign}
               onDeleteCampaign={handleDeleteCampaign}
               onReplaceCampaigns={handleReplaceCampaigns}
+              onCreateFolder={handleCreateOfferFolder}
+              onRenameFolder={handleRenameOfferFolder}
+              onMoveOffersToFolder={handleMoveOffersToFolder}
+              onDeleteFolder={handleDeleteOfferFolder}
               onNotify={notify}
               onRequestReauth={() => requestTelegramReauth(null)}
             />

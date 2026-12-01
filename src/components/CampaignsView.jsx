@@ -39,11 +39,10 @@ import {
   parseQuickPastedOffers,
 } from '../utils/offerParser.js';
 import {
-  assignFolderGroupToOffers,
   collectAvailableFolderGroups,
   groupOffersByFolder,
-  renameFolderGroupInOffers,
   resolveOfferFolderGroup,
+  sanitizeCustomFolders,
   sanitizeFolderGroupName,
 } from '../utils/offerGrouping.js';
 import { normalizeAiParsedOffers } from '../utils/aiHelpers.js';
@@ -56,23 +55,29 @@ export default function CampaignsView({
   onOpenLogin,
   onRequestReauth,
   campaigns,
+  customFolders = [],
   members,
   onAddCampaign,
   onUpdateCampaign,
   onDeleteCampaign,
   onReplaceCampaigns,
+  onCreateFolder,
+  onRenameFolder,
+  onMoveOffersToFolder,
+  onDeleteFolder,
   onNotify,
 }) {
   const [searchText, setSearchText] = useState('');
   const [viewMode, setViewMode] = useState('grouped'); // 'grouped' | 'flat'
   const [activeFolderFilter, setActiveFolderFilter] = useState('all');
   const [expandedFolders, setExpandedFolders] = useState({});
-  const [customEmptyFolders, setCustomEmptyFolders] = useState([]);
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [folderModalMode, setFolderModalMode] = useState('create'); // 'create' | 'move'
   const [targetFolderValue, setTargetFolderValue] = useState('');
   const [renameModalFolder, setRenameModalFolder] = useState(null);
   const [renameTargetValue, setRenameTargetValue] = useState('');
+  const [deleteFolderTarget, setDeleteFolderTarget] = useState(null);
+  const [folderSaving, setFolderSaving] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingOffer, setEditingOffer] = useState(null);
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
@@ -104,11 +109,10 @@ export default function CampaignsView({
     setSelectedRowKeys((prev) => prev.filter((id) => validIds.has(id)));
   }, [campaigns]);
 
-  useEffect(() => {
-    setCustomEmptyFolders((prev) =>
-      prev.filter((folderName) => !campaigns.some((c) => resolveOfferFolderGroup(c) === folderName))
-    );
-  }, [campaigns]);
+  const persistedCustomFolders = useMemo(
+    () => sanitizeCustomFolders(customFolders),
+    [customFolders]
+  );
 
   const duplicateCodes = useMemo(() => findDuplicateOfferCodes(campaigns), [campaigns]);
 
@@ -123,13 +127,13 @@ export default function CampaignsView({
   const sortedOffers = useMemo(() => sortOffersByPointsDesc(campaigns), [campaigns]);
 
   const allFolderGroups = useMemo(
-    () => groupOffersByFolder(sortedOffers, customEmptyFolders),
-    [sortedOffers, customEmptyFolders]
+    () => groupOffersByFolder(sortedOffers, persistedCustomFolders),
+    [sortedOffers, persistedCustomFolders]
   );
 
   const availableFolderNames = useMemo(
-    () => collectAvailableFolderGroups(campaigns, customEmptyFolders),
-    [campaigns, customEmptyFolders]
+    () => collectAvailableFolderGroups(campaigns, persistedCustomFolders),
+    [campaigns, persistedCustomFolders]
   );
 
   useEffect(() => {
@@ -164,11 +168,11 @@ export default function CampaignsView({
     const q = searchText.trim();
     const extra = !q
       ? activeFolderFilter === 'all'
-        ? customEmptyFolders
-        : customEmptyFolders.filter((f) => f === activeFolderFilter)
+        ? persistedCustomFolders
+        : persistedCustomFolders.filter((f) => f === activeFolderFilter)
       : [];
     return groupOffersByFolder(filteredOffers, extra);
-  }, [filteredOffers, customEmptyFolders, searchText, activeFolderFilter]);
+  }, [filteredOffers, persistedCustomFolders, searchText, activeFolderFilter]);
 
   const totalCap = filteredOffers
     .filter((c) => !c.hidden)
@@ -388,30 +392,39 @@ export default function CampaignsView({
   };
 
   const handleConfirmFolderModal = async () => {
+    if (folderSaving) return;
     const cleanName = sanitizeFolderGroupName(targetFolderValue);
     if (folderModalMode === 'create') {
       if (!cleanName) {
         onNotify('warning', 'Vui lòng nhập tên thư mục muốn tạo.');
         return;
       }
-      if (!availableFolderNames.includes(cleanName)) {
-        setCustomEmptyFolders((prev) => [...prev, cleanName]);
+      const existingMatch = availableFolderNames.find(
+        (n) => n.toLowerCase() === cleanName.toLowerCase()
+      );
+      const alreadyCustomPersisted = persistedCustomFolders.some(
+        (n) => n.toLowerCase() === cleanName.toLowerCase()
+      );
+      const finalName = existingMatch || cleanName;
+      if (!alreadyCustomPersisted) {
+        setFolderSaving(true);
+        const ok = await onCreateFolder?.(finalName);
+        setFolderSaving(false);
+        if (!ok) return;
       }
       setViewMode('grouped');
-      setActiveFolderFilter(cleanName);
-      setExpandedFolders((prev) => ({ ...prev, [cleanName]: true }));
+      setActiveFolderFilter(finalName);
+      setExpandedFolders((prev) => ({ ...prev, [finalName]: true }));
       setFolderModalOpen(false);
-      onNotify('success', `Đã tạo thư mục "${cleanName}".`);
+      onNotify('success', `Đã lưu thư mục "${finalName}" cho ${activeGroup?.name || 'nhóm'}.`);
       return;
     }
 
     if (selectedRowKeys.length === 0) return;
-    const updated = assignFolderGroupToOffers(campaigns, selectedRowKeys, cleanName);
-    const ok = await onReplaceCampaigns(updated);
+    setFolderSaving(true);
+    const ok = await onMoveOffersToFolder?.(selectedRowKeys, cleanName);
+    setFolderSaving(false);
     if (!ok) return;
-    if (cleanName) {
-      setCustomEmptyFolders((prev) => prev.filter((f) => f !== cleanName));
-    }
     setFolderModalOpen(false);
     setSelectedRowKeys([]);
     onNotify(
@@ -428,6 +441,7 @@ export default function CampaignsView({
   };
 
   const handleConfirmRenameFolder = async () => {
+    if (folderSaving) return;
     const oldName = sanitizeFolderGroupName(renameModalFolder);
     const nextName = sanitizeFolderGroupName(renameTargetValue);
     if (!oldName || !nextName) {
@@ -438,17 +452,51 @@ export default function CampaignsView({
       setRenameModalFolder(null);
       return;
     }
-    const updated = renameFolderGroupInOffers(campaigns, oldName, nextName);
-    const ok = await onReplaceCampaigns(updated);
+    setFolderSaving(true);
+    const ok = await onRenameFolder?.(oldName, nextName);
+    setFolderSaving(false);
     if (!ok) return;
-    setCustomEmptyFolders((prev) =>
-      prev.map((f) => (f === oldName ? nextName : f))
-    );
     if (activeFolderFilter === oldName) {
       setActiveFolderFilter(nextName);
     }
     setRenameModalFolder(null);
     onNotify('success', `Đã đổi tên thư mục "${oldName}" thành "${nextName}".`);
+  };
+
+  const handleDeleteEmptyFolder = async (folderName) => {
+    const cleanName = sanitizeFolderGroupName(folderName);
+    if (!cleanName) return;
+    const ok = await onDeleteFolder?.(cleanName, 'move_to_other');
+    if (!ok) return;
+    if (activeFolderFilter === cleanName) {
+      setActiveFolderFilter('all');
+    }
+    onNotify('success', `Đã xóa thư mục trống "${cleanName}".`);
+  };
+
+  const handleConfirmDeleteNonEmptyFolder = async (mode) => {
+    if (folderSaving || !deleteFolderTarget?.folderName) return;
+    const targetName = sanitizeFolderGroupName(deleteFolderTarget.folderName);
+    if (!targetName) return;
+    const offerCount = deleteFolderTarget.totalOffers || 0;
+    const isOtherFolder = targetName.toLowerCase() === 'khác';
+    const effectiveMode = isOtherFolder ? 'delete_offers' : mode;
+
+    setFolderSaving(true);
+    const ok = await onDeleteFolder?.(targetName, effectiveMode);
+    setFolderSaving(false);
+    if (!ok) return;
+
+    if (activeFolderFilter === targetName) {
+      setActiveFolderFilter('all');
+    }
+    setDeleteFolderTarget(null);
+    onNotify(
+      'success',
+      effectiveMode === 'delete_offers'
+        ? `Đã xóa thư mục "${targetName}" cùng ${offerCount} offer bên trong.`
+        : `Đã xóa thư mục "${targetName}" và chuyển ${offerCount} offer sang "Khác".`
+    );
   };
 
   const handleApplyQuickPaste = async (mode) => {
@@ -591,7 +639,7 @@ export default function CampaignsView({
       dataIndex: 'code',
       key: 'code',
       width: 76,
-      render: (code) => <span className="font-tabular font-semibold text-slate-900">{code}</span>,
+      render: (code) => <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">{code}</span>,
     },
     {
       title: 'Name',
@@ -600,15 +648,15 @@ export default function CampaignsView({
       width: 220,
       render: (name, offer) => (
         <div>
-          <div className={`font-medium ${offer.hidden ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
+          <div className={`font-medium ${offer.hidden ? 'text-slate-400 dark:text-slate-500 line-through' : 'text-slate-900 dark:text-slate-100'}`}>
             {name}
           </div>
           {offer.hidden && (
-            <div className="text-[11px] font-medium text-amber-700 mt-0.5">
+            <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400 mt-0.5">
               Đang ẩn khỏi bảng Chia CAP
             </div>
           )}
-          {offer.note && <div className="text-xs text-slate-500 mt-0.5">{offer.note}</div>}
+          {offer.note && <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{offer.note}</div>}
         </div>
       ),
     },
@@ -619,7 +667,7 @@ export default function CampaignsView({
       align: 'center',
       width: 96,
       render: (openHour, offer) => (
-        <span className="font-tabular font-medium text-slate-700 text-xs whitespace-nowrap">
+        <span className="font-tabular font-medium text-slate-700 dark:text-slate-300 text-xs whitespace-nowrap">
           {openHour || getOfferOpenHour(offer)}
         </span>
       ),
@@ -631,8 +679,8 @@ export default function CampaignsView({
       align: 'center',
       width: 112,
       render: (capHour) => (
-        <span className="inline-flex items-center gap-1 font-tabular font-semibold text-slate-800 text-xs whitespace-nowrap">
-          <Clock className="w-3.5 h-3.5 text-[#2563EB]" aria-hidden="true" />
+        <span className="inline-flex items-center gap-1 font-tabular font-semibold text-slate-800 dark:text-slate-200 text-xs whitespace-nowrap">
+          <Clock className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
           {capHour || '-'}
         </span>
       ),
@@ -643,7 +691,7 @@ export default function CampaignsView({
       key: 'totalCap',
       align: 'right',
       width: 78,
-      render: (val) => <span className="font-tabular font-semibold text-slate-900">{val}</span>,
+      render: (val) => <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">{val}</span>,
     },
     {
       title: 'Điểm/CAP',
@@ -652,7 +700,7 @@ export default function CampaignsView({
       align: 'right',
       width: 96,
       render: (val) => (
-        <span className="font-tabular font-medium text-slate-800 whitespace-nowrap">
+        <span className="font-tabular font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
           {val} point
         </span>
       ),
@@ -663,7 +711,7 @@ export default function CampaignsView({
       align: 'right',
       width: 106,
       render: (_, offer) => (
-        <span className="font-tabular font-semibold text-[#2563EB] whitespace-nowrap">
+        <span className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
           {(Number(offer.totalCap) * Number(offer.pointsPerCap)).toLocaleString('vi-VN')} point
         </span>
       ),
@@ -674,7 +722,7 @@ export default function CampaignsView({
       key: 'condition',
       width: 145,
       render: (cond, offer) => (
-        <span className="text-xs text-slate-600">
+        <span className="text-xs text-slate-600 dark:text-slate-300">
           {offer.eligibilityType === 'exclude_new'
             ? 'Trừ thành viên mới'
             : offer.eligibilityType === 'custom'
@@ -703,7 +751,7 @@ export default function CampaignsView({
             )}
             <span
               className={`text-xs font-medium whitespace-nowrap ${
-                isVisible ? 'text-emerald-700' : 'text-slate-400'
+                isVisible ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'
               }`}
             >
               {isVisible ? 'Đang bật' : 'Đang ẩn'}
@@ -724,7 +772,7 @@ export default function CampaignsView({
               type="text"
               size="small"
               aria-label={`Sửa offer ${offer.code}`}
-              icon={<Pencil className="w-4 h-4 text-slate-600" />}
+              icon={<Pencil className="w-4 h-4 text-slate-600 dark:text-slate-300" />}
               onClick={() => openEditModal(offer)}
             />
             <Popconfirm
@@ -745,7 +793,7 @@ export default function CampaignsView({
             </Popconfirm>
           </div>
         ) : (
-          <span className="text-xs text-slate-400">Chỉ xem</span>
+          <span className="text-xs text-slate-400 dark:text-slate-500">Chỉ xem</span>
         ),
     },
   ];
@@ -758,8 +806,8 @@ export default function CampaignsView({
         key: 'folderGroup',
         width: 126,
         render: (_, offer) => (
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 whitespace-nowrap">
-            <Folder className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+            <Folder className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
             {resolveOfferFolderGroup(offer)}
           </span>
         ),
@@ -799,7 +847,7 @@ export default function CampaignsView({
               allowClear
               className="w-full sm:w-80"
             />
-            <div className="text-xs text-slate-500 font-tabular flex flex-wrap items-center gap-2">
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-tabular flex flex-wrap items-center gap-2">
               <span>
                 {hiddenOfferCount > 0
                   ? `${activeOfferCount}/${campaigns.length} offer đang bật (${hiddenOfferCount} đang ẩn) · ${totalCap} CAP · ${totalPoints.toLocaleString('vi-VN')} point`
@@ -812,7 +860,7 @@ export default function CampaignsView({
             <div
               role="group"
               aria-label="Chế độ hiển thị offer"
-              className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200"
+              className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700"
             >
               <button
                 type="button"
@@ -820,11 +868,11 @@ export default function CampaignsView({
                 onClick={() => setViewMode('grouped')}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   viewMode === 'grouped'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                <FolderOpen className="w-3.5 h-3.5 text-[#2563EB]" aria-hidden="true" />
+                <FolderOpen className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
                 <span>Theo thư mục</span>
               </button>
               <button
@@ -833,8 +881,8 @@ export default function CampaignsView({
                 onClick={() => setViewMode('flat')}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   viewMode === 'flat'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <LayoutList className="w-3.5 h-3.5" aria-hidden="true" />
@@ -852,7 +900,7 @@ export default function CampaignsView({
                   Tạo thư mục
                 </Button>
                 <Button
-                  icon={<Sparkles className="w-4 h-4 text-[#2563EB]" />}
+                  icon={<Sparkles className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />}
                   onClick={() => {
                     setAiError('');
                     setAiSummary('');
@@ -888,8 +936,8 @@ export default function CampaignsView({
         </div>
 
         {/* Folder Group Filter Strip */}
-        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-medium text-slate-500 mr-1 whitespace-nowrap">
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 mr-1 whitespace-nowrap">
             Thư mục:
           </span>
           <button
@@ -899,11 +947,11 @@ export default function CampaignsView({
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer font-tabular ${
               activeFolderFilter === 'all'
                 ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
             }`}
           >
             <span>Tất cả</span>
-            <span className={activeFolderFilter === 'all' ? 'text-blue-100' : 'text-slate-400'}>
+            <span className={activeFolderFilter === 'all' ? 'text-blue-100' : 'text-slate-400 dark:text-slate-500'}>
               {campaigns.length}
             </span>
           </button>
@@ -917,13 +965,13 @@ export default function CampaignsView({
                 onClick={() => setActiveFolderFilter(isActive ? 'all' : group.folderName)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer font-tabular ${
                   isActive
-                    ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#2563EB] font-semibold'
-                    : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    ? 'bg-[#EFF6FF] dark:bg-blue-950/60 text-[#1D4ED8] dark:text-blue-300 border-[#2563EB] dark:border-blue-500 font-semibold'
+                    : 'bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700'
                 }`}
               >
-                <Folder className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#2563EB]' : 'text-slate-400'}`} aria-hidden="true" />
+                <Folder className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#2563EB] dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'}`} aria-hidden="true" />
                 <span>{group.folderName}</span>
-                <span className={isActive ? 'text-[#2563EB]' : 'text-slate-400'}>
+                <span className={isActive ? 'text-[#2563EB] dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'}>
                   {group.totalOffers}
                 </span>
               </button>
@@ -953,9 +1001,9 @@ export default function CampaignsView({
 
       {/* Bulk Selection Bar */}
       {canEdit && selectedRowKeys.length > 0 && (
-        <section className="px-4 py-2.5 rounded-xl bg-[#EFF6FF] border border-blue-200 flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs sm:text-sm font-medium text-slate-800 font-tabular">
-            Đã chọn <strong className="text-[#1D4ED8]">{selectedRowKeys.length}</strong> offer
+        <section className="px-4 py-2.5 rounded-xl bg-[#EFF6FF] dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800/80 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200 font-tabular">
+            Đã chọn <strong className="text-[#1D4ED8] dark:text-blue-400">{selectedRowKeys.length}</strong> offer
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="small" onClick={() => setSelectedRowKeys([])}>
@@ -1013,8 +1061,8 @@ export default function CampaignsView({
       {viewMode === 'grouped' ? (
         displayedFolderGroups.length === 0 ? (
           <section className="cap-card px-5 py-12 text-center flex flex-col items-center justify-center gap-2.5">
-            <FolderOpen className="w-8 h-8 text-slate-300" aria-hidden="true" />
-            <div className="text-sm font-medium text-slate-700">
+            <FolderOpen className="w-8 h-8 text-slate-300 dark:text-slate-600" aria-hidden="true" />
+            <div className="text-sm font-medium text-slate-700 dark:text-slate-300">
               {campaigns.length === 0
                 ? 'Chưa có offer nào. Nhấn "Thêm offer" hoặc "Dán từ Sheet" để bắt đầu.'
                 : 'Không tìm thấy offer phù hợp trong thư mục hoặc từ khóa đang lọc.'}
@@ -1045,7 +1093,7 @@ export default function CampaignsView({
 
               return (
                 <section key={group.folderName} className="cap-card overflow-hidden">
-                  <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div className="px-4 py-3 bg-slate-50/80 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
                     <button
                       type="button"
                       aria-expanded={!isCollapsed}
@@ -1053,19 +1101,19 @@ export default function CampaignsView({
                       className="flex items-center gap-2.5 text-left cursor-pointer group min-w-0"
                     >
                       {isCollapsed ? (
-                        <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
+                        <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
                       ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
+                        <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
                       )}
                       {isCollapsed ? (
-                        <Folder className="w-4 h-4 text-[#2563EB] shrink-0" aria-hidden="true" />
+                        <Folder className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
                       ) : (
-                        <FolderOpen className="w-4 h-4 text-[#2563EB] shrink-0" aria-hidden="true" />
+                        <FolderOpen className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
                       )}
-                      <span className="text-sm font-semibold text-slate-900 group-hover:text-[#1D4ED8] truncate">
+                      <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 group-hover:text-[#1D4ED8] dark:group-hover:text-blue-400 truncate">
                         {group.folderName}
                       </span>
-                      <span className="text-xs text-slate-500 font-tabular whitespace-nowrap">
+                      <span className="text-xs text-slate-500 dark:text-slate-400 font-tabular whitespace-nowrap">
                         {group.activeOffers}/{group.totalOffers} offer đang bật · {group.totalCap} CAP ·{' '}
                         {group.totalPoints.toLocaleString('vi-VN')} point
                       </span>
@@ -1074,23 +1122,60 @@ export default function CampaignsView({
                     {canEdit && (
                       <div className="flex flex-wrap items-center gap-1.5">
                         {group.offers.length > 0 && (
-                          <>
+                          <Button
+                            size="small"
+                            onClick={() => handleToggleFolderSelection(group.offers)}
+                            className="whitespace-nowrap"
+                          >
+                            {allFolderSelected ? 'Bỏ chọn nhóm' : 'Chọn cả nhóm'}
+                          </Button>
+                        )}
+                        {(group.offers.length > 0 ||
+                          persistedCustomFolders.some(
+                            (f) => f.toLowerCase() === group.folderName.toLowerCase()
+                          )) && (
+                          <Button
+                            size="small"
+                            icon={<Pencil className="w-3.5 h-3.5" />}
+                            onClick={() => handleOpenRenameFolder(group.folderName)}
+                            className="whitespace-nowrap"
+                          >
+                            Đổi tên
+                          </Button>
+                        )}
+                        {group.offers.length === 0 ? (
+                          <Popconfirm
+                            title={`Xóa thư mục "${group.folderName}"?`}
+                            description="Thư mục này đang trống và sẽ bị xóa khỏi danh sách."
+                            okText="Xóa"
+                            cancelText="Hủy"
+                            okButtonProps={{ danger: true }}
+                            onConfirm={() => handleDeleteEmptyFolder(group.folderName)}
+                          >
                             <Button
                               size="small"
-                              onClick={() => handleToggleFolderSelection(group.offers)}
+                              danger
+                              icon={<Trash2 className="w-3.5 h-3.5" />}
                               className="whitespace-nowrap"
                             >
-                              {allFolderSelected ? 'Bỏ chọn nhóm' : 'Chọn cả nhóm'}
+                              Xóa thư mục
                             </Button>
-                            <Button
-                              size="small"
-                              icon={<Pencil className="w-3.5 h-3.5" />}
-                              onClick={() => handleOpenRenameFolder(group.folderName)}
-                              className="whitespace-nowrap"
-                            >
-                              Đổi tên
-                            </Button>
-                          </>
+                          </Popconfirm>
+                        ) : (
+                          <Button
+                            size="small"
+                            danger
+                            icon={<Trash2 className="w-3.5 h-3.5" />}
+                            onClick={() =>
+                              setDeleteFolderTarget({
+                                folderName: group.folderName,
+                                totalOffers: group.totalOffers,
+                              })
+                            }
+                            className="whitespace-nowrap"
+                          >
+                            Xóa thư mục
+                          </Button>
                         )}
                         <Button
                           size="small"
@@ -1108,7 +1193,7 @@ export default function CampaignsView({
 
                   {!isCollapsed && (
                     group.offers.length === 0 ? (
-                      <div className="px-4 py-6 text-center text-xs text-slate-500">
+                      <div className="px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
                         Thư mục "{group.folderName}" chưa có offer nào. Bạn có thể tích chọn offer ở thư mục khác rồi bấm "Chuyển thư mục" hoặc bấm "Thêm vào nhóm".
                       </div>
                     ) : (
@@ -1117,7 +1202,7 @@ export default function CampaignsView({
                           dataSource={group.offers}
                           columns={columns}
                           rowKey="id"
-                          rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 opacity-65' : '')}
+                          rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
                           rowSelection={
                             canEdit
                               ? {
@@ -1145,7 +1230,7 @@ export default function CampaignsView({
             dataSource={filteredOffers}
             columns={flatColumns}
             rowKey="id"
-            rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 opacity-65' : '')}
+            rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
             rowSelection={
               canEdit
                 ? {
@@ -1228,8 +1313,8 @@ export default function CampaignsView({
               onClick={() => form.setFieldValue('folderGroup', '')}
               className={`px-2 py-0.5 rounded border text-xs cursor-pointer transition-colors ${
                 !sanitizeFolderGroupName(formFolderGroupValue)
-                  ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8] font-semibold'
-                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                  ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 font-semibold'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
               }`}
             >
               Tự động theo tên
@@ -1243,8 +1328,8 @@ export default function CampaignsView({
                   onClick={() => form.setFieldValue('folderGroup', folderName)}
                   className={`px-2 py-0.5 rounded border text-xs cursor-pointer transition-colors ${
                     active
-                      ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8] font-semibold'
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 font-semibold'
+                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
                   }`}
                 >
                   {folderName}
@@ -1340,15 +1425,18 @@ export default function CampaignsView({
             : `Chuyển ${selectedRowKeys.length} offer vào thư mục`
         }
         open={folderModalOpen}
-        onCancel={() => setFolderModalOpen(false)}
+        onCancel={() => {
+          if (!folderSaving) setFolderModalOpen(false);
+        }}
         onOk={handleConfirmFolderModal}
+        confirmLoading={folderSaving}
         okText={folderModalMode === 'create' ? 'Tạo thư mục' : 'Chuyển thư mục'}
         cancelText="Hủy"
         width={460}
       >
         <div className="py-2 flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="offer-folder-name-input" className="text-xs font-medium text-slate-700">
+            <label htmlFor="offer-folder-name-input" className="text-xs font-medium text-slate-700 dark:text-slate-200">
               {folderModalMode === 'create'
                 ? 'Nhập tên thư mục mới (vd: Group 47, Group 13, Khác):'
                 : 'Chọn thư mục có sẵn hoặc nhập tên thư mục mới:'}
@@ -1370,8 +1458,8 @@ export default function CampaignsView({
                 onClick={() => setTargetFolderValue('')}
                 className={`px-2.5 py-1 text-xs rounded border cursor-pointer transition-colors ${
                   !sanitizeFolderGroupName(targetFolderValue)
-                    ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8] font-semibold'
-                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                    ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 font-semibold'
+                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                 }`}
               >
                 Tự phân loại theo tên offer
@@ -1386,8 +1474,8 @@ export default function CampaignsView({
                   onClick={() => setTargetFolderValue(folderName)}
                   className={`px-2.5 py-1 text-xs rounded border cursor-pointer transition-colors ${
                     active
-                      ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8] font-semibold'
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 font-semibold'
+                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
                   }`}
                 >
                   {folderName}
@@ -1402,14 +1490,17 @@ export default function CampaignsView({
       <Modal
         title={`Đổi tên thư mục "${renameModalFolder || ''}"`}
         open={Boolean(renameModalFolder)}
-        onCancel={() => setRenameModalFolder(null)}
+        onCancel={() => {
+          if (!folderSaving) setRenameModalFolder(null);
+        }}
         onOk={handleConfirmRenameFolder}
+        confirmLoading={folderSaving}
         okText="Lưu tên mới"
         cancelText="Hủy"
         width={420}
       >
         <div className="py-2 flex flex-col gap-2">
-          <label htmlFor="rename-folder-input" className="text-xs font-medium text-slate-700">
+          <label htmlFor="rename-folder-input" className="text-xs font-medium text-slate-700 dark:text-slate-200">
             Tên thư mục mới (nếu trùng tên thư mục đã có, các offer sẽ được gộp chung):
           </label>
           <Input
@@ -1420,6 +1511,57 @@ export default function CampaignsView({
             maxLength={60}
             placeholder="Nhập tên thư mục mới..."
           />
+        </div>
+      </Modal>
+
+      {/* Delete Non-Empty Folder Modal */}
+      <Modal
+        title={`Xóa thư mục "${deleteFolderTarget?.folderName || ''}"`}
+        open={Boolean(deleteFolderTarget)}
+        onCancel={() => {
+          if (!folderSaving) setDeleteFolderTarget(null);
+        }}
+        footer={[
+          <Button
+            key="cancel"
+            disabled={folderSaving}
+            onClick={() => setDeleteFolderTarget(null)}
+          >
+            Hủy
+          </Button>,
+          ...(deleteFolderTarget?.folderName?.toLowerCase() !== 'khác'
+            ? [
+                <Button
+                  key="move"
+                  loading={folderSaving}
+                  onClick={() => handleConfirmDeleteNonEmptyFolder('move_to_other')}
+                >
+                  Chỉ xóa thư mục (chuyển sang "Khác")
+                </Button>,
+              ]
+            : []),
+          <Button
+            key="delete_all"
+            type="primary"
+            danger
+            loading={folderSaving}
+            onClick={() => handleConfirmDeleteNonEmptyFolder('delete_offers')}
+          >
+            Xóa thư mục &amp; {deleteFolderTarget?.totalOffers || 0} offer
+          </Button>,
+        ]}
+        width={520}
+      >
+        <div className="py-2 flex flex-col gap-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+          <p className="m-0">
+            Thư mục <strong className="text-slate-900 dark:text-slate-100">{deleteFolderTarget?.folderName}</strong> hiện đang chứa{' '}
+            <strong className="font-tabular text-slate-900 dark:text-slate-100">{deleteFolderTarget?.totalOffers || 0}</strong> offer.
+          </p>
+          <p className="m-0">
+            {deleteFolderTarget?.folderName?.toLowerCase() === 'khác'
+              ? 'Xác nhận sẽ xóa toàn bộ các offer đang nằm trong thư mục "Khác" khỏi Kho offer.'
+              : 'Bạn có thể chỉ xóa thư mục (các offer sẽ được chuyển về nhóm "Khác") hoặc xóa luôn cả thư mục lẫn toàn bộ offer bên trong.'}
+          </p>
         </div>
       </Modal>
 
@@ -1452,9 +1594,9 @@ export default function CampaignsView({
         ]}
       >
         <div className="flex flex-col gap-3 py-1">
-          <p className="text-xs sm:text-sm text-slate-600 m-0">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 m-0">
             Copy trực tiếp các dòng từ Google Sheets hoặc Excel theo thứ tự cột:{' '}
-            <strong className="text-slate-900">ID | Name | Giờ CAP chung | Tổng CAP | Điểm/CAP</strong>{' '}
+            <strong className="text-slate-900 dark:text-slate-100">ID | Name | Giờ CAP chung | Tổng CAP | Điểm/CAP</strong>{' '}
             (hoặc chỉ 2 cột ID | Name, các thông số khác sẽ giữ theo offer cũ hoặc mặc định).
           </p>
 
@@ -1472,16 +1614,16 @@ export default function CampaignsView({
 
           {pastePreview?.ok && (
             <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 font-tabular">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300 font-tabular">
                 <span>
-                  Nhận diện <strong className="text-slate-900">{pastePreview.offers.length}</strong> offer hợp lệ
+                  Nhận diện <strong className="text-slate-900 dark:text-slate-100">{pastePreview.offers.length}</strong> offer hợp lệ
                   {' · '}
-                  <strong className="text-[#2563EB]">{pastePreview.matchedCount}</strong> trùng ID (sẽ cập nhật)
+                  <strong className="text-[#2563EB] dark:text-blue-400">{pastePreview.matchedCount}</strong> trùng ID (sẽ cập nhật)
                   {' · '}
-                  <strong className="text-emerald-700">{pastePreview.newCount}</strong> thêm mới
+                  <strong className="text-emerald-700 dark:text-emerald-400">{pastePreview.newCount}</strong> thêm mới
                 </span>
                 {pastePreview.skippedCount > 0 && (
-                  <span className="text-amber-700">Bỏ qua {pastePreview.skippedCount} dòng thiếu dữ liệu</span>
+                  <span className="text-amber-700 dark:text-amber-400">Bỏ qua {pastePreview.skippedCount} dòng thiếu dữ liệu</span>
                 )}
               </div>
 
@@ -1496,7 +1638,7 @@ export default function CampaignsView({
                     title: 'ID',
                     dataIndex: 'code',
                     width: 80,
-                    render: (v) => <span className="font-tabular font-semibold text-slate-900">{v}</span>,
+                    render: (v) => <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">{v}</span>,
                   },
                   {
                     title: 'Name',
@@ -1539,7 +1681,7 @@ export default function CampaignsView({
                     render: (_, row) => (
                       <span
                         className={`text-xs font-semibold ${
-                          row.isExistingMatch ? 'text-[#2563EB]' : 'text-emerald-700'
+                          row.isExistingMatch ? 'text-[#2563EB] dark:text-blue-400' : 'text-emerald-700 dark:text-emerald-400'
                         }`}
                       >
                         {row.isExistingMatch ? 'Cập nhật' : 'Thêm mới'}
@@ -1565,7 +1707,7 @@ export default function CampaignsView({
       >
         <div className="py-2 flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-slate-700">
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
               Giờ mở offer (để trống nếu giữ nguyên từng offer):
             </span>
             <Input
@@ -1581,8 +1723,8 @@ export default function CampaignsView({
                   onClick={() => setBulkOpenHour(preset)}
                   className={`px-2.5 py-1 text-xs font-tabular font-medium rounded border cursor-pointer transition-colors ${
                     bulkOpenHour === preset
-                      ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8]'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300'
+                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
                   }`}
                 >
                   {preset}
@@ -1592,9 +1734,9 @@ export default function CampaignsView({
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-slate-700">
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
               Giờ CAP chung áp dụng cho{' '}
-              <strong className="font-tabular text-slate-900">{selectedRowKeys.length}</strong> offer đã chọn:
+              <strong className="font-tabular text-slate-900 dark:text-slate-100">{selectedRowKeys.length}</strong> offer đã chọn:
             </span>
             <Input
               value={bulkCapHour}
@@ -1610,8 +1752,8 @@ export default function CampaignsView({
                   onClick={() => setBulkCapHour(preset)}
                   className={`px-2.5 py-1 text-xs font-tabular font-medium rounded border cursor-pointer transition-colors ${
                     bulkCapHour === preset
-                      ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8]'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300'
+                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
                   }`}
                 >
                   {preset}
@@ -1663,13 +1805,13 @@ export default function CampaignsView({
             }}
           />
 
-          <p className="text-xs sm:text-sm text-slate-600 m-0">
-            Dán trực tiếp tin nhắn giao kèo bằng tiếng Việt và/hoặc dán ảnh (<kbd className="px-1 py-0.5 bg-slate-100 rounded border border-slate-300 text-[11px]">Ctrl+V</kbd>) hoặc chọn ảnh chụp bảng Offer để AI tự tách mã, số CAP, điểm và điều kiện cho bạn kiểm tra trước khi lưu.
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 m-0">
+            Dán trực tiếp tin nhắn giao kèo bằng tiếng Việt và/hoặc dán ảnh (<kbd className="px-1 py-0.5 bg-slate-100 dark:bg-slate-800 rounded border border-slate-300 dark:border-slate-600 text-[11px]">Ctrl+V</kbd>) hoặc chọn ảnh chụp bảng Offer để AI tự tách mã, số CAP, điểm và điều kiện cho bạn kiểm tra trước khi lưu.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="md:col-span-2 flex flex-col gap-1.5">
-              <label htmlFor="ai-offer-text-input" className="text-xs font-medium text-slate-700">
+              <label htmlFor="ai-offer-text-input" className="text-xs font-medium text-slate-700 dark:text-slate-200">
                 Tin nhắn / mô tả Offer (không bắt buộc nếu có ảnh)
               </label>
               <Input.TextArea
@@ -1683,9 +1825,9 @@ export default function CampaignsView({
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-slate-700">Ảnh chụp bảng Offer</span>
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-200">Ảnh chụp bảng Offer</span>
               {aiImageDataUrl ? (
-                <div className="relative rounded-lg border border-slate-200 bg-slate-50 p-1.5 flex flex-col items-center gap-1.5">
+                <div className="relative rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-1.5 flex flex-col items-center gap-1.5">
                   <img
                     src={aiImageDataUrl}
                     alt="Ảnh bảng Offer"
@@ -1705,11 +1847,11 @@ export default function CampaignsView({
                 <button
                   type="button"
                   onClick={() => aiImageInputRef.current?.click()}
-                  className="h-full min-h-[112px] rounded-lg border border-dashed border-slate-300 hover:border-[#2563EB] hover:bg-blue-50/40 bg-slate-50 flex flex-col items-center justify-center gap-1.5 text-xs text-slate-600 cursor-pointer transition-colors p-3 text-center"
+                  className="h-full min-h-[112px] rounded-lg border border-dashed border-slate-300 dark:border-slate-600 hover:border-[#2563EB] dark:hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-950/40 bg-slate-50 dark:bg-slate-800/60 flex flex-col items-center justify-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer transition-colors p-3 text-center"
                 >
-                  <ImagePlus className="w-5 h-5 text-[#2563EB]" aria-hidden="true" />
+                  <ImagePlus className="w-5 h-5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
                   <span className="font-medium">Chọn ảnh hoặc Ctrl+V</span>
-                  <span className="text-[11px] text-slate-400">PNG / JPG / WebP (&le; 3.5MB)</span>
+                  <span className="text-[11px] text-slate-400 dark:text-slate-500">PNG / JPG / WebP (&le; 3.5MB)</span>
                 </button>
               )}
             </div>
@@ -1725,7 +1867,7 @@ export default function CampaignsView({
               Phân tích bằng AI
             </Button>
             {aiSummary && (
-              <span className="text-xs text-emerald-700 font-medium">{aiSummary}</span>
+              <span className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">{aiSummary}</span>
             )}
           </div>
 
@@ -1733,8 +1875,8 @@ export default function CampaignsView({
 
           {aiExtractedOffers.length > 0 && (
             <div className="flex flex-col gap-2">
-              <div className="text-xs text-slate-600 font-tabular">
-                AI nhận diện <strong className="text-slate-900">{aiExtractedOffers.length}</strong> offer — kiểm tra và chỉnh lại nhanh nếu cần trước khi lưu:
+              <div className="text-xs text-slate-600 dark:text-slate-300 font-tabular">
+                AI nhận diện <strong className="text-slate-900 dark:text-slate-100">{aiExtractedOffers.length}</strong> offer — kiểm tra và chỉnh lại nhanh nếu cần trước khi lưu:
               </div>
               <Table
                 dataSource={aiExtractedOffers}
@@ -1864,7 +2006,7 @@ export default function CampaignsView({
                     render: (_, row) => (
                       <span
                         className={`text-xs font-semibold ${
-                          row.isExistingMatch ? 'text-[#2563EB]' : 'text-emerald-700'
+                          row.isExistingMatch ? 'text-[#2563EB] dark:text-blue-400' : 'text-emerald-700 dark:text-emerald-400'
                         }`}
                       >
                         {row.isExistingMatch ? 'Cập nhật' : 'Thêm mới'}

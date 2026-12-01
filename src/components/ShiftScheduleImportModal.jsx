@@ -38,7 +38,7 @@ function GoogleSignInButton({ onClick, loading, label = 'Sign in with Google' })
       type="button"
       onClick={onClick}
       disabled={loading}
-      className="inline-flex items-center gap-2.5 h-10 px-4 rounded-md bg-white border border-slate-300 text-slate-800 text-sm font-medium shadow-xs hover:bg-slate-50 hover:border-slate-400 active:bg-slate-100 disabled:opacity-60 cursor-pointer transition-colors"
+      className="inline-flex items-center gap-2.5 h-10 px-4 rounded-md bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 text-sm font-medium shadow-xs hover:bg-slate-50 dark:hover:bg-slate-800 hover:border-slate-400 dark:hover:border-slate-500 active:bg-slate-100 dark:active:bg-slate-800 disabled:opacity-60 cursor-pointer transition-colors"
     >
       <svg className="w-4.5 h-4.5 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
         <path
@@ -427,13 +427,13 @@ export default function ShiftScheduleImportModal({
       width={980}
       title={
         <div className="flex items-center gap-2">
-          <FileSpreadsheet className="w-5 h-5 text-[#2563EB]" aria-hidden="true" />
+          <FileSpreadsheet className="w-5 h-5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
           <span>Nhập lịch ca từng tháng – {activeGroup?.name}</span>
         </div>
       }
       footer={
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <span className="text-xs text-slate-500 text-left">
+          <span className="text-xs text-slate-500 dark:text-slate-400 text-left">
             Mẹo: Bạn có thể chọn lần lượt từng tab tháng (vd: Tháng 11/2026, Tháng 12/2026...) và bấm Lưu để cộng dồn vào lịch nhóm.
           </span>
           <div className="flex items-center gap-2">
@@ -454,7 +454,7 @@ export default function ShiftScheduleImportModal({
     >
       <div className="flex flex-col gap-4 mt-2">
         {/* Source Selector */}
-        <div className="flex flex-wrap items-center gap-2 p-1 bg-slate-100 rounded-lg border border-slate-200 w-fit">
+        <div className="flex flex-wrap items-center gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 w-fit">
           <button
             type="button"
             onClick={() => {
@@ -464,7 +464,7 @@ export default function ShiftScheduleImportModal({
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold cursor-pointer transition-colors ${
               sourceTab === 'google'
                 ? 'bg-[#2563EB] text-white shadow-xs'
-                : 'text-slate-700 hover:bg-white/80'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-700/70'
             }`}
           >
             <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -487,7 +487,7 @@ export default function ShiftScheduleImportModal({
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold cursor-pointer transition-colors ${
               sourceTab === 'excel'
                 ? 'bg-[#2563EB] text-white shadow-xs'
-                : 'text-slate-700 hover:bg-white/80'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-700/70'
             }`}
           >
             <Upload className="w-3.5 h-3.5" aria-hidden="true" />
@@ -502,7 +502,7 @@ export default function ShiftScheduleImportModal({
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold cursor-pointer transition-colors ${
               sourceTab === 'paste'
                 ? 'bg-[#2563EB] text-white shadow-xs'
-                : 'text-slate-700 hover:bg-white/80'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-700/70'
             }`}
           >
             <ClipboardPaste className="w-3.5 h-3.5" aria-hidden="true" />
@@ -512,12 +512,12 @@ export default function ShiftScheduleImportModal({
 
         {/* Tab 1: Google Sheets */}
         {sourceTab === 'google' && (
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-col gap-3">
+          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               {hasGoogleToken && googleUser ? (
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300 font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                     Đã kết nối Google: {googleUser.email || googleUser.displayName}
                   </span>
                   <Button size="small" onClick={handleGoogleSignIn} loading={signingInGoogle}>
@@ -534,7 +534,7 @@ export default function ShiftScheduleImportModal({
               ) : (
                 <div className="flex flex-wrap items-center gap-3">
                   <GoogleSignInButton onClick={handleGoogleSignIn} loading={signingInGoogle} />
-                  <span className="text-xs text-slate-500">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
                     Đăng nhập bằng đúng tài khoản Google có quyền xem file Google Sheets của nhóm.
                   </span>
                 </div>
@@ -563,11 +563,11 @@ export default function ShiftScheduleImportModal({
 
         {/* Tab 2: Excel Upload */}
         {sourceTab === 'excel' && (
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-slate-600">
+          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-slate-600 dark:text-slate-300">
               Từ Google Sheets chọn <strong>Tệp → Tải xuống → Microsoft Excel (.xlsx)</strong> rồi chọn file tại đây để nạp lần lượt từng tab tháng.
               {excelFileName && (
-                <span className="ml-2 font-semibold text-slate-900">Đang mở: {excelFileName}</span>
+                <span className="ml-2 font-semibold text-slate-900 dark:text-slate-100">Đang mở: {excelFileName}</span>
               )}
             </div>
             <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold cursor-pointer transition-colors">
@@ -585,13 +585,13 @@ export default function ShiftScheduleImportModal({
 
         {/* Tab 3: Copy-Paste */}
         {sourceTab === 'paste' && (
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
+          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-slate-600">
+              <span className="text-xs text-slate-600 dark:text-slate-300">
                 Bôi đen bảng từ Google Sheets (bao gồm hàng ngày <code className="font-mono">1-Nov, 2-Nov...</code> và cột tên) rồi dán vào đây:
               </span>
               <div className="flex items-center gap-2">
-                <label htmlFor="paste-month-input" className="text-xs font-medium text-slate-700">
+                <label htmlFor="paste-month-input" className="text-xs font-medium text-slate-700 dark:text-slate-300">
                   Tháng áp dụng:
                 </label>
                 <Input
@@ -622,7 +622,7 @@ export default function ShiftScheduleImportModal({
         {/* Month Tabs Selector (for Google Sheets & Excel multi-tab workbooks) */}
         {(sourceTab === 'google' || sourceTab === 'excel') && sheetTabs.length > 0 && (
           <div className="flex flex-col gap-1.5">
-            <div className="text-xs font-semibold text-slate-700 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="truncate">
                   Chọn tab tháng để xem &amp; lưu ({spreadsheetTitle}):
@@ -633,8 +633,8 @@ export default function ShiftScheduleImportModal({
                     onClick={() => setOnlyMonthTabs((prev) => !prev)}
                     className={`px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer transition-colors shrink-0 ${
                       onlyMonthTabs
-                        ? 'bg-blue-50 text-[#1D4ED8] border-blue-200'
-                        : 'bg-white text-slate-600 border-slate-300 hover:border-slate-400'
+                        ? 'bg-blue-50 dark:bg-blue-950/60 text-[#1D4ED8] dark:text-blue-300 border-blue-200 dark:border-blue-800/70'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:border-slate-400 dark:hover:border-slate-500'
                     }`}
                   >
                     {onlyMonthTabs
@@ -644,10 +644,10 @@ export default function ShiftScheduleImportModal({
                 )}
               </div>
               {loadingSheetRows && (
-                <span className="text-[#2563EB] font-normal shrink-0">Đang tải dữ liệu tab...</span>
+                <span className="text-[#2563EB] dark:text-blue-400 font-normal shrink-0">Đang tải dữ liệu tab...</span>
               )}
             </div>
-            <div className="max-h-28 overflow-y-auto p-2 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap gap-1.5 cap-table-scroll">
+            <div className="max-h-28 overflow-y-auto p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex flex-wrap gap-1.5 cap-table-scroll">
               {visibleSheetTabs.map((tab) => {
                 const isSelected = selectedTabKey === tab.key;
                 const isImported = Boolean(importedTabsMap[tab.key]);
@@ -664,8 +664,8 @@ export default function ShiftScheduleImportModal({
                       isSelected
                         ? 'bg-[#2563EB] text-white border-[#2563EB]'
                         : isImported
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
-                        : 'bg-white text-slate-700 border-slate-300 hover:border-[#2563EB]'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800/70 hover:bg-emerald-100 dark:hover:bg-emerald-950/70'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:border-[#2563EB] dark:hover:border-blue-400'
                     }`}
                   >
                     <span>{tab.title}</span>
@@ -685,7 +685,7 @@ export default function ShiftScheduleImportModal({
 
         {/* Parsed Preview & Member Mapping */}
         {parsedResult?.ok && (
-          <div className="flex flex-col gap-3 border-t border-slate-200 pt-3">
+          <div className="flex flex-col gap-3 border-t border-slate-200 dark:border-slate-700/80 pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <Tag color="blue" className="m-0 font-tabular font-semibold">
@@ -695,7 +695,7 @@ export default function ShiftScheduleImportModal({
                   Khớp {parsedResult.matchedRows.length}/{members.length} thành viên nhóm
                 </Tag>
                 {parsedResult.ignoredOtherRows.length > 0 && (
-                  <span className="text-slate-500">
+                  <span className="text-slate-500 dark:text-slate-400">
                     (Đã lọc bỏ {parsedResult.ignoredOtherRows.length} người ngoài nhóm)
                   </span>
                 )}
@@ -714,15 +714,15 @@ export default function ShiftScheduleImportModal({
             {/* Unmatched group member manual linker */}
             {parsedResult.unmatchedGroupMembers.length > 0 &&
               parsedResult.ignoredOtherRows.length > 0 && (
-                <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200 flex flex-col gap-2">
-                  <div className="text-xs font-semibold text-amber-900 flex items-center gap-1.5">
+                <div className="p-3 rounded-lg bg-amber-50/70 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 flex flex-col gap-2">
+                  <div className="text-xs font-semibold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
                     <Users className="w-3.5 h-3.5" aria-hidden="true" />
                     Có {parsedResult.unmatchedGroupMembers.length} thành viên trong nhóm chưa tự khớp tên với Sheet (chọn 1 lần, các tháng sau tự nhớ):
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {parsedResult.unmatchedGroupMembers.map((mem) => (
                       <div key={mem.id} className="flex items-center gap-2 text-xs">
-                        <span className="font-semibold text-slate-800 w-28 truncate">{mem.name}:</span>
+                        <span className="font-semibold text-slate-800 dark:text-slate-200 w-28 truncate">{mem.name}:</span>
                         <Select
                           size="small"
                           showSearch
@@ -742,11 +742,11 @@ export default function ShiftScheduleImportModal({
               )}
 
             {/* Preview Matrix */}
-            <div className="border border-slate-200 rounded-lg overflow-auto max-h-64 cap-table-scroll bg-white relative">
+            <div className="border border-slate-200 dark:border-slate-700 rounded-lg overflow-auto max-h-64 cap-table-scroll bg-white dark:bg-slate-900 relative">
               <table className="w-full text-xs border-separate border-spacing-0">
                 <thead>
                   <tr>
-                    <th className="text-left px-3 py-2 border-b border-r border-slate-200 font-semibold text-slate-700 sticky left-0 top-0 z-30 bg-slate-50 min-w-[185px] w-[185px] shadow-[2px_0_4px_-2px_rgba(15,23,42,0.12)]">
+                    <th className="text-left px-3 py-2 border-b border-r border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200 sticky left-0 top-0 z-30 bg-slate-50 dark:bg-slate-800 min-w-[185px] w-[185px] shadow-[2px_0_4px_-2px_rgba(15,23,42,0.12)] dark:shadow-[2px_0_4px_-2px_rgba(0,0,0,0.45)]">
                       Thành viên (Nhóm ↔ Sheet)
                     </th>
                     {previewDates.map((d) => {
@@ -755,8 +755,10 @@ export default function ShiftScheduleImportModal({
                       return (
                         <th
                           key={d}
-                          className={`px-2 py-2 border-b border-r border-slate-200 text-center font-tabular whitespace-nowrap sticky top-0 z-20 ${
-                            isIncluded ? 'text-slate-800 bg-slate-50' : 'text-slate-400 bg-slate-100'
+                          className={`px-2 py-2 border-b border-r border-slate-200 dark:border-slate-700 text-center font-tabular whitespace-nowrap sticky top-0 z-20 ${
+                            isIncluded
+                              ? 'text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-800'
+                              : 'text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800/50'
                           }`}
                         >
                           {day}/{mo}
@@ -768,11 +770,11 @@ export default function ShiftScheduleImportModal({
                 <tbody>
                   {parsedResult.matchedRows.map((row) => (
                     <tr key={row.memberId} className="group">
-                      <td className="px-3 py-1.5 border-b border-r border-slate-200 sticky left-0 z-10 bg-white group-hover:bg-slate-50 min-w-[185px] w-[185px] shadow-[2px_0_4px_-2px_rgba(15,23,42,0.12)]">
-                        <div className="font-semibold text-slate-900 truncate max-w-[165px]">
+                      <td className="px-3 py-1.5 border-b border-r border-slate-200 dark:border-slate-700 sticky left-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 min-w-[185px] w-[185px] shadow-[2px_0_4px_-2px_rgba(15,23,42,0.12)] dark:shadow-[2px_0_4px_-2px_rgba(0,0,0,0.45)]">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[165px]">
                           {row.memberName}
                         </div>
-                        <div className="text-[11px] text-slate-500 truncate max-w-[165px]">
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[165px]">
                           {row.sheetName}
                         </div>
                       </td>
@@ -784,8 +786,10 @@ export default function ShiftScheduleImportModal({
                         return (
                           <td
                             key={d}
-                            className={`px-1.5 py-1.5 border-b border-r border-slate-100 text-center font-tabular whitespace-nowrap ${
-                              !isIncluded ? 'bg-slate-50' : 'bg-white group-hover:bg-slate-50/70'
+                            className={`px-1.5 py-1.5 border-b border-r border-slate-100 dark:border-slate-800 text-center font-tabular whitespace-nowrap ${
+                              !isIncluded
+                                ? 'bg-slate-50 dark:bg-slate-800/40'
+                                : 'bg-white dark:bg-slate-900 group-hover:bg-slate-50/70 dark:group-hover:bg-slate-800/60'
                             }`}
                           >
                             <span
@@ -793,8 +797,8 @@ export default function ShiftScheduleImportModal({
                                 !isIncluded ? 'opacity-45' : ''
                               } ${
                                 isOff
-                                  ? 'text-slate-400 bg-slate-100'
-                                  : 'text-[#1D4ED8] bg-blue-50 border border-blue-200'
+                                  ? 'text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800'
+                                  : 'text-[#1D4ED8] dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800/70'
                               }`}
                             >
                               {label}
@@ -808,7 +812,7 @@ export default function ShiftScheduleImportModal({
                     <tr>
                       <td
                         colSpan={previewDates.length + 1}
-                        className="px-4 py-6 text-center text-slate-500"
+                        className="px-4 py-6 text-center text-slate-500 dark:text-slate-400"
                       >
                         Chưa khớp được thành viên nào trong tab này với danh sách {activeGroup?.name}.
                       </td>

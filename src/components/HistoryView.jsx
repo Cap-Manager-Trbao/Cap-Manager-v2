@@ -99,8 +99,8 @@ export default function HistoryView({
       width: 130,
       render: (date, rec) => (
         <div>
-          <div className="font-tabular font-semibold text-slate-900">{date}</div>
-          <div className="text-[11px] text-slate-400 font-tabular">
+          <div className="font-tabular font-semibold text-slate-900 dark:text-slate-100">{date}</div>
+          <div className="text-[11px] text-slate-400 dark:text-slate-500 font-tabular">
             {new Date(rec.savedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
           </div>
         </div>
@@ -111,7 +111,7 @@ export default function HistoryView({
       dataIndex: 'note',
       key: 'note',
       minWidth: 180,
-      render: (note) => <span className="text-slate-700 text-sm">{note || '—'}</span>,
+      render: (note) => <span className="text-slate-700 dark:text-slate-300 text-sm">{note || '—'}</span>,
     },
     {
       title: 'Offer',
@@ -119,7 +119,7 @@ export default function HistoryView({
       align: 'right',
       width: 90,
       render: (_, rec) => (
-        <span className="font-tabular text-slate-700">{rec.campaigns?.length || 0}</span>
+        <span className="font-tabular text-slate-700 dark:text-slate-300">{rec.campaigns?.length || 0}</span>
       ),
     },
     {
@@ -128,7 +128,7 @@ export default function HistoryView({
       align: 'right',
       width: 100,
       render: (_, rec) => (
-        <span className="font-tabular font-semibold text-slate-900">
+        <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">
           {rec.stats?.assignedTotalCap || 0}
         </span>
       ),
@@ -139,7 +139,7 @@ export default function HistoryView({
       align: 'right',
       width: 135,
       render: (_, rec) => (
-        <span className="font-tabular font-semibold text-[#2563EB] whitespace-nowrap">
+        <span className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
           {(rec.stats?.assignedTotalPoints || 0).toLocaleString('vi-VN')} point
         </span>
       ),
@@ -150,7 +150,7 @@ export default function HistoryView({
       align: 'right',
       width: 175,
       render: (_, rec) => (
-        <span className="font-tabular text-xs text-slate-600 whitespace-nowrap">
+        <span className="font-tabular text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
           CAP: {rec.stats?.capSpread ?? 0} · {rec.stats?.pointSpread ?? 0} point
         </span>
       ),
@@ -215,10 +215,10 @@ export default function HistoryView({
     <div className="flex flex-col gap-5">
       <section className="cap-card p-4 sm:p-5">
         <div className="mb-4">
-          <h2 className="text-base font-semibold text-slate-900 m-0">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
             Lịch sử phân chia CAP theo ngày
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5 mb-0">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
             Xem lại các ngày đã chia, mở lại bảng phân chia để chỉnh sửa, sao chép danh sách offer sang hôm nay hoặc xuất Excel trực tiếp.
           </p>
         </div>
@@ -283,28 +283,28 @@ export default function HistoryView({
       >
         {inspectRecord && (
           <div className="flex flex-col gap-4 pt-2">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 text-xs">
               <div>
-                <div className="text-slate-500">Tổng offer</div>
-                <div className="font-tabular font-bold text-sm text-slate-900 mt-0.5">
+                <div className="text-slate-500 dark:text-slate-400">Tổng offer</div>
+                <div className="font-tabular font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
                   {inspectRecord.campaigns?.length || 0}
                 </div>
               </div>
               <div>
-                <div className="text-slate-500">Tổng CAP</div>
-                <div className="font-tabular font-bold text-sm text-slate-900 mt-0.5">
+                <div className="text-slate-500 dark:text-slate-400">Tổng CAP</div>
+                <div className="font-tabular font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
                   {inspectRecord.stats?.assignedTotalCap || 0}
                 </div>
               </div>
               <div>
-                <div className="text-slate-500">Tổng điểm</div>
-                <div className="font-tabular font-bold text-sm text-[#2563EB] mt-0.5">
+                <div className="text-slate-500 dark:text-slate-400">Tổng điểm</div>
+                <div className="font-tabular font-bold text-sm text-[#2563EB] dark:text-blue-400 mt-0.5">
                   {(inspectRecord.stats?.assignedTotalPoints || 0).toLocaleString('vi-VN')} point
                 </div>
               </div>
               <div>
-                <div className="text-slate-500">Chênh lệch CAP / Điểm</div>
-                <div className="font-tabular font-bold text-sm text-slate-900 mt-0.5">
+                <div className="text-slate-500 dark:text-slate-400">Chênh lệch CAP / Điểm</div>
+                <div className="font-tabular font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
                   {inspectRecord.stats?.capSpread ?? 0} / {inspectRecord.stats?.pointSpread ?? 0} point
                 </div>
               </div>
@@ -358,7 +358,7 @@ export default function HistoryView({
                     return (
                       <span
                         className={`font-tabular ${
-                          val > 0 ? 'font-semibold text-slate-900' : 'text-slate-300'
+                          val > 0 ? 'font-semibold text-slate-900 dark:text-slate-100' : 'text-slate-300 dark:text-slate-600'
                         }`}
                       >
                         {val}
@@ -370,14 +370,14 @@ export default function HistoryView({
               summary={() =>
                 inspectStats ? (
                   <Table.Summary>
-                    <Table.Summary.Row className="bg-[#EFF6FF] font-semibold">
-                      <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A]">
+                    <Table.Summary.Row className="bg-[#EFF6FF] dark:bg-blue-950/35 font-semibold">
+                      <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A] dark:text-slate-100">
                         TỔNG CAP
                       </Table.Summary.Cell>
-                      <Table.Summary.Cell index={2} align="right" className="font-tabular font-bold text-[#0F172A]">
+                      <Table.Summary.Cell index={2} align="right" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
                         {inspectStats.assignedTotalCap}
                       </Table.Summary.Cell>
-                      <Table.Summary.Cell index={3} align="right" className="text-slate-400">
+                      <Table.Summary.Cell index={3} align="right" className="text-slate-400 dark:text-slate-500">
                         -
                       </Table.Summary.Cell>
                       {(inspectRecord.members || []).map((m, idx) => {
@@ -387,25 +387,25 @@ export default function HistoryView({
                             key={m.id}
                             index={4 + idx}
                             align="center"
-                            className="font-tabular font-bold text-[#0F172A]"
+                            className="font-tabular font-bold text-[#0F172A] dark:text-slate-100"
                           >
                             {mStat ? mStat.totalCap : 0}
                           </Table.Summary.Cell>
                         );
                       })}
                     </Table.Summary.Row>
-                    <Table.Summary.Row className="bg-slate-50 font-semibold">
-                      <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700">
+                    <Table.Summary.Row className="bg-slate-50 dark:bg-slate-800/70 font-semibold">
+                      <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700 dark:text-slate-300">
                         TỔNG ĐIỂM
                       </Table.Summary.Cell>
                       <Table.Summary.Cell
                         index={2}
                         align="right"
-                        className="font-tabular font-bold text-[#2563EB] whitespace-nowrap"
+                        className="font-tabular font-bold text-[#2563EB] dark:text-blue-400 whitespace-nowrap"
                       >
                         {inspectStats.assignedTotalPoints.toLocaleString('vi-VN')} point
                       </Table.Summary.Cell>
-                      <Table.Summary.Cell index={3} align="right" className="text-slate-400">
+                      <Table.Summary.Cell index={3} align="right" className="text-slate-400 dark:text-slate-500">
                         -
                       </Table.Summary.Cell>
                       {(inspectRecord.members || []).map((m, idx) => {
@@ -415,7 +415,7 @@ export default function HistoryView({
                             key={m.id}
                             index={4 + idx}
                             align="center"
-                            className="font-tabular font-semibold text-[#2563EB] whitespace-nowrap"
+                            className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap"
                           >
                             {(mStat ? mStat.totalPoints : 0).toLocaleString('vi-VN')} point
                           </Table.Summary.Cell>

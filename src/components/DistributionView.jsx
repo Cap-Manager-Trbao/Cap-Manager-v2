@@ -358,7 +358,7 @@ export default function DistributionView({
       key: 'code',
       fixed: 'left',
       width: 64,
-      render: (code) => <span className="font-tabular font-semibold text-slate-900 text-xs sm:text-sm">{code}</span>,
+      render: (code) => <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100 text-xs sm:text-sm">{code}</span>,
     },
     {
       title: 'Name',
@@ -368,11 +368,11 @@ export default function DistributionView({
       width: 175,
       render: (name, offer) => (
         <div className="min-w-0">
-          <div className="text-xs font-medium text-slate-900 truncate max-w-[158px]" title={name}>
+          <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate max-w-[158px]" title={name}>
             {name}
           </div>
           {offer.eligibilityType && offer.eligibilityType !== 'all' && (
-            <div className="text-[11px] text-amber-700 mt-0.5">Có điều kiện riêng</div>
+            <div className="text-[11px] text-amber-700 dark:text-amber-400 mt-0.5">Có điều kiện riêng</div>
           )}
         </div>
       ),
@@ -387,11 +387,11 @@ export default function DistributionView({
         const openHour = getOfferOpenHour(offer);
         return (
           <div className="leading-tight">
-            <span className="inline-flex items-center gap-1 font-tabular font-semibold text-slate-800 text-xs">
-              <Clock className="w-3 h-3 text-[#2563EB]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 font-tabular font-semibold text-slate-800 dark:text-slate-200 text-xs">
+              <Clock className="w-3 h-3 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
               {capHour || '-'}
             </span>
-            <div className="text-[10px] text-slate-400 font-tabular mt-0.5">
+            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-tabular mt-0.5">
               Mở: {openHour}
             </div>
           </div>
@@ -409,12 +409,12 @@ export default function DistributionView({
         const isOk = val && val.status === 'valid';
         return (
           <div className="font-tabular text-right whitespace-nowrap text-xs">
-            <span className={`font-semibold ${isOk ? 'text-slate-900' : 'text-red-600'}`}>
+            <span className={`font-semibold ${isOk ? 'text-slate-900 dark:text-slate-100' : 'text-red-600 dark:text-red-400'}`}>
               {val ? val.assignedCap : 0}
             </span>
-            <span className="text-slate-400"> / {targetCap}</span>
+            <span className="text-slate-400 dark:text-slate-500"> / {targetCap}</span>
             {!isOk && val && (
-              <div className="text-[11px] font-medium text-red-600">
+              <div className="text-[11px] font-medium text-red-600 dark:text-red-400">
                 {val.diff > 0 ? `Vượt +${val.diff}` : `Thiếu ${val.diff}`}
               </div>
             )}
@@ -429,7 +429,7 @@ export default function DistributionView({
       align: 'right',
       width: 82,
       render: (pts) => (
-        <span className="font-tabular font-medium text-slate-700 whitespace-nowrap text-xs">
+        <span className="font-tabular font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap text-xs">
           {pts} point
         </span>
       ),
@@ -441,18 +441,18 @@ export default function DistributionView({
       return {
         title: (
           <div className="text-center leading-tight">
-            <div className="font-semibold text-slate-900 whitespace-nowrap text-xs">
+            <div className="font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap text-xs">
               {mem.name}
-              {mem.isNew ? <span className="text-[10px] font-normal text-amber-600 ml-0.5">(Mới)</span> : null}
+              {mem.isNew ? <span className="text-[10px] font-normal text-amber-600 dark:text-amber-400 ml-0.5">(Mới)</span> : null}
             </div>
-            <div className="text-[10px] font-normal text-slate-500 whitespace-nowrap mt-0.5">
+            <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400 whitespace-nowrap mt-0.5">
               {todayLabel}: {formatShiftShort(eff.todayShifts)}
             </div>
-            <div className={`text-[10px] font-normal whitespace-nowrap ${hasNextCa1 ? 'text-blue-600' : 'text-slate-400'}`}>
+            <div className={`text-[10px] font-normal whitespace-nowrap ${hasNextCa1 ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'}`}>
               {nextDayLabel}: {hasNextCa1 ? 'Ca1' : formatShiftShort(eff.nextDayShifts)}
             </div>
             {!isAvailableForCycle && mem.active !== false && (
-              <div className="text-[10px] font-semibold text-red-500 whitespace-nowrap">
+              <div className="text-[10px] font-semibold text-red-500 dark:text-red-400 whitespace-nowrap">
                 Không chia CAP
               </div>
             )}
@@ -483,14 +483,14 @@ export default function DistributionView({
                 : 'Không thuộc điều kiện offer';
             return (
               <Tooltip title={reason}>
-                <span className="text-xs text-slate-300 font-tabular select-none">—</span>
+                <span className="text-xs text-slate-300 dark:text-slate-600 font-tabular select-none">—</span>
               </Tooltip>
             );
           }
 
           if (!canEdit) {
             return (
-              <span className={`font-tabular ${cellVal > 0 ? 'font-semibold text-slate-900' : 'text-slate-300'}`}>
+              <span className={`font-tabular ${cellVal > 0 ? 'font-semibold text-slate-900 dark:text-slate-100' : 'text-slate-300 dark:text-slate-600'}`}>
                 {cellVal}
               </span>
             );
@@ -500,9 +500,9 @@ export default function DistributionView({
             <div
               className={`inline-flex items-center justify-center gap-1 rounded-md px-1 py-0.5 transition-colors ${
                 isLocked
-                  ? 'bg-amber-50 border border-amber-300'
+                  ? 'bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/80'
                   : isShiftAutoExcluded && cellVal === 0
-                    ? 'bg-slate-50/70 border border-dashed border-slate-200'
+                    ? 'bg-slate-50/70 dark:bg-slate-800/60 border border-dashed border-slate-200 dark:border-slate-700'
                     : ''
               }`}
             >
@@ -528,8 +528,8 @@ export default function DistributionView({
                 }
                 className={`p-1 rounded transition-colors cursor-pointer shrink-0 ${
                   isLocked
-                    ? 'text-amber-700 hover:bg-amber-100'
-                    : 'text-slate-400 hover:text-[#2563EB] hover:bg-slate-100'
+                    ? 'text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+                    : 'text-slate-400 dark:text-slate-500 hover:text-[#2563EB] dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
                 {isLocked ? (
@@ -585,7 +585,7 @@ export default function DistributionView({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
             <div>
-              <label htmlFor="cfg-dist-date" className="block text-xs font-medium text-slate-600 mb-1.5 whitespace-nowrap">
+              <label htmlFor="cfg-dist-date" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5 whitespace-nowrap">
                 Ngày chia CAP
               </label>
               <Input
@@ -598,7 +598,7 @@ export default function DistributionView({
             </div>
 
             <div>
-              <label htmlFor="cfg-leader-priority" className="block text-xs font-medium text-slate-600 mb-1.5 whitespace-nowrap">
+              <label htmlFor="cfg-leader-priority" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5 whitespace-nowrap">
                 Ưu tiên nhóm trưởng
               </label>
               <Select
@@ -617,7 +617,7 @@ export default function DistributionView({
             </div>
 
             <div>
-              <label htmlFor="cfg-new-member" className="block text-xs font-medium text-slate-600 mb-1.5 whitespace-nowrap">
+              <label htmlFor="cfg-new-member" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5 whitespace-nowrap">
                 Thành viên mới
               </label>
               <Select
@@ -660,14 +660,14 @@ export default function DistributionView({
 
         {/* Alternative Candidate Switcher */}
         {canEdit && alternatives && alternatives.length > 1 && (
-          <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-slate-500">Phương án gợi ý:</span>
+          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Phương án gợi ý:</span>
             {alternatives.map((alt, idx) => (
               <button
                 key={idx}
                 type="button"
                 onClick={() => onSelectAlternative(alt.matrix)}
-                className="px-3 py-1.5 rounded-md text-xs font-medium border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 text-slate-700 transition-colors cursor-pointer font-tabular"
+                className="px-3 py-1.5 rounded-md text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:border-blue-300 dark:hover:border-blue-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer font-tabular"
               >
                 Phương án {idx + 1} · Lệch CAP: {alt.stats.capSpread} · Lệch điểm: {alt.stats.pointSpread} point
               </button>
@@ -677,10 +677,10 @@ export default function DistributionView({
 
         {/* AI Assistant Bar (Natural-Language Adjustment & 7-Day Fairness Audit) */}
         {canEdit && (
-          <div className="mt-4 pt-4 border-t border-slate-100 flex flex-col gap-3">
+          <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                <Bot className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                <Bot className="w-4 h-4 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
                 Trợ lý AI Chia CAP (Giữ nguyên các ô đã ghim)
               </div>
               <Button
@@ -714,7 +714,7 @@ export default function DistributionView({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-slate-400 mr-1">Gợi ý nhanh:</span>
+              <span className="text-[11px] text-slate-400 dark:text-slate-500 mr-1">Gợi ý nhanh:</span>
               {[
                 'Chuyển 1 CAP từ người nhiều nhất sang người ít nhất',
                 'Không chia 23h cho thành viên nghỉ Ca 3',
@@ -724,7 +724,7 @@ export default function DistributionView({
                   key={sample}
                   type="button"
                   onClick={() => setAiPrompt(sample)}
-                  className="px-2 py-0.5 rounded border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 text-[11px] text-slate-600 transition-colors cursor-pointer"
+                  className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:border-blue-300 dark:hover:border-blue-700 text-[11px] text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
                 >
                   {sample}
                 </button>
@@ -759,10 +759,10 @@ export default function DistributionView({
                           key={d.memberId}
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-tabular ${
                             d.deltaCap > 0
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
                               : d.deltaCap < 0
-                              ? 'bg-amber-50 border-amber-200 text-amber-800'
-                              : 'bg-slate-50 border-slate-200 text-slate-700'
+                              ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
                           }`}
                         >
                           <strong>{d.name}:</strong>
@@ -770,7 +770,7 @@ export default function DistributionView({
                             {d.prevCap}→{d.nextCap} CAP ({d.deltaCap >= 0 ? `+${d.deltaCap}` : d.deltaCap})
                           </span>
                           {d.deltaPoints !== 0 && (
-                            <span className="text-slate-500">
+                            <span className="text-slate-500 dark:text-slate-400">
                               · {d.deltaPoints >= 0 ? `+${d.deltaPoints}` : d.deltaPoints}đ
                             </span>
                           )}
@@ -793,13 +793,13 @@ export default function DistributionView({
             )}
 
             {aiAuditResult && (
-              <div className="rounded-xl border border-blue-200 bg-[#EFF6FF]/60 p-3.5 sm:p-4 flex flex-col gap-3">
+              <div className="rounded-xl border border-blue-200 dark:border-blue-800/80 bg-[#EFF6FF]/60 dark:bg-blue-950/35 p-3.5 sm:p-4 flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold font-tabular bg-[#2563EB] text-white">
                       Điểm công bằng: {aiAuditResult.overallScore}/100
                     </span>
-                    <span className="text-xs sm:text-sm font-semibold text-slate-900">
+                    <span className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {aiAuditResult.headline}
                     </span>
                   </div>
@@ -813,20 +813,20 @@ export default function DistributionView({
                     {aiAuditResult.findings.map((f, idx) => {
                       const badgeCls =
                         f.severity === 'high'
-                          ? 'bg-red-100 text-red-700 border-red-200'
+                          ? 'bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
                           : f.severity === 'medium'
-                          ? 'bg-amber-100 text-amber-800 border-amber-200'
-                          : 'bg-slate-100 text-slate-700 border-slate-200';
+                          ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700';
                       return (
                         <div
                           key={idx}
-                          className="flex flex-wrap items-start gap-2 text-xs text-slate-700 bg-white rounded-lg border border-slate-200 px-3 py-2"
+                          className="flex flex-wrap items-start gap-2 text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2"
                         >
                           <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold uppercase shrink-0 ${badgeCls}`}>
                             {f.severity === 'high' ? 'Cao' : f.severity === 'medium' ? 'Lưu ý' : 'Nhẹ'}
                           </span>
                           {f.memberName && (
-                            <strong className="text-slate-900 shrink-0">{f.memberName}:</strong>
+                            <strong className="text-slate-900 dark:text-slate-100 shrink-0">{f.memberName}:</strong>
                           )}
                           <span className="flex-1 min-w-[180px]">{f.detail}</span>
                         </div>
@@ -836,7 +836,7 @@ export default function DistributionView({
                 )}
 
                 {Array.isArray(aiAuditResult.recommendations) && aiAuditResult.recommendations.length > 0 && (
-                  <ul className="m-0 pl-4 text-xs text-slate-600 flex flex-col gap-1">
+                  <ul className="m-0 pl-4 text-xs text-slate-600 dark:text-slate-300 flex flex-col gap-1">
                     {aiAuditResult.recommendations.map((rec, idx) => (
                       <li key={idx}>{rec}</li>
                     ))}
@@ -844,8 +844,8 @@ export default function DistributionView({
                 )}
 
                 {hasSuggestedAction && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-blue-200">
-                    <span className="text-xs text-slate-700">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-blue-200 dark:border-blue-800/80">
+                    <span className="text-xs text-slate-700 dark:text-slate-300">
                       <strong>Đề xuất áp dụng:</strong> {aiAuditResult.suggestedDirectives?.summary}
                     </span>
                     <Button
@@ -959,28 +959,37 @@ export default function DistributionView({
       <section className="cap-card p-4 sm:p-5">
         <div className="flex flex-col gap-3 mb-4">
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-slate-900 m-0">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
               Bảng kết quả phân chia CAP ({todayLabel}) – {activeGroup?.name}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5 mb-0">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
               Offer mở cả ngày / 10h chia cả 3 ca (ưu tiên Ca 1 {nextDayLabel}); mở 20h – CAP 23h chia Ca 2 &amp; Ca 3 (ưu tiên Ca 3); mở 20h khác 23h (vd 21h30) chia Ca 3 &amp; Ca 1 {nextDayLabel}. Nhóm cùng bậc giữ chênh lệch điểm trong biên 5–10 điểm.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs min-w-0">
+              <span className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300">
+                <ListChecks className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
+                {dateStateSource === 'draft'
+                  ? `Bộ offer riêng ngày ${todayLabel} (${sortedOffers.length} offer)`
+                  : dateStateSource === 'history'
+                  ? `Theo bản đã lưu ngày ${todayLabel} (${sortedOffers.length} offer)`
+                  : `Khởi tạo từ Kho offer (${sortedOffers.length} offer)`}
+              </span>
+
               {!savedForTargetDate ? (
-                <span className="inline-flex items-center gap-1.5 font-medium text-amber-700">
+                <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
                   <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   Bản nháp ngày {todayLabel} chưa lưu — bấm &quot;Lưu bảng chia CAP&quot; để lưu vào lịch sử và hiển thị bên Dashboard.
                 </span>
               ) : hasUnsavedChanges ? (
-                <span className="inline-flex items-center gap-1.5 font-medium text-amber-700">
+                <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   Đang có thay đổi mới chưa lưu — bấm &quot;Lưu bảng chia CAP&quot; để cập nhật lịch sử và Dashboard.
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
+                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   Đã lưu vào lịch sử &amp; hiển thị bên Dashboard lúc{' '}
                   {new Date(savedForTargetDate.savedAt).toLocaleTimeString('vi-VN', {
@@ -991,19 +1000,12 @@ export default function DistributionView({
                 </span>
               )}
 
-              <span className="inline-flex items-center gap-1 font-medium text-slate-600">
-                <ListChecks className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
-                {dateStateSource === 'draft'
-                  ? `Bộ offer riêng ngày ${todayLabel} (${sortedOffers.length} offer)`
-                  : dateStateSource === 'history'
-                  ? `Theo bản đã lưu ngày ${todayLabel} (${sortedOffers.length} offer)`
-                  : `Khởi tạo từ Kho offer (${sortedOffers.length} offer)`}
-              </span>
-
               {settings.telegramEnabled && (
                 <span
                   className={`inline-flex items-center gap-1 font-medium ${
-                    isTelegramDeliveredForCurrentMatrix ? 'text-emerald-700' : 'text-amber-700'
+                    isTelegramDeliveredForCurrentMatrix
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-amber-700 dark:text-amber-400'
                   }`}
                 >
                   <Send className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -1093,48 +1095,48 @@ export default function DistributionView({
           }}
           summary={() => (
             <Table.Summary>
-              <Table.Summary.Row className="bg-[#EFF6FF] font-semibold">
-                <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A]">
+              <Table.Summary.Row className="bg-[#EFF6FF] dark:bg-blue-950/50 font-semibold">
+                <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A] dark:text-slate-100">
                   TỔNG CAP
                 </Table.Summary.Cell>
-                <Table.Summary.Cell index={2} align="center" className="text-slate-400">
+                <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
                   -
                 </Table.Summary.Cell>
-                <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#0F172A]">
-                  <span className={stats.assignedTotalCap === stats.expectedTotalCap ? 'text-[#0F172A]' : 'text-red-600'}>
+                <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
+                  <span className={stats.assignedTotalCap === stats.expectedTotalCap ? 'text-[#0F172A] dark:text-slate-100' : 'text-red-600 dark:text-red-400'}>
                     {stats.assignedTotalCap}
                   </span>
-                  <span className="text-slate-500 font-normal"> / {stats.expectedTotalCap}</span>
+                  <span className="text-slate-500 dark:text-slate-400 font-normal"> / {stats.expectedTotalCap}</span>
                 </Table.Summary.Cell>
-                <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500">
+                <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500 dark:text-slate-400">
                   -
                 </Table.Summary.Cell>
                 {members.map((mem, idx) => {
                   const mStat = stats.memberTotalsMap[mem.id];
                   return (
-                    <Table.Summary.Cell key={mem.id} index={5 + idx} align="center" className="font-tabular font-bold text-[#0F172A]">
+                    <Table.Summary.Cell key={mem.id} index={5 + idx} align="center" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
                       {mStat ? mStat.totalCap : 0}
                     </Table.Summary.Cell>
                   );
                 })}
               </Table.Summary.Row>
-              <Table.Summary.Row className="bg-slate-50 font-semibold">
-                <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700">
+              <Table.Summary.Row className="bg-slate-50 dark:bg-slate-800/80 font-semibold">
+                <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700 dark:text-slate-200">
                   TỔNG ĐIỂM
                 </Table.Summary.Cell>
-                <Table.Summary.Cell index={2} align="center" className="text-slate-400">
+                <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
                   -
                 </Table.Summary.Cell>
-                <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#2563EB] whitespace-nowrap">
+                <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
                   {stats.assignedTotalPoints.toLocaleString('vi-VN')} point
                 </Table.Summary.Cell>
-                <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500">
+                <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500 dark:text-slate-400">
                   -
                 </Table.Summary.Cell>
                 {members.map((mem, idx) => {
                   const mStat = stats.memberTotalsMap[mem.id];
                   return (
-                    <Table.Summary.Cell key={mem.id} index={5 + idx} align="center" className="font-tabular font-semibold text-[#2563EB] whitespace-nowrap">
+                    <Table.Summary.Cell key={mem.id} index={5 + idx} align="center" className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
                       {(mStat ? mStat.totalPoints : 0).toLocaleString('vi-VN')} point
                     </Table.Summary.Cell>
                   );
@@ -1179,7 +1181,7 @@ export default function DistributionView({
       >
         <div className="flex flex-col gap-4 py-2">
           <div>
-            <label htmlFor="history-save-date" className="block text-sm font-medium text-slate-700 mb-1">
+            <label htmlFor="history-save-date" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
               Ngày thực hiện
             </label>
             <Input
@@ -1212,7 +1214,7 @@ export default function DistributionView({
           )}
 
           <div>
-            <label htmlFor="history-save-note" className="block text-sm font-medium text-slate-700 mb-1">
+            <label htmlFor="history-save-note" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
               Ghi chú (không bắt buộc)
             </label>
             <Input
@@ -1222,7 +1224,7 @@ export default function DistributionView({
               onChange={(e) => setSaveNote(e.target.value)}
             />
           </div>
-          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 font-tabular">
+          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 font-tabular">
             Tổng offer: {sortedOffers.length} · Tổng CAP: {stats.assignedTotalCap}/{stats.expectedTotalCap} · Tổng điểm: {stats.assignedTotalPoints.toLocaleString('vi-VN')} point
           </div>
         </div>
@@ -1249,7 +1251,7 @@ export default function DistributionView({
         ]}
       >
         <div className="flex flex-col gap-3 pt-1">
-          <p className="text-xs text-slate-600 m-0">
+          <p className="text-xs text-slate-600 dark:text-slate-300 m-0">
             Tick chọn các offer chạy trong ngày <strong>{todayLabel}</strong> và chỉnh nhanh{' '}
             <strong>Số CAP</strong> nếu hôm nay thay đổi. Thay đổi tại đây{' '}
             <strong>chỉ áp dụng cho ngày {todayLabel}</strong>, không làm đổi Kho offer hay các ngày khác.
@@ -1341,7 +1343,7 @@ export default function DistributionView({
                 key: 'code',
                 width: 80,
                 render: (code) => (
-                  <span className="font-tabular font-semibold text-slate-900 text-xs">{code}</span>
+                  <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100 text-xs">{code}</span>
                 ),
               },
               {
@@ -1354,17 +1356,17 @@ export default function DistributionView({
                     <div className="min-w-0">
                       <div
                         className={`text-xs font-medium truncate ${
-                          row.checked ? 'text-slate-900' : 'text-slate-400'
+                          row.checked ? 'text-slate-900 dark:text-slate-100' : 'text-slate-400 dark:text-slate-500'
                         }`}
                         title={name}
                       >
                         {name}
                       </div>
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 mt-0.5">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
                         {row.catalogHidden && <span>Đang ẩn ở Kho offer</span>}
                         {!row.inCatalog && <span>Offer riêng của ngày này</span>}
                         {currentAssigned > 0 && (
-                          <span className="text-[#2563EB] font-tabular">
+                          <span className="text-[#2563EB] dark:text-blue-400 font-tabular">
                             Đang chia {currentAssigned} CAP trên bảng
                           </span>
                         )}
@@ -1380,8 +1382,8 @@ export default function DistributionView({
                 align: 'center',
                 render: (_, row) => (
                   <div className="text-xs font-tabular leading-tight">
-                    <div className="font-semibold text-slate-700">{row.capHour || '-'}</div>
-                    <div className="text-[10px] text-slate-400">Mở: {row.openHour}</div>
+                    <div className="font-semibold text-slate-700 dark:text-slate-200">{row.capHour || '-'}</div>
+                    <div className="text-[10px] text-slate-400 dark:text-slate-500">Mở: {row.openHour}</div>
                   </div>
                 ),
               },
@@ -1392,7 +1394,7 @@ export default function DistributionView({
                 width: 92,
                 align: 'right',
                 render: (pts) => (
-                  <span className="font-tabular text-xs text-slate-700 whitespace-nowrap">
+                  <span className="font-tabular text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap">
                     {pts} point
                   </span>
                 ),
@@ -1426,14 +1428,14 @@ export default function DistributionView({
             ]}
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 font-tabular">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 font-tabular">
             <span>
               Đã chọn <strong>{dailyOfferSummary.selectedCount}</strong> / {dailyOfferItems.length}{' '}
               offer cho ngày {todayLabel}
             </span>
             <span>
               Tổng mục tiêu: <strong>{dailyOfferSummary.totalCap} CAP</strong> ·{' '}
-              <strong className="text-[#2563EB]">
+              <strong className="text-[#2563EB] dark:text-blue-400">
                 {dailyOfferSummary.totalPoints.toLocaleString('vi-VN')} point
               </strong>
             </span>

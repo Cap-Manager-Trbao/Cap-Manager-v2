@@ -25,7 +25,7 @@ import {
   normalizeMatrix,
   sortOffersByPointsDesc,
 } from './capAlgorithm.js';
-import { sanitizeFolderGroupName } from './offerGrouping.js';
+import { sanitizeCustomFolders, sanitizeFolderGroupName } from './offerGrouping.js';
 import { hashPassword, verifyPassword } from './passwordCrypto.js';
 import { getTodayDateString, loadFromStorage } from './storage.js';
 import {
@@ -290,6 +290,7 @@ export function buildGroupFirestorePayload(groupObj, isCreate = false) {
       .slice(0, 120) || 'Leader',
     members,
     campaigns,
+    customFolders: sanitizeCustomFolders(groupObj.customFolders),
     matrix,
     autoBackup,
     settings: sanitizeSettings(groupObj.settings),
@@ -322,6 +323,7 @@ function mapGroupDoc(docSnap) {
     },
     members,
     campaigns,
+    customFolders: sanitizeCustomFolders(data.customFolders),
     matrix,
     autoBackup,
     completions: sanitizeCompletions(data.completions),
@@ -556,6 +558,9 @@ export async function updateGroupInFirestore(
           const effectiveCampaigns = preserveLatestWorkspace
             ? sanitizeCampaigns(latestData.campaigns)
             : payload.campaigns;
+          const effectiveCustomFolders = preserveLatestWorkspace
+            ? sanitizeCustomFolders(latestData.customFolders)
+            : payload.customFolders;
           const effectiveCompletions = preserveLatestCompletions
             ? sanitizeCompletions(latestData.completions)
             : payload.completions;
@@ -581,6 +586,7 @@ export async function updateGroupInFirestore(
             ...payload,
             members: effectiveMembers,
             campaigns: effectiveCampaigns,
+            customFolders: effectiveCustomFolders,
             matrix: effectiveMatrix,
             autoBackup: effectiveAutoBackup,
             completions: effectiveCompletions,

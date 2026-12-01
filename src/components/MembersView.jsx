@@ -184,7 +184,7 @@ export default function MembersView({
       width: 52,
       align: 'center',
       render: (_, __, index) => (
-        <span className="font-tabular text-xs font-semibold text-slate-600">{index + 1}</span>
+        <span className="font-tabular text-xs font-semibold text-slate-600 dark:text-slate-300">{index + 1}</span>
       ),
     },
     {
@@ -197,11 +197,11 @@ export default function MembersView({
         const isSelfViewer = !canEdit && m.id === selectedViewerMemberId;
         return (
           <div className="leading-snug py-0.5">
-            <div className={`text-sm font-semibold ${isSelfViewer ? 'text-[#1D4ED8]' : 'text-slate-900'}`}>
+            <div className={`text-sm font-semibold ${isSelfViewer ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-slate-900 dark:text-slate-100'}`}>
               {name}
-              {isSelfViewer && <span className="ml-1.5 text-xs font-bold text-[#2563EB]">(Tôi)</span>}
+              {isSelfViewer && <span className="ml-1.5 text-xs font-bold text-[#2563EB] dark:text-blue-400">(Tôi)</span>}
             </div>
-            <div className="text-xs text-slate-500">
+            <div className="text-xs text-slate-500 dark:text-slate-400">
               {m.isLeader ? 'Nhóm trưởng' : m.isNew ? 'TV mới' : 'Thành viên'}
               {m.active === false ? ' · Nghỉ' : ''}
               {m.telegramUsername ? ` · @${m.telegramUsername}` : ''}
@@ -217,11 +217,11 @@ export default function MembersView({
       const isPast = dateStr < todayStr;
       return {
         title: (
-          <div className={`text-center leading-tight py-0.5 rounded ${isToday ? 'text-[#1D4ED8]' : 'text-slate-900'}`}>
+          <div className={`text-center leading-tight py-0.5 rounded ${isToday ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-slate-900 dark:text-slate-100'}`}>
             <div className="text-xs font-bold font-tabular">
               {shortDate}
-              {isToday && <span className="ml-1 text-[11px] font-bold text-[#2563EB]">(Nay)</span>}
-              {isTomorrow && <span className="ml-1 text-[11px] font-semibold text-slate-600">(Mai)</span>}
+              {isToday && <span className="ml-1 text-[11px] font-bold text-[#2563EB] dark:text-blue-400">(Nay)</span>}
+              {isTomorrow && <span className="ml-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">(Mai)</span>}
             </div>
           </div>
         ),
@@ -229,7 +229,7 @@ export default function MembersView({
         children: [
           {
             title: (
-              <div className={`text-center text-xs font-medium ${isToday ? 'text-[#1D4ED8]' : isPast ? 'text-slate-400' : 'text-slate-600'}`}>
+              <div className={`text-center text-xs font-medium ${isToday ? 'text-[#1D4ED8] dark:text-blue-400' : isPast ? 'text-slate-400 dark:text-slate-500' : 'text-slate-600 dark:text-slate-300'}`}>
                 {weekday}
               </div>
             ),
@@ -237,7 +237,7 @@ export default function MembersView({
             align: 'center',
             width: 158,
             onCell: () => ({
-              className: isToday ? 'bg-blue-50/35' : '',
+              className: isToday ? 'bg-blue-50/35 dark:bg-blue-950/25' : '',
             }),
             render: (_, mem) => {
               const selectedShifts = getMemberShiftsOnDate(mem, dateStr);
@@ -252,14 +252,14 @@ export default function MembersView({
                         return (
                           <span
                             key={shiftId}
-                            className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-medium font-tabular select-none"
+                            className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium font-tabular select-none"
                           >
                             {info?.label || shiftId}
                           </span>
                         );
                       })
                     ) : (
-                      <span className="text-xs font-medium text-slate-400">Nghỉ</span>
+                      <span className="text-xs font-medium text-slate-400 dark:text-slate-500">Nghỉ</span>
                     )}
                   </div>
                 );
@@ -279,7 +279,7 @@ export default function MembersView({
                         className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors cursor-pointer font-tabular whitespace-nowrap ${
                           active
                             ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs hover:bg-[#1D4ED8]'
-                            : 'bg-white text-slate-600 border-slate-300 hover:border-[#2563EB] hover:text-[#2563EB]'
+                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:border-[#2563EB] dark:hover:border-blue-500 hover:text-[#2563EB] dark:hover:text-blue-400'
                         }`}
                       >
                         {shift.label}
@@ -301,7 +301,7 @@ export default function MembersView({
       key: 'stt',
       width: 60,
       align: 'center',
-      render: (_, __, idx) => <span className="font-tabular text-sm font-medium text-slate-600">{idx + 1}</span>,
+      render: (_, __, idx) => <span className="font-tabular text-sm font-medium text-slate-600 dark:text-slate-300">{idx + 1}</span>,
     },
     {
       title: 'Họ và Tên',
@@ -311,14 +311,14 @@ export default function MembersView({
       render: (name, m) => (
         <div className="py-0.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-sm font-semibold text-slate-900">{name}</span>
+            <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">{name}</span>
             {m.telegramUserId && (
-              <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold whitespace-nowrap">
+              <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold whitespace-nowrap">
                 Đã liên kết Bot
               </span>
             )}
           </div>
-          <div className="text-xs text-slate-500">
+          <div className="text-xs text-slate-500 dark:text-slate-400">
             {m.isLeader ? 'Nhóm trưởng' : m.isNew ? 'Thành viên mới' : 'Thành viên chính thức'}
             {m.telegramUsername ? ` · @${m.telegramUsername}` : ''}
           </div>
@@ -402,7 +402,7 @@ export default function MembersView({
             type="text"
             size="small"
             aria-label={`Sửa thành viên ${m.name}`}
-            icon={<Pencil className="w-4 h-4 text-slate-600" />}
+            icon={<Pencil className="w-4 h-4 text-slate-600 dark:text-slate-300" />}
             onClick={() => openEditModal(m)}
           />
           <Popconfirm
@@ -430,20 +430,20 @@ export default function MembersView({
 
   const scheduleTableCard = (
     <section className="cap-card p-4 sm:p-5 flex flex-col gap-4">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
         <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-slate-700 font-tabular">
-            <span className="inline-flex items-center gap-1.5 text-slate-900 font-semibold">
-              <Clock className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-tabular">
+            <span className="inline-flex items-center gap-1.5 text-slate-900 dark:text-slate-100 font-semibold">
+              <Clock className="w-4 h-4 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
               Khung giờ ca:
             </span>
             {SHIFTS.map((s) => (
               <span key={s.id}>
-                <strong className="text-slate-900">{s.label}:</strong> {s.timeRange}
+                <strong className="text-slate-900 dark:text-slate-100">{s.label}:</strong> {s.timeRange}
               </span>
             ))}
           </div>
-          <p className="text-xs text-slate-500 m-0">
+          <p className="text-xs text-slate-500 dark:text-slate-400 m-0">
             {canEdit
               ? 'Bấm trực tiếp Ca1 / Ca2 / Ca3 tại từng ngày để cập nhật lịch làm việc cho thành viên.'
               : 'Bấm trực tiếp Ca1 / Ca2 / Ca3 trên dòng có chữ (Tôi) để đăng ký hoặc chỉnh sửa ca từ hôm nay.'}
@@ -496,15 +496,15 @@ export default function MembersView({
         size="middle"
         bordered
         rowClassName={(mem) =>
-          !canEdit && mem.id === selectedViewerMemberId ? 'bg-blue-50/75' : ''
+          !canEdit && mem.id === selectedViewerMemberId ? 'bg-blue-50/75 dark:bg-blue-950/35' : ''
         }
         scroll={{ x: Math.max(960, 227 + visibleDates.length * 158) }}
         locale={{ emptyText: 'Chưa có thành viên nào trong nhóm.' }}
       />
 
       {!canEdit && (
-        <div className="flex items-center gap-2 text-xs text-slate-500 pt-1">
-          <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1">
+          <Lock className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" aria-hidden="true" />
           <span>Các ngày đã qua và dòng của thành viên khác được khóa chỉ xem.</span>
         </div>
       )}
@@ -518,10 +518,10 @@ export default function MembersView({
         <section className="cap-card p-4 sm:p-5 flex flex-col gap-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-base sm:text-lg font-semibold text-slate-900 m-0">
+              <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 m-0">
                 Quản lý ca làm – {activeGroup?.name}
               </h2>
-              <p className="text-xs sm:text-sm text-slate-600 mt-1 mb-0">
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 mb-0">
                 Chọn đúng tên của bạn ở bên dưới để tự bật/tắt ca làm từ hôm nay cho các ngày sắp tới.
               </p>
             </div>
@@ -529,7 +529,7 @@ export default function MembersView({
               <div
                 role="tablist"
                 aria-label="Chế độ xem ca làm"
-                className="inline-flex items-center p-1 bg-slate-100 rounded-lg border border-slate-200"
+                className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700"
               >
                 <button
                   type="button"
@@ -539,7 +539,7 @@ export default function MembersView({
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     leaderSubView !== 'summary'
                       ? 'bg-[#2563EB] text-white shadow-xs'
-                      : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
+                      : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-700/70'
                   }`}
                 >
                   <CalendarDays className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -553,7 +553,7 @@ export default function MembersView({
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     leaderSubView === 'summary'
                       ? 'bg-[#2563EB] text-white shadow-xs'
-                      : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
+                      : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-700/70'
                   }`}
                 >
                   <BarChart3 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -572,13 +572,13 @@ export default function MembersView({
           </div>
 
           {leaderSubView !== 'summary' && (
-            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
                 <label
                   htmlFor="viewer-member-select"
-                  className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 whitespace-nowrap"
+                  className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap"
                 >
-                  <UserCheck className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
+                  <UserCheck className="w-4 h-4 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
                   Tôi là:
                 </label>
                 <Select
@@ -598,9 +598,9 @@ export default function MembersView({
               </div>
 
               {selectedViewerMember && (
-                <div className="text-xs sm:text-sm text-slate-600">
+                <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
                   Đang chỉnh sửa dòng của:{' '}
-                  <strong className="text-[#1D4ED8] font-semibold">
+                  <strong className="text-[#1D4ED8] dark:text-blue-400 font-semibold">
                     {selectedViewerMember.name}
                   </strong>
                 </div>
@@ -628,10 +628,10 @@ export default function MembersView({
     <div className="flex flex-col gap-5">
       <section className="cap-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-base sm:text-lg font-semibold text-slate-900 m-0">
+          <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 m-0">
             Thành viên & Ca làm – {activeGroup?.name}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5 mb-0 font-tabular">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 mb-0 font-tabular">
             {activeCount}/{members.length} thành viên đang hoạt động
           </p>
         </div>
@@ -640,7 +640,7 @@ export default function MembersView({
           <div
             role="tablist"
             aria-label="Chế độ xem thành viên và ca làm"
-            className="inline-flex items-center p-1 bg-slate-100 rounded-lg border border-slate-200"
+            className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700"
           >
             <button
               type="button"
@@ -650,7 +650,7 @@ export default function MembersView({
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 leaderSubView === 'schedule'
                   ? 'bg-[#2563EB] text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-700/70'
               }`}
             >
               <CalendarDays className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -664,7 +664,7 @@ export default function MembersView({
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 leaderSubView === 'summary'
                   ? 'bg-[#2563EB] text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-700/70'
               }`}
             >
               <BarChart3 className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -678,7 +678,7 @@ export default function MembersView({
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 leaderSubView === 'members'
                   ? 'bg-[#2563EB] text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-700/70'
               }`}
             >
               <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -689,7 +689,7 @@ export default function MembersView({
           <Button
             type="default"
             size="large"
-            icon={<FileSpreadsheet className="w-4 h-4 text-[#2563EB]" />}
+            icon={<FileSpreadsheet className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />}
             onClick={() => setImportModalOpen(true)}
             className="font-semibold whitespace-nowrap shrink-0"
           >
@@ -721,10 +721,10 @@ export default function MembersView({
       ) : (
         <section className="cap-card p-4 sm:p-5">
           <div className="mb-3">
-            <h3 className="text-sm sm:text-base font-semibold text-slate-900 m-0">
+            <h3 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
               Danh sách thành viên ({members.length})
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5 mb-0">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
               Quản lý vai trò Nhóm trưởng, Thành viên mới, trạng thái hoạt động và mức ưu tiên chia CAP.
             </p>
           </div>

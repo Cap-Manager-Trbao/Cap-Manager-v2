@@ -125,7 +125,8 @@ test('buildGroupFirestorePayload enforces rule-safe defaults for usernames, sett
         displayName: '   ',
       },
       members: [{ id: 'm1', name: 'An' }],
-      campaigns: [{ id: 'c1', code: 'RED', name: 'Red', totalCap: 5, pointsPerCap: 10 }],
+      campaigns: [{ id: 'c1', code: 'RED', name: 'Red', totalCap: 5, pointsPerCap: 10, folderGroup: '  Team VIP  ' }],
+      customFolders: ['  Team VIP ', 'team vip', '', 'Folder 2'],
       matrix: { c1: { m1: 5 } },
       completions: {
         bad_key: { c1: { m1: true } },
@@ -146,6 +147,8 @@ test('buildGroupFirestorePayload enforces rule-safe defaults for usernames, sett
   assert.equal(payload.visibility, 'shared');
   assert.ok(payload.createdAt);
   assert.ok(payload.updatedAt);
+  assert.equal(payload.campaigns[0].folderGroup, 'Team VIP');
+  assert.deepEqual(payload.customFolders, ['Team VIP', 'Folder 2']);
   assert.equal(payload.settings.telegramChatId, '');
   assert.equal(payload.settings.optimizationTrials, 100);
   assert.deepEqual(payload.completions, {

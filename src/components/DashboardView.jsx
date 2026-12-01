@@ -513,7 +513,7 @@ export default function DashboardView({
         return (
           <span
             className={`font-tabular text-xs sm:text-sm ${
-              isAssigned ? 'font-bold text-[#1D4ED8]' : 'font-semibold text-slate-900'
+              isAssigned ? 'font-bold text-[#1D4ED8] dark:text-blue-400' : 'font-semibold text-slate-900 dark:text-slate-100'
             }`}
           >
             {code}
@@ -534,7 +534,7 @@ export default function DashboardView({
         return (
           <div
             className={`text-xs truncate max-w-[154px] ${
-              isAssigned ? 'font-semibold text-slate-950' : 'font-medium text-slate-800'
+              isAssigned ? 'font-semibold text-slate-950 dark:text-white' : 'font-medium text-slate-800 dark:text-slate-200'
             }`}
             title={name}
           >
@@ -557,10 +557,10 @@ export default function DashboardView({
         return (
           <span
             className={`inline-flex items-center gap-1 font-tabular text-xs whitespace-nowrap ${
-              isAssigned ? 'font-bold text-[#1D4ED8]' : 'font-semibold text-slate-800'
+              isAssigned ? 'font-bold text-[#1D4ED8] dark:text-blue-400' : 'font-semibold text-slate-800 dark:text-slate-200'
             }`}
           >
-            <Clock className="w-3 h-3 text-[#2563EB]" aria-hidden="true" />
+            <Clock className="w-3 h-3 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
             {capHour || '-'}
           </span>
         );
@@ -573,7 +573,7 @@ export default function DashboardView({
       align: 'right',
       width: 112,
       render: (val) => (
-        <span className="font-tabular font-semibold text-slate-900">{val}</span>
+        <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">{val}</span>
       ),
     },
     {
@@ -583,7 +583,7 @@ export default function DashboardView({
       align: 'right',
       width: 88,
       render: (val) => (
-        <span className="font-tabular font-medium text-slate-700 whitespace-nowrap text-xs">
+        <span className="font-tabular font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap text-xs">
           {val} point
         </span>
       ),
@@ -610,29 +610,29 @@ export default function DashboardView({
             }
             className={`w-full px-1 py-1 rounded-md text-center leading-tight cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#2563EB] ${
               isFocused
-                ? 'bg-[#2563EB]/10 text-[#1D4ED8]'
-                : 'hover:bg-blue-50/70'
+                ? 'bg-[#2563EB]/10 dark:bg-blue-500/20 text-[#1D4ED8] dark:text-blue-300'
+                : 'hover:bg-blue-50/70 dark:hover:bg-slate-800/80'
             }`}
           >
             <div
               className={`font-semibold whitespace-nowrap text-xs ${
-                isFocused ? 'text-[#1D4ED8]' : 'text-slate-900'
+                isFocused ? 'text-[#1D4ED8] dark:text-blue-300' : 'text-slate-900 dark:text-slate-100'
               }`}
             >
               {mem.name}
             </div>
-            <div className="text-[10px] font-normal text-slate-500 whitespace-nowrap mt-0.5">
+            <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400 whitespace-nowrap mt-0.5">
               Nay: {formatCompactShifts(eff.todayShifts)}
             </div>
             <div
               className={`text-[10px] font-normal whitespace-nowrap ${
-                hasNextCa1 ? 'text-blue-600' : 'text-slate-400'
+                hasNextCa1 ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'
               }`}
             >
               Mai: {hasNextCa1 ? 'Ca1' : formatCompactShifts(eff.nextDayShifts)}
             </div>
             {!isAvailable && mem.active !== false && (
-              <div className="text-[10px] font-semibold text-red-500 whitespace-nowrap">
+              <div className="text-[10px] font-semibold text-red-500 dark:text-red-400 whitespace-nowrap">
                 Không chia CAP
               </div>
             )}
@@ -656,7 +656,7 @@ export default function DashboardView({
         render: (_, camp) => {
           const val = recordMatrix[camp.id]?.[mem.id] ?? 0;
           if (val <= 0) {
-            return <span className="font-tabular text-slate-300 font-normal">0</span>;
+            return <span className="font-tabular text-slate-300 dark:text-slate-600 font-normal">0</span>;
           }
 
           const isDone = Boolean(dateCompletions?.[camp.id]?.[mem.id]);
@@ -673,17 +673,17 @@ export default function DashboardView({
               }
               className={`inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-md border text-xs font-tabular transition-colors cursor-pointer ${
                 isDone
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-700 font-bold hover:bg-emerald-100'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700/80 text-emerald-700 dark:text-emerald-300 font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
                   : isFocused
-                  ? 'bg-white border-blue-200 text-[#1D4ED8] font-bold hover:border-[#2563EB] hover:bg-blue-50'
-                  : 'bg-white border-slate-200 text-slate-900 font-semibold hover:border-emerald-300 hover:bg-emerald-50/50'
+                  ? 'bg-white dark:bg-slate-900 border-blue-200 dark:border-blue-700 text-[#1D4ED8] dark:text-blue-300 font-bold hover:border-[#2563EB] hover:bg-blue-50 dark:hover:bg-blue-950/60'
+                  : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-semibold hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/40'
               }`}
             >
               <span>{val}</span>
               {isDone ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
               ) : (
-                <Check className="w-3 h-3 text-slate-300 shrink-0" aria-hidden="true" />
+                <Check className="w-3 h-3 text-slate-300 dark:text-slate-500 shrink-0" aria-hidden="true" />
               )}
             </button>
           );
@@ -699,9 +699,9 @@ export default function DashboardView({
         <div className="flex flex-wrap items-center gap-2">
           <label
             htmlFor="dashboard-date-picker"
-            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
           >
-            <CalendarDays className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
+            <CalendarDays className="w-4 h-4 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
             Xem CAP theo ngày:
           </label>
           <div className="inline-flex items-center gap-1">
@@ -754,7 +754,7 @@ export default function DashboardView({
 
         <div className="text-xs font-medium">
           {savedRecord ? (
-            <span className="inline-flex items-center gap-1.5 text-emerald-700">
+            <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               Đã lưu lúc{' '}
               <span className="font-tabular">
@@ -765,7 +765,7 @@ export default function DashboardView({
               </span>
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 text-amber-700">
+            <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
               <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               Nhóm trưởng chưa chia CAP
             </span>
@@ -780,13 +780,13 @@ export default function DashboardView({
           return (
             <div key={kpi.label} className="cap-card p-4 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-xs font-medium text-slate-500 truncate">{kpi.label}</div>
-                <div className="text-xl font-bold text-slate-900 font-tabular mt-1 truncate">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">{kpi.label}</div>
+                <div className="text-xl font-bold text-slate-900 dark:text-slate-100 font-tabular mt-1 truncate">
                   {kpi.value}
                 </div>
-                <div className="text-xs text-slate-500 mt-0.5 font-tabular truncate">{kpi.sub}</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-tabular truncate">{kpi.sub}</div>
               </div>
-              <div className="w-10 h-10 rounded-lg bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-lg bg-[#EFF6FF] dark:bg-blue-950/60 text-[#2563EB] dark:text-blue-400 flex items-center justify-center shrink-0">
                 <Icon className="w-5 h-5" aria-hidden="true" />
               </div>
             </div>
@@ -801,11 +801,11 @@ export default function DashboardView({
           className="cap-card p-4 sm:p-5 border-l-4 border-l-[#2563EB]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <ArrowRightLeft className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
+            <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <ArrowRightLeft className="w-4 h-4 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
               Yêu cầu nhượng CAP
               {pendingTransfers.length > 0 && (
-                <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-semibold font-tabular">
+                <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-xs font-semibold font-tabular">
                   {pendingTransfers.length} chờ Leader duyệt
                 </span>
               )}
@@ -817,22 +817,22 @@ export default function DashboardView({
               {pendingTransfers.map((tr) => (
                 <div
                   key={tr.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/60 px-3.5 py-2.5"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50/60 dark:bg-amber-950/35 px-3.5 py-2.5"
                 >
-                  <div className="min-w-0 flex-1 text-xs sm:text-sm text-slate-800">
+                  <div className="min-w-0 flex-1 text-xs sm:text-sm text-slate-800 dark:text-slate-200">
                     <div className="flex flex-wrap items-center gap-1.5 font-semibold">
-                      <span className="font-tabular text-[#1D4ED8]">{tr.offerCode}</span>
+                      <span className="font-tabular text-[#1D4ED8] dark:text-blue-400">{tr.offerCode}</span>
                       <span>·</span>
                       <span>{tr.fromMemberName}</span>
-                      <span className="text-slate-400">➔</span>
+                      <span className="text-slate-400 dark:text-slate-500">➔</span>
                       <span>{tr.toMemberName}</span>
-                      <span className="font-tabular text-slate-900">({tr.qty} CAP)</span>
-                      <span className="text-[11px] font-normal text-slate-500 font-tabular">
+                      <span className="font-tabular text-slate-900 dark:text-slate-100">({tr.qty} CAP)</span>
+                      <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 font-tabular">
                         · Ngày {tr.date} · {tr.source === 'telegram' ? 'Telegram' : 'Web'}
                       </span>
                     </div>
                     {tr.note && (
-                      <div className="text-xs text-slate-600 mt-0.5">Ghi chú: {tr.note}</div>
+                      <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">Ghi chú: {tr.note}</div>
                     )}
                   </div>
                   {canEdit ? (
@@ -855,7 +855,7 @@ export default function DashboardView({
                       </Button>
                     </div>
                   ) : (
-                    <span className="text-xs text-amber-700 font-medium shrink-0">
+                    <span className="text-xs text-amber-700 dark:text-amber-400 font-medium shrink-0">
                       Đang chờ Leader duyệt
                     </span>
                   )}
@@ -869,11 +869,11 @@ export default function DashboardView({
               {resolvedTransfersForDate.map((tr) => (
                 <div
                   key={tr.id}
-                  className="text-xs text-slate-500 flex flex-wrap items-center gap-1.5"
+                  className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-1.5"
                 >
                   <span
                     className={`font-semibold ${
-                      tr.status === 'approved' ? 'text-emerald-700' : 'text-red-600'
+                      tr.status === 'approved' ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
                     }`}
                   >
                     {tr.status === 'approved' ? 'Đã duyệt' : 'Đã từ chối'}
@@ -917,14 +917,14 @@ export default function DashboardView({
       {/* Main Daily CAP Distribution Table OR Empty State */}
       {!savedRecord ? (
         <section className="cap-card px-5 py-12 text-center flex flex-col items-center justify-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/80 text-amber-600 dark:text-amber-400 flex items-center justify-center">
             <Clock className="w-6 h-6" aria-hidden="true" />
           </div>
           <div className="max-w-md">
-            <h2 className="text-base sm:text-lg font-semibold text-slate-900 m-0">
+            <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 m-0">
               Nhóm trưởng chưa chia CAP
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1.5 mb-0">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1.5 mb-0">
               {canEdit
                 ? `Ngày ${dateHeaderInfo.shortDate} (${selectedDate}) chưa có bảng chia CAP nào được lưu lên Dashboard. Hãy vào mục Chia CAP, điều chỉnh và bấm nút "Lưu bảng chia CAP" để hiển thị tại đây.`
                 : `Ngày ${dateHeaderInfo.shortDate} (${selectedDate}) chưa được Nhóm trưởng chia và lưu bảng CAP. Vui lòng quay lại sau hoặc chọn ngày khác để xem lại.`}
@@ -963,10 +963,10 @@ export default function DashboardView({
       <section className="cap-card p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 m-0">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
               Bảng chia CAP ngày {dateHeaderInfo.shortDate} ({selectedDate}) – {activeGroup?.name || 'Nhóm 1'}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5 mb-0">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
               {recordStats.isAllValid
                 ? `Khớp ${recordStats.assignedTotalCap}/${recordStats.expectedTotalCap} CAP · Tiến độ: ${completionStats.completedCap}/${completionStats.totalCap} CAP xong · Tổng ${recordStats.assignedTotalPoints.toLocaleString('vi-VN')} point · Lệch CAP: ${recordStats.capSpread}`
                 : `Cảnh báo: Có ${recordStats.invalidCampaigns.length} offer chưa khớp tổng CAP`}
@@ -1001,7 +1001,7 @@ export default function DashboardView({
             </Button>
             {canEdit && (
               <Button
-                icon={<Bot className="w-4 h-4 text-[#2563EB]" />}
+                icon={<Bot className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />}
                 onClick={() => {
                   setAiQaError('');
                   setAiQaModalOpen(true);
@@ -1023,17 +1023,17 @@ export default function DashboardView({
 
         {/* Quick Personal CAP Focus Bar */}
         {recordMembers.length > 0 && (
-          <div className="flex flex-col gap-2 mb-3.5 pb-3 border-b border-slate-100">
+          <div className="flex flex-col gap-2 mb-3.5 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 mr-1 whitespace-nowrap shrink-0">
-                  <Eye className="w-3.5 h-3.5 text-[#2563EB]" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 mr-1 whitespace-nowrap shrink-0">
+                  <Eye className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
                   Xem nhanh CAP của:
                 </span>
                 <div
                   role="group"
                   aria-label="Chọn thành viên để làm nổi bật CAP"
-                  className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg"
+                  className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg"
                 >
                   <button
                     type="button"
@@ -1041,8 +1041,8 @@ export default function DashboardView({
                     aria-pressed={!focusedMember}
                     className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       !focusedMember
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Tất cả
@@ -1058,7 +1058,7 @@ export default function DashboardView({
                         className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                           isActive
                             ? 'bg-[#2563EB] text-white shadow-sm'
-                            : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-700/70'
                         }`}
                       >
                         {mem.name}
@@ -1084,8 +1084,8 @@ export default function DashboardView({
                     aria-pressed={onlyAssignedOffers}
                     className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       onlyAssignedOffers
-                        ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8]'
-                        : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
+                        ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600'
                     }`}
                   >
                     {onlyAssignedOffers ? 'Đang lọc offer cần làm' : 'Chỉ hiện offer cần làm'}
@@ -1093,7 +1093,7 @@ export default function DashboardView({
                   <button
                     type="button"
                     onClick={clearFocus}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" aria-hidden="true" />
                     Xem tất cả
@@ -1105,31 +1105,31 @@ export default function DashboardView({
             {focusedMember && focusedSummary ? (
               <div
                 aria-live="polite"
-                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600"
+                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300"
               >
                 <span>
                   Đang xem CAP của{' '}
-                  <strong className="font-semibold text-[#1D4ED8]">{focusedMember.name}</strong>
+                  <strong className="font-semibold text-[#1D4ED8] dark:text-blue-400">{focusedMember.name}</strong>
                 </span>
-                <span aria-hidden="true" className="text-slate-300">·</span>
-                <span className="font-tabular font-semibold text-slate-900">
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">
                   {focusedSummary.totalCap} CAP
                 </span>
-                <span aria-hidden="true" className="text-slate-300">·</span>
-                <span className="font-tabular font-semibold text-emerald-700">
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                <span className="font-tabular font-semibold text-emerald-700 dark:text-emerald-400">
                   Đã xong {focusedSummary.completedCap}/{focusedSummary.totalCap} CAP
                 </span>
-                <span aria-hidden="true" className="text-slate-300">·</span>
-                <span className="font-tabular font-semibold text-[#2563EB]">
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                <span className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400">
                   {focusedSummary.totalPoints.toLocaleString('vi-VN')} point
                 </span>
-                <span aria-hidden="true" className="text-slate-300">·</span>
-                <span className="font-tabular text-slate-700">
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                <span className="font-tabular text-slate-700 dark:text-slate-300">
                   {focusedSummary.offerCount} offer cần làm
                 </span>
               </div>
             ) : (
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-slate-400 dark:text-slate-500">
                 Mẹo: Bấm vào tên để lọc CAP cá nhân; bấm trực tiếp vào ô số CAP (✓) để đánh dấu đã làm xong theo thời gian thực.
               </div>
             )}
@@ -1138,14 +1138,14 @@ export default function DashboardView({
 
         {/* Mobile View Switcher (< md only) */}
         <div className="flex md:hidden items-center justify-between gap-2 mb-3">
-          <span className="text-xs font-medium text-slate-500">Hiển thị trên điện thoại:</span>
-          <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Hiển thị trên điện thoại:</span>
+          <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
             <button
               type="button"
               onClick={() => setMobileLayout('cards')}
               aria-pressed={mobileLayout === 'cards'}
               className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
-                mobileLayout === 'cards' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                mobileLayout === 'cards' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-300'
               }`}
             >
               <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1156,7 +1156,7 @@ export default function DashboardView({
               onClick={() => setMobileLayout('table')}
               aria-pressed={mobileLayout === 'table'}
               className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
-                mobileLayout === 'table' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                mobileLayout === 'table' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-300'
               }`}
             >
               <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1169,7 +1169,7 @@ export default function DashboardView({
         {mobileLayout === 'cards' && (
           <div className="flex flex-col gap-3 md:hidden">
             {mobileGroupedByHour.length === 0 ? (
-              <div className="py-6 text-center text-sm text-slate-500">
+              <div className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
                 {focusedMember
                   ? `${focusedMember.name} chưa được chia CAP nào hôm nay.`
                   : 'Chưa có offer nào cho nhóm này.'}
@@ -1177,14 +1177,14 @@ export default function DashboardView({
             ) : (
               mobileGroupedByHour.map(([hour, hourOffers]) => (
                 <div key={hour} className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600 px-1 pt-1">
-                    <span className="inline-flex items-center gap-1.5 text-[#1D4ED8] font-tabular">
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300 px-1 pt-1">
+                    <span className="inline-flex items-center gap-1.5 text-[#1D4ED8] dark:text-blue-400 font-tabular">
                       <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                       Giờ CAP chung: {hour}
                     </span>
-                    <span className="font-tabular text-slate-400">{hourOffers.length} offer</span>
+                    <span className="font-tabular text-slate-400 dark:text-slate-500">{hourOffers.length} offer</span>
                   </div>
-                  <div className="flex flex-col divide-y divide-slate-100 border border-slate-200 rounded-lg bg-white overflow-hidden">
+                  <div className="flex flex-col divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 overflow-hidden">
                     {hourOffers.map((offer) => {
                       const focusedQty = focusedMember
                         ? Number(recordMatrix[offer.id]?.[focusedMember.id] ?? 0)
@@ -1207,10 +1207,10 @@ export default function DashboardView({
                         <div key={offer.id} className="px-3 py-2.5 flex items-start justify-between gap-2.5 min-w-0">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 text-xs">
-                              <span className="font-tabular font-bold text-[#1D4ED8]">{offer.code}</span>
-                              <span className="font-tabular text-slate-500">· {offer.pointsPerCap} point</span>
+                              <span className="font-tabular font-bold text-[#1D4ED8] dark:text-blue-400">{offer.code}</span>
+                              <span className="font-tabular text-slate-500 dark:text-slate-400">· {offer.pointsPerCap} point</span>
                             </div>
-                            <div className="text-xs font-medium text-slate-900 mt-0.5 break-words">
+                            <div className="text-xs font-medium text-slate-900 dark:text-slate-100 mt-0.5 break-words">
                               {offer.name}
                             </div>
                             {!focusedMember && assignedMembers.length > 0 && (
@@ -1225,13 +1225,13 @@ export default function DashboardView({
                                     aria-pressed={x.done}
                                     className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] font-tabular cursor-pointer transition-colors ${
                                       x.done
-                                        ? 'bg-emerald-50 border-emerald-300 text-emerald-700 font-semibold'
-                                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-emerald-300'
+                                        ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700/80 text-emerald-700 dark:text-emerald-300 font-semibold'
+                                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-emerald-300 dark:hover:border-emerald-700'
                                     }`}
                                   >
                                     <span>{x.name} ({x.qty})</span>
                                     {x.done && (
-                                      <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" aria-hidden="true" />
+                                      <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                                     )}
                                   </button>
                                 ))}
@@ -1240,10 +1240,10 @@ export default function DashboardView({
                           </div>
                           <div className="shrink-0 flex flex-col items-end gap-1">
                             <div className="text-right">
-                              <div className="font-tabular text-base font-bold text-[#1D4ED8] leading-tight">
+                              <div className="font-tabular text-base font-bold text-[#1D4ED8] dark:text-blue-400 leading-tight">
                                 {focusedMember ? focusedQty : offer.totalCap}
                               </div>
-                              <div className="text-[10px] text-slate-400 font-tabular">CAP</div>
+                              <div className="text-[10px] text-slate-400 dark:text-slate-500 font-tabular">CAP</div>
                             </div>
                             {focusedMember && focusedQty > 0 && (
                               <button
@@ -1255,18 +1255,18 @@ export default function DashboardView({
                                 aria-pressed={focusedDone}
                                 className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                                   focusedDone
-                                    ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
-                                    : 'bg-white border-slate-300 text-slate-700 hover:border-emerald-400 hover:text-emerald-700'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700/80 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300'
                                 }`}
                               >
                                 {focusedDone ? (
                                   <>
-                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                                     <span>Đã xong</span>
                                   </>
                                 ) : (
                                   <>
-                                    <Check className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                                    <Check className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" aria-hidden="true" />
                                     <span>Xong</span>
                                   </>
                                 )}
@@ -1309,17 +1309,17 @@ export default function DashboardView({
             }}
             summary={() => (
               <Table.Summary>
-                <Table.Summary.Row className="bg-[#EFF6FF] font-semibold">
-                  <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A]">
+                <Table.Summary.Row className="bg-[#EFF6FF] dark:bg-blue-950/50 font-semibold">
+                  <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A] dark:text-slate-100">
                     TỔNG CAP
                   </Table.Summary.Cell>
-                  <Table.Summary.Cell index={2} align="center" className="text-slate-400">
+                  <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
                     -
                   </Table.Summary.Cell>
-                  <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#0F172A]">
+                  <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
                     {recordStats.assignedTotalCap}
                   </Table.Summary.Cell>
-                  <Table.Summary.Cell index={4} align="right" className="text-slate-400">
+                  <Table.Summary.Cell index={4} align="right" className="text-slate-400 dark:text-slate-500">
                     -
                   </Table.Summary.Cell>
                   {recordMembers.map((mem, idx) => {
@@ -1333,10 +1333,10 @@ export default function DashboardView({
                         align="center"
                         className={`font-tabular font-bold ${
                           isFocused
-                            ? 'cap-col-focused text-[#1D4ED8]'
+                            ? 'cap-col-focused text-[#1D4ED8] dark:text-blue-300'
                             : isDimmed
-                            ? 'cap-col-dimmed text-[#0F172A]'
-                            : 'text-[#0F172A]'
+                            ? 'cap-col-dimmed text-[#0F172A] dark:text-slate-100'
+                            : 'text-[#0F172A] dark:text-slate-100'
                         }`}
                       >
                         <span>{mStat ? mStat.totalCap : 0}</span>
@@ -1344,17 +1344,17 @@ export default function DashboardView({
                     );
                   })}
                 </Table.Summary.Row>
-                <Table.Summary.Row className="bg-slate-50 font-semibold">
-                  <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700">
+                <Table.Summary.Row className="bg-slate-50 dark:bg-slate-800/80 font-semibold">
+                  <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700 dark:text-slate-200">
                     TỔNG ĐIỂM
                   </Table.Summary.Cell>
-                  <Table.Summary.Cell index={2} align="center" className="text-slate-400">
+                  <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
                     -
                   </Table.Summary.Cell>
-                  <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#2563EB] whitespace-nowrap">
+                  <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
                     {recordStats.assignedTotalPoints.toLocaleString('vi-VN')} point
                   </Table.Summary.Cell>
-                  <Table.Summary.Cell index={4} align="right" className="text-slate-400">
+                  <Table.Summary.Cell index={4} align="right" className="text-slate-400 dark:text-slate-500">
                     -
                   </Table.Summary.Cell>
                   {recordMembers.map((mem, idx) => {
@@ -1368,10 +1368,10 @@ export default function DashboardView({
                         align="center"
                         className={`font-tabular font-semibold whitespace-nowrap ${
                           isFocused
-                            ? 'cap-col-focused text-[#1D4ED8]'
+                            ? 'cap-col-focused text-[#1D4ED8] dark:text-blue-300'
                             : isDimmed
-                            ? 'cap-col-dimmed text-[#2563EB]'
-                            : 'text-[#2563EB]'
+                            ? 'cap-col-dimmed text-[#2563EB] dark:text-blue-400'
+                            : 'text-[#2563EB] dark:text-blue-400'
                         }`}
                       >
                         <span>{(mStat ? mStat.totalPoints : 0).toLocaleString('vi-VN')} point</span>
@@ -1408,7 +1408,7 @@ export default function DashboardView({
       >
         <div className="flex flex-col gap-3.5 py-2">
           <div>
-            <label htmlFor="tr-offer" className="block text-xs font-medium text-slate-600 mb-1">
+            <label htmlFor="tr-offer" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
               Chọn Offer cần nhượng
             </label>
             <Select
@@ -1425,7 +1425,7 @@ export default function DashboardView({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="tr-from" className="block text-xs font-medium text-slate-600 mb-1">
+              <label htmlFor="tr-from" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                 Người nhượng CAP
               </label>
               <Select
@@ -1447,7 +1447,7 @@ export default function DashboardView({
             </div>
 
             <div>
-              <label htmlFor="tr-to" className="block text-xs font-medium text-slate-600 mb-1">
+              <label htmlFor="tr-to" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                 Người nhận CAP
               </label>
               <Select
@@ -1467,7 +1467,7 @@ export default function DashboardView({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="tr-qty" className="block text-xs font-medium text-slate-600 mb-1">
+              <label htmlFor="tr-qty" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                 Số lượng CAP nhượng (tối đa {maxTransferQty})
               </label>
               <InputNumber
@@ -1481,7 +1481,7 @@ export default function DashboardView({
               />
             </div>
             <div>
-              <label htmlFor="tr-note" className="block text-xs font-medium text-slate-600 mb-1">
+              <label htmlFor="tr-note" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                 Lý do / Ghi chú (tuỳ chọn)
               </label>
               <Input
@@ -1523,7 +1523,7 @@ export default function DashboardView({
                   setAiQaQuestion(sample);
                   handleRunAiQa(sample);
                 }}
-                className="px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 disabled:opacity-50 disabled:cursor-not-allowed text-xs text-slate-700 transition-colors cursor-pointer text-left"
+                className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:border-blue-300 dark:hover:border-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs text-slate-700 dark:text-slate-200 transition-colors cursor-pointer text-left"
               >
                 {sample}
               </button>
@@ -1552,13 +1552,13 @@ export default function DashboardView({
           {aiQaError && <Alert type="error" showIcon title={aiQaError} />}
 
           {aiQaResult && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col gap-2.5">
-              <div className="text-xs font-semibold text-[#1D4ED8]">{aiQaResult.question}</div>
-              <div className="text-sm text-slate-800 whitespace-pre-line leading-relaxed">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-4 flex flex-col gap-2.5">
+              <div className="text-xs font-semibold text-[#1D4ED8] dark:text-blue-400">{aiQaResult.question}</div>
+              <div className="text-sm text-slate-800 dark:text-slate-100 whitespace-pre-line leading-relaxed">
                 {aiQaResult.answer}
               </div>
               {aiQaResult.highlights.length > 0 && (
-                <ul className="m-0 pl-4 text-xs text-slate-600 flex flex-col gap-1 border-t border-slate-200 pt-2">
+                <ul className="m-0 pl-4 text-xs text-slate-600 dark:text-slate-300 flex flex-col gap-1 border-t border-slate-200 dark:border-slate-700 pt-2">
                   {aiQaResult.highlights.map((item, idx) => (
                     <li key={idx}>{item}</li>
                   ))}

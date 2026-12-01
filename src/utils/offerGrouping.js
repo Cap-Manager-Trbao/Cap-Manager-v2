@@ -12,11 +12,57 @@ const PRESET_ORDER = new Map([
 
 const LEGACY_MERGED_TO_OTHER_RE = /^(offer\s*treo|swee?p\s*stakes?|sweeptake)$/i;
 
+export const MAX_CUSTOM_FOLDERS = 50;
+
 export function sanitizeFolderGroupName(raw) {
   return String(raw || '')
     .trim()
     .replace(/\s+/g, ' ')
     .slice(0, 60);
+}
+
+export function sanitizeCustomFolders(list = []) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const raw of list) {
+    const clean = sanitizeFolderGroupName(raw);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(clean);
+    if (result.length >= MAX_CUSTOM_FOLDERS) break;
+  }
+  return result;
+}
+
+export function addCustomFolder(list = [], folderName = '') {
+  const clean = sanitizeFolderGroupName(folderName);
+  const base = sanitizeCustomFolders(list);
+  if (!clean) return base;
+  return sanitizeCustomFolders([...base, clean]);
+}
+
+export function renameCustomFolder(list = [], oldName = '', newName = '') {
+  const fromName = sanitizeFolderGroupName(oldName);
+  const toName = sanitizeFolderGroupName(newName);
+  const base = sanitizeCustomFolders(list);
+  if (!fromName || !toName) return base;
+  const fromKey = fromName.toLowerCase();
+  const hasOld = base.some((f) => f.toLowerCase() === fromKey);
+  if (!hasOld) {
+    return sanitizeCustomFolders([...base, toName]);
+  }
+  return sanitizeCustomFolders(base.map((f) => (f.toLowerCase() === fromKey ? toName : f)));
+}
+
+export function removeCustomFolder(list = [], folderName = '') {
+  const target = sanitizeFolderGroupName(folderName);
+  const base = sanitizeCustomFolders(list);
+  if (!target) return base;
+  const targetKey = target.toLowerCase();
+  return base.filter((f) => f.toLowerCase() !== targetKey);
 }
 
 /**
@@ -174,4 +220,67 @@ export function autoAssignAllOfferFolderGroups(offers = [], overwriteExisting = 
       folderGroup: inferOfferFolderGroup(offer),
     };
   });
+}
+
+/**
+ * Delete a folder group either by deleting its offers (`delete_offers`)
+ * or moving them to "Khác" (`move_to_other`), while removing it from `customFolders`.
+ */
+export function deleteFolderGroup(
+  offers = [],
+  customFolders = [],
+  folderName = '',
+  mode = 'move_to_other'
+) {
+  const target = sanitizeFolderGroupName(folderName);
+  const nextCustomFolders = removeCustomFolder(customFolders, target);
+  if (!target) {
+    return {
+      offers: offers || [],
+      customFolders: nextCustomFolders,
+      removedOfferCount: 0,
+      movedOfferCount: 0,
+    };
+  }
+
+  const targetKey = target.toLowerCase();
+  const isOtherFolder = targetKey === 'khác';
+  const effectiveMode = isOtherFolder ? 'delete_offers' : mode;
+
+  if (effectiveMode === 'delete_offers') {
+    const remaining = [];
+    let removedOfferCount = 0;
+    for (const offer of offers || []) {
+      if (!offer) continue;
+      if (resolveOfferFolderGroup(offer).toLowerCase() === targetKey) {
+        removedOfferCount += 1;
+      } else {
+        remaining.push(offer);
+      }
+    }
+    return {
+      offers: remaining,
+      customFolders: nextCustomFolders,
+      removedOfferCount,
+      movedOfferCount: 0,
+    };
+  }
+
+  let movedOfferCount = 0;
+  const reassigned = (offers || []).map((offer) => {
+    if (!offer) return offer;
+    if (resolveOfferFolderGroup(offer).toLowerCase() !== targetKey) return offer;
+    movedOfferCount += 1;
+    return {
+      ...offer,
+      folderGroup: 'Khác',
+    };
+  });
+
+  return {
+    offers: reassigned,
+    customFolders: nextCustomFolders,
+    removedOfferCount: 0,
+    movedOfferCount,
+  };
 }

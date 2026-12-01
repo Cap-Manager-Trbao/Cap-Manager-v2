@@ -257,22 +257,22 @@ export default function TelegramMessageCustomizer({
     : `${botLabel} ${activeGroup?.name || 'Nhóm'}`;
 
   return (
-    <div className="border-t border-slate-200/80 pt-4 mt-1 flex flex-col gap-3.5">
+    <div className="border-t border-slate-200/80 dark:border-slate-700/80 pt-4 mt-1 flex flex-col gap-3.5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900 m-0 flex items-center gap-2">
-            <MessageSquareText className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 m-0 flex items-center gap-2">
+            <MessageSquareText className="w-4 h-4 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
             Tùy chỉnh nội dung tin nhắn của Bot
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5 mb-0">
-            Chỉnh lời nhắn riêng của {botLabel} cho {activeGroup?.name || 'nhóm'} theo từng sự kiện. Chèn biến tự động hoặc dùng <code className="font-mono text-slate-700">**in đậm**</code>.
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
+            Chỉnh lời nhắn riêng của {botLabel} cho {activeGroup?.name || 'nhóm'} theo từng sự kiện. Chèn biến tự động hoặc dùng <code className="font-mono text-slate-700 dark:text-slate-200">**in đậm**</code>.
           </p>
         </div>
 
         <div
           role="tablist"
           aria-label="Chọn loại tin nhắn Bot Telegram"
-          className="inline-flex flex-wrap gap-1.5 bg-slate-100 p-1 rounded-lg border border-slate-200/80"
+          className="inline-flex flex-wrap gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200/80 dark:border-slate-700"
         >
           {TELEGRAM_TEMPLATE_KEYS.filter((key) => key !== 'shiftReminder').map((key) => {
             const itemMeta = TELEGRAM_TEMPLATE_META[key];
@@ -287,14 +287,14 @@ export default function TelegramMessageCustomizer({
                 onClick={() => setSelectedType(key)}
                 className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
                   isActive
-                    ? 'bg-white text-slate-900 border-slate-200 shadow-xs'
-                    : 'bg-transparent text-slate-600 border-transparent hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-slate-200 dark:border-slate-700 shadow-xs'
+                    : 'bg-transparent text-slate-600 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
                 <span>{itemMeta.label}</span>
                 {hasCustom && (
                   <span
-                    className="w-1.5 h-1.5 rounded-full bg-[#2563EB]"
+                    className="w-1.5 h-1.5 rounded-full bg-[#2563EB] dark:bg-blue-400"
                     title="Đã tùy chỉnh riêng"
                     aria-hidden="true"
                   />
@@ -307,19 +307,19 @@ export default function TelegramMessageCustomizer({
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Editor Column */}
-        <div className="flex flex-col gap-2.5 p-4 rounded-lg bg-slate-50 border border-slate-200">
+        <div className="flex flex-col gap-2.5 p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label
               htmlFor="telegram-template-editor"
-              className="text-xs font-semibold text-slate-800"
+              className="text-xs font-semibold text-slate-800 dark:text-slate-200"
             >
               Mẫu tin nhắn: {meta.label}
             </label>
             <span
               className={`text-[11px] font-medium ${
                 isSavedCustom || Boolean(normalizedDraftStorageVal)
-                  ? 'text-[#2563EB]'
-                  : 'text-slate-500'
+                  ? 'text-[#2563EB] dark:text-blue-400'
+                  : 'text-slate-500 dark:text-slate-400'
               }`}
             >
               {normalizedDraftStorageVal
@@ -330,7 +330,7 @@ export default function TelegramMessageCustomizer({
             </span>
           </div>
 
-          <p className="text-[11px] text-slate-500 m-0">{meta.description}</p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 m-0">{meta.description}</p>
 
           <Input.TextArea
             ref={textAreaRef}
@@ -346,7 +346,7 @@ export default function TelegramMessageCustomizer({
           />
 
           <div className="flex flex-col gap-1.5 pt-1">
-            <span className="text-[11px] font-medium text-slate-600">
+            <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
               Bấm để chèn nhanh biến tự động:
             </span>
             <div className="flex flex-wrap gap-1.5">
@@ -357,17 +357,17 @@ export default function TelegramMessageCustomizer({
                   disabled={!canEdit}
                   onClick={() => handleInsertVariable(v.token)}
                   title={`Chèn ${v.token} (${v.label})`}
-                  className="px-2 py-1 rounded bg-white border border-slate-200 hover:border-[#2563EB] hover:text-[#2563EB] disabled:opacity-50 disabled:cursor-not-allowed text-[11px] text-slate-700 cursor-pointer transition-colors"
+                  className="px-2 py-1 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-[#2563EB] dark:hover:border-blue-400 hover:text-[#2563EB] dark:hover:text-blue-400 disabled:opacity-50 disabled:cursor-not-allowed text-[11px] text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
                 >
-                  <code className="font-mono font-semibold text-[#2563EB]">{v.token}</code>{' '}
-                  <span className="text-slate-500">{v.label}</span>
+                  <code className="font-mono font-semibold text-[#2563EB] dark:text-blue-400">{v.token}</code>{' '}
+                  <span className="text-slate-500 dark:text-slate-400">{v.label}</span>
                 </button>
               ))}
             </div>
           </div>
 
           {canEdit && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 mt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/80 mt-1">
               <Button
                 size="small"
                 icon={<RotateCcw className="w-3.5 h-3.5" />}
@@ -392,14 +392,14 @@ export default function TelegramMessageCustomizer({
         </div>
 
         {/* Live Preview Column */}
-        <div className="flex flex-col justify-between gap-2.5 p-4 rounded-lg bg-slate-50 border border-slate-200">
+        <div className="flex flex-col justify-between gap-2.5 p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" aria-hidden="true" />
+              <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
                 Xem trước tin nhắn trên Telegram
               </span>
-              <span className="text-[11px] text-slate-500 font-tabular">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-tabular">
                 {selectedType === 'capPublish' || selectedType === 'capUpdate'
                   ? `${previewHtml.length}/1020 ký tự`
                   : `${previewHtml.length} ký tự`}
@@ -409,8 +409,8 @@ export default function TelegramMessageCustomizer({
             <TelegramPreviewBubble botTitle={botTitle} htmlText={previewHtml} />
           </div>
 
-          <div className="text-[11px] text-slate-500 border-t border-slate-200/80 pt-2">
-            {meta.maxPreviewHint} Nếu không chèn sẵn <code className="font-mono text-slate-700">{'{link}'}</code>, hệ thống tự gắn đường dẫn mở CAP Manager ở cuối tin nhắn.
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-200/80 dark:border-slate-700/80 pt-2">
+            {meta.maxPreviewHint} Nếu không chèn sẵn <code className="font-mono text-slate-700 dark:text-slate-200">{'{link}'}</code>, hệ thống tự gắn đường dẫn mở CAP Manager ở cuối tin nhắn.
           </div>
         </div>
       </div>

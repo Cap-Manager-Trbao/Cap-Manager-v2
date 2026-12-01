@@ -42,7 +42,7 @@ export default function ChangePasswordModal({
     <Modal
       title={
         <div className="flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-[#2563EB]" />
+          <KeyRound className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />
           <span>Đổi mật khẩu Leader</span>
         </div>
       }
@@ -55,9 +55,9 @@ export default function ChangePasswordModal({
       width={430}
     >
       <div className="pt-2 flex flex-col gap-3">
-        <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-          Nhóm: <strong className="text-slate-900">{groupName}</strong> · Tài khoản:{' '}
-          <strong className="font-tabular text-slate-900">{username}</strong>
+        <div className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80 rounded-lg px-3 py-2">
+          Nhóm: <strong className="text-slate-900 dark:text-slate-100">{groupName}</strong> · Tài khoản:{' '}
+          <strong className="font-tabular text-slate-900 dark:text-slate-100">{username}</strong>
         </div>
 
         {errorMsg && <Alert type="error" showIcon title={errorMsg} />}

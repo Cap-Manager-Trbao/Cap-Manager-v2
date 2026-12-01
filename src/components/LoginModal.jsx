@@ -43,7 +43,7 @@ export default function LoginModal({
     <Modal
       title={
         <div className="flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-[#2563EB]" />
+          <KeyRound className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />
           <span>Đăng nhập tài khoản Leader nhóm</span>
         </div>
       }
@@ -56,7 +56,7 @@ export default function LoginModal({
       width={440}
     >
       <div className="pt-2 flex flex-col gap-3">
-        <p className="text-xs text-slate-600 m-0">
+        <p className="text-xs text-slate-600 dark:text-slate-300 m-0">
           Mỗi nhóm có tài khoản Leader riêng để quản lý ca làm, offer, lịch sử và phân chia CAP của nhóm đó.
         </p>
 
@@ -78,13 +78,13 @@ export default function LoginModal({
           </Form.Item>
         </Form>
 
-        <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
-          <div className="font-semibold text-slate-800 mb-1">Các nhóm hiện có:</div>
+        <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80 text-xs text-slate-600 dark:text-slate-300">
+          <div className="font-semibold text-slate-800 dark:text-slate-200 mb-1">Các nhóm hiện có:</div>
           <div className="flex flex-col gap-1">
             {groups.map((g) => (
               <div key={g.id} className="flex items-center justify-between gap-2 font-tabular">
                 <span>
-                  {g.name}: <strong className="text-slate-700">{g.leaderAccount?.username}</strong>
+                  {g.name}: <strong className="text-slate-700 dark:text-slate-200">{g.leaderAccount?.username}</strong>
                 </span>
                 <button
                   type="button"
@@ -94,7 +94,7 @@ export default function LoginModal({
                       password: '',
                     })
                   }
-                  className="text-[#2563EB] hover:underline cursor-pointer font-sans"
+                  className="text-[#2563EB] dark:text-blue-400 hover:underline cursor-pointer font-sans"
                 >
                   Chọn tài khoản
                 </button>

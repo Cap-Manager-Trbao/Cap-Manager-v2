@@ -44,6 +44,10 @@
           "type": "array",
           "description": "Bounded list of daily offers and CAP targets"
         },
+        "customFolders": {
+          "type": "array",
+          "description": "Optional bounded list of persistent offer folder names created by this group"
+        },
         "matrix": {
           "type": "object",
           "description": "Map of offerId -> memberId -> allocated CAP count"

@@ -15,6 +15,8 @@ import {
   LogOut,
   ShieldCheck,
   Eye,
+  Sun,
+  Moon,
 } from 'lucide-react';
 
 const LEADER_MENU_ITEMS = [
@@ -45,6 +47,8 @@ export default function LayoutShell({
   onLogout,
   onAutoDistribute,
   onExportExcel,
+  isDarkMode = false,
+  onToggleTheme,
   children,
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -187,7 +191,7 @@ export default function LayoutShell({
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F8FAFC] text-slate-900">
+    <div className="min-h-screen flex bg-[#F8FAFC] text-slate-900 dark:bg-[#090F1D] dark:text-slate-100 transition-colors duration-150">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-[#0B1528] text-white border-r border-slate-800/80 z-30">
         <div className="h-16 flex flex-col justify-center px-5 border-b border-slate-800/80 shrink-0">
@@ -224,26 +228,47 @@ export default function LayoutShell({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
-        <header className="sticky top-0 z-20 h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-20 h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-3 transition-colors duration-150">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Mở menu điều hướng"
-              className="lg:hidden inline-flex items-center justify-center w-11 h-11 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
+              className="lg:hidden inline-flex items-center justify-center w-11 h-11 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="hidden sm:inline text-slate-400 whitespace-nowrap">{activeGroup?.name || 'Nhóm 1'}</span>
-              <span className="hidden sm:inline text-slate-300" aria-hidden="true">/</span>
-              <h1 className="text-base sm:text-lg font-semibold text-slate-900 m-0 truncate">
+              <span className="hidden sm:inline text-slate-400 dark:text-slate-500 whitespace-nowrap">{activeGroup?.name || 'Nhóm 1'}</span>
+              <span className="hidden sm:inline text-slate-300 dark:text-slate-700" aria-hidden="true">/</span>
+              <h1 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 m-0 truncate">
                 {activeItem.label}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={isDarkMode ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
+                title={isDarkMode ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
+                className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80 text-xs font-medium cursor-pointer transition-colors shrink-0"
+              >
+                {isDarkMode ? (
+                  <>
+                    <Sun className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                    <span className="hidden md:inline">Sáng</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
+                    <span className="hidden md:inline">Tối</span>
+                  </>
+                )}
+              </button>
+            )}
             <div className="hidden sm:block">
               <Button
                 onClick={onExportExcel}
@@ -278,8 +303,8 @@ export default function LayoutShell({
         <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
-        <footer className="lg:hidden px-4 sm:px-6 py-3 border-t border-slate-200/80 text-center text-xs text-slate-400">
-          Design by <span className="font-medium text-slate-600">Trung Bảo</span>
+        <footer className="lg:hidden px-4 sm:px-6 py-3 border-t border-slate-200/80 dark:border-slate-800 text-center text-xs text-slate-400 dark:text-slate-500">
+          Design by <span className="font-medium text-slate-600 dark:text-slate-300">Trung Bảo</span>
         </footer>
       </div>
     </div>

@@ -60,7 +60,7 @@ export default function MonthlyShiftSummaryPanel({
       width: 52,
       align: 'center',
       render: (_, __, idx) => (
-        <span className="font-tabular text-xs font-semibold text-slate-500">{idx + 1}</span>
+        <span className="font-tabular text-xs font-semibold text-slate-500 dark:text-slate-400">{idx + 1}</span>
       ),
     },
     {
@@ -70,17 +70,17 @@ export default function MonthlyShiftSummaryPanel({
       width: 175,
       render: (name, row) => (
         <div className="leading-snug py-0.5">
-          <div className="text-sm font-semibold text-slate-900">{name}</div>
-          <div className="text-xs text-slate-500 font-tabular mt-0.5">
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">{name}</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400 font-tabular mt-0.5">
             {row.isLeader ? 'Nhóm trưởng' : row.isNew ? 'TV mới' : 'Thành viên'}
             {' · '}
             <span
               className={
                 row.recordedDaysCount === 0
-                  ? 'text-amber-700 font-medium'
+                  ? 'text-amber-700 dark:text-amber-400 font-medium'
                   : row.missingDaysCount > 0
-                  ? 'text-slate-600'
-                  : 'text-emerald-700'
+                  ? 'text-slate-600 dark:text-slate-300'
+                  : 'text-emerald-700 dark:text-emerald-400'
               }
             >
               {row.recordedDaysCount}/{row.daysInMonth} ngày
@@ -97,21 +97,21 @@ export default function MonthlyShiftSummaryPanel({
       render: (val, row) => (
         <div className="flex flex-col gap-1.5 py-0.5">
           <div className="font-tabular flex items-baseline gap-1">
-            <span className={`text-base font-bold ${val > 0 ? 'text-[#1D4ED8]' : 'text-slate-400'}`}>
+            <span className={`text-base font-bold ${val > 0 ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'}`}>
               {val}
             </span>
-            <span className="text-xs text-slate-500">ngày</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">ngày</span>
           </div>
           {row.recordedDaysCount === 0 ? (
-            <span className="text-xs text-slate-400">Chưa có lịch</span>
+            <span className="text-xs text-slate-400 dark:text-slate-500">Chưa có lịch</span>
           ) : row.threeShiftDates.length === 0 ? (
-            <span className="text-xs text-slate-400">Không có</span>
+            <span className="text-xs text-slate-400 dark:text-slate-500">Không có</span>
           ) : (
             <div className="flex flex-wrap gap-1">
               {row.threeShiftDates.map((d) => (
                 <span
                   key={d}
-                  className="px-1.5 py-0.5 rounded bg-blue-50/80 border border-blue-200/80 text-[#1D4ED8] text-[11px] font-medium font-tabular"
+                  className="px-1.5 py-0.5 rounded bg-blue-50/80 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/80 text-[#1D4ED8] dark:text-blue-300 text-[11px] font-medium font-tabular"
                 >
                   {formatShortDdMm(d)}
                 </span>
@@ -130,23 +130,23 @@ export default function MonthlyShiftSummaryPanel({
         <div className="flex flex-col gap-1.5 py-0.5">
           <div className="font-tabular flex flex-wrap items-baseline gap-x-1.5">
             <span>
-              <span className={`text-base font-bold ${val > 0 ? 'text-slate-900' : 'text-slate-400'}`}>
+              <span className={`text-base font-bold ${val > 0 ? 'text-slate-900 dark:text-slate-100' : 'text-slate-400 dark:text-slate-500'}`}>
                 {val}
               </span>
-              <span className="text-xs text-slate-500 ml-1">ngày</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 ml-1">ngày</span>
             </span>
             {row.threeShiftDays > 0 && val > 0 && row.ca1Ca3OnlyDays > 0 && (
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
                 ({row.ca1Ca3OnlyDays} chỉ 1,3 + {row.threeShiftDays} 3 ca)
               </span>
             )}
           </div>
           {row.recordedDaysCount === 0 ? (
-            <span className="text-xs text-slate-400">Chưa có lịch</span>
+            <span className="text-xs text-slate-400 dark:text-slate-500">Chưa có lịch</span>
           ) : val === 0 ? (
-            <span className="text-xs text-slate-400">Không có</span>
+            <span className="text-xs text-slate-400 dark:text-slate-500">Không có</span>
           ) : row.ca1Ca3OnlyDays === 0 ? (
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
               Trùng {row.threeShiftDays} ngày làm 3 ca
             </span>
           ) : (
@@ -154,13 +154,13 @@ export default function MonthlyShiftSummaryPanel({
               {row.ca1Ca3OnlyDates.map((d) => (
                 <span
                   key={d}
-                  className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800 text-[11px] font-medium font-tabular"
+                  className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-[11px] font-medium font-tabular"
                 >
                   {formatShortDdMm(d)}
                 </span>
               ))}
               {row.threeShiftDays > 0 && (
-                <span className="text-[11px] text-slate-500 ml-0.5">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-0.5">
                   + {row.threeShiftDays} ngày 3 ca
                 </span>
               )}
@@ -179,17 +179,17 @@ export default function MonthlyShiftSummaryPanel({
           <div className="font-tabular flex items-baseline gap-1">
             <span
               className={`text-base font-bold ${
-                row.offDays > 0 ? 'text-amber-700' : 'text-slate-400'
+                row.offDays > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-400 dark:text-slate-500'
               }`}
             >
               {formatted}
             </span>
-            <span className="text-xs text-slate-500">ngày</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">ngày</span>
           </div>
           {row.recordedDaysCount === 0 ? (
-            <span className="text-xs text-slate-400">Chưa có lịch</span>
+            <span className="text-xs text-slate-400 dark:text-slate-500">Chưa có lịch</span>
           ) : row.offDayEntries.length === 0 ? (
-            <span className="text-xs text-slate-400">Không nghỉ ngày nào</span>
+            <span className="text-xs text-slate-400 dark:text-slate-500">Không nghỉ ngày nào</span>
           ) : (
             <div className="flex flex-wrap gap-1">
               {row.offDayEntries.map((entry) => {
@@ -208,8 +208,8 @@ export default function MonthlyShiftSummaryPanel({
                     }
                     className={`px-1.5 py-0.5 rounded border text-[11px] font-medium font-tabular ${
                       isHalf
-                        ? 'bg-amber-50 border-amber-300 text-amber-800'
-                        : 'bg-slate-100 border-slate-200 text-slate-700'
+                        ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700/80 text-amber-800 dark:text-amber-300'
+                        : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                     }`}
                   >
                     {isHalf ? `${ddmm} · 0,5 (${shiftLbl})` : ddmm}
@@ -226,12 +226,12 @@ export default function MonthlyShiftSummaryPanel({
   return (
     <div className="flex flex-col gap-4">
       <section className="cap-card p-4 sm:p-5 flex flex-col gap-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <h3 className="text-base font-semibold text-slate-900 m-0">
+            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
               Tổng kết ca làm tháng {summary.monthLabel} – {activeGroup?.name}
             </h3>
-            <p className="text-xs text-slate-500 mt-1 mb-0">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-0">
               Làm 3 ca: đủ Ca1 + Ca2 + Ca3 · Làm Ca1, Ca3: gồm ngày làm Ca1 + Ca3 và ngày 3 ca · Nghỉ: nghỉ cả ngày = 1, chỉ làm 1 ca = 0,5.
             </p>
           </div>
@@ -239,7 +239,7 @@ export default function MonthlyShiftSummaryPanel({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Button
               size="middle"
-              icon={<FileSpreadsheet className="w-4 h-4 text-[#2563EB]" />}
+              icon={<FileSpreadsheet className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />}
               onClick={handleExportExcel}
               disabled={members.length === 0}
               className="whitespace-nowrap shrink-0"
@@ -289,7 +289,7 @@ export default function MonthlyShiftSummaryPanel({
 
           {summary.availableMonths.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-medium text-slate-500 mr-1">Tháng có dữ liệu:</span>
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 mr-1">Tháng có dữ liệu:</span>
               {summary.availableMonths.map((ym) => {
                 const active = ym === summary.yearMonth;
                 return (
@@ -301,7 +301,7 @@ export default function MonthlyShiftSummaryPanel({
                     className={`px-2.5 py-1 rounded-md border text-xs font-medium font-tabular cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                     }`}
                   >
                     Tháng {formatYearMonthLabel(ym)}
@@ -313,41 +313,41 @@ export default function MonthlyShiftSummaryPanel({
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 px-3.5 py-2.5 flex items-center justify-between gap-2">
             <div>
-              <div className="text-xs text-slate-500">Số ngày trong tháng</div>
-              <div className="text-lg font-bold text-slate-900 font-tabular">
+              <div className="text-xs text-slate-500 dark:text-slate-400">Số ngày trong tháng</div>
+              <div className="text-lg font-bold text-slate-900 dark:text-slate-100 font-tabular">
                 {summary.daysInMonth} ngày
               </div>
             </div>
-            <CalendarRange className="w-5 h-5 text-slate-400 shrink-0" aria-hidden="true" />
+            <CalendarRange className="w-5 h-5 text-slate-400 dark:text-slate-500 shrink-0" aria-hidden="true" />
           </div>
-          <div className="rounded-lg border border-blue-200 bg-blue-50/50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div className="rounded-lg border border-blue-200 dark:border-blue-800/80 bg-blue-50/50 dark:bg-blue-950/40 px-3.5 py-2.5 flex items-center justify-between gap-2">
             <div>
-              <div className="text-xs text-slate-600">Tổng ngày làm 3 ca</div>
-              <div className="text-lg font-bold text-[#1D4ED8] font-tabular">
+              <div className="text-xs text-slate-600 dark:text-slate-300">Tổng ngày làm 3 ca</div>
+              <div className="text-lg font-bold text-[#1D4ED8] dark:text-blue-400 font-tabular">
                 {summary.totals.threeShiftDays} ngày
               </div>
             </div>
-            <Layers className="w-5 h-5 text-[#2563EB] shrink-0" aria-hidden="true" />
+            <Layers className="w-5 h-5 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
           </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 px-3.5 py-2.5 flex items-center justify-between gap-2">
             <div>
-              <div className="text-xs text-slate-600">Tổng ngày Ca1, Ca3</div>
-              <div className="text-lg font-bold text-slate-900 font-tabular">
+              <div className="text-xs text-slate-600 dark:text-slate-300">Tổng ngày Ca1, Ca3</div>
+              <div className="text-lg font-bold text-slate-900 dark:text-slate-100 font-tabular">
                 {summary.totals.ca1Ca3Days} ngày
               </div>
             </div>
-            <Sun className="w-5 h-5 text-slate-500 shrink-0" aria-hidden="true" />
+            <Sun className="w-5 h-5 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
           </div>
-          <div className="rounded-lg border border-amber-200 bg-amber-50/50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div className="rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50/50 dark:bg-amber-950/40 px-3.5 py-2.5 flex items-center justify-between gap-2">
             <div>
-              <div className="text-xs text-amber-800">Tổng ngày nghỉ</div>
-              <div className="text-lg font-bold text-amber-800 font-tabular">
+              <div className="text-xs text-amber-800 dark:text-amber-300">Tổng ngày nghỉ</div>
+              <div className="text-lg font-bold text-amber-800 dark:text-amber-300 font-tabular">
                 {summary.totals.offDaysFormatted} ngày
               </div>
             </div>
-            <Moon className="w-5 h-5 text-amber-600 shrink-0" aria-hidden="true" />
+            <Moon className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
           </div>
         </div>
 

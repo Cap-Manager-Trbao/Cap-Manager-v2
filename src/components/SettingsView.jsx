@@ -172,22 +172,22 @@ export default function SettingsView({
     if (telegramStatus.source === 'custom') {
       const handle = telegramStatus.botUsername ? `@${telegramStatus.botUsername}` : 'Bot riêng';
       return (
-        <span className="text-emerald-700">
+        <span className="text-emerald-700 dark:text-emerald-400">
           Bot riêng nhóm: {handle} {telegramStatus.tokenMasked ? `(${telegramStatus.tokenMasked})` : ''}
         </span>
       );
     }
     if (telegramStatus.source === 'env_group') {
       return (
-        <span className="text-emerald-700">
+        <span className="text-emerald-700 dark:text-emerald-400">
           Bot riêng từ Secrets máy chủ {telegramStatus.tokenMasked ? `(${telegramStatus.tokenMasked})` : ''}
         </span>
       );
     }
     if (telegramStatus.source === 'env_default' || telegramStatus.configured) {
-      return <span className="text-emerald-700">Đang dùng Bot mặc định máy chủ</span>;
+      return <span className="text-emerald-700 dark:text-emerald-400">Đang dùng Bot mặc định máy chủ</span>;
     }
-    return <span className="text-amber-700">Chưa gắn Bot Token cho nhóm này</span>;
+    return <span className="text-amber-700 dark:text-amber-400">Chưa gắn Bot Token cho nhóm này</span>;
   };
 
   const envVarHint = activeGroup?.id
@@ -216,11 +216,11 @@ export default function SettingsView({
       <section className="cap-card p-5 flex flex-col gap-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 m-0 flex items-center gap-2">
-              <Bell className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0 flex items-center gap-2">
+              <Bell className="w-4 h-4 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
               Thông báo Telegram nhóm ({activeGroup?.name})
             </h2>
-            <p className="text-xs text-slate-500 mt-1 mb-0">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-0">
               Mỗi nhóm có thể gắn Bot Telegram riêng (từ @BotFather) và Group Chat ID riêng. {botLabel} gửi thẳng vào nhóm chat chung, không cần kết nối từng thành viên.
             </p>
           </div>
@@ -273,13 +273,13 @@ export default function SettingsView({
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
-          <div className="flex flex-col gap-3.5 p-4 rounded-lg bg-slate-50 border border-slate-200">
+          <div className="flex flex-col gap-3.5 p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-medium text-slate-800">
+                <div className="text-sm font-medium text-slate-800 dark:text-slate-200">
                   Bật gửi thông báo về Group Telegram
                 </div>
-                <div className="text-xs text-slate-500">
+                <div className="text-xs text-slate-500 dark:text-slate-400">
                   Tự động chụp gửi ảnh bảng chia CAP khi bấm &quot;Lưu bảng chia CAP&quot;
                 </div>
               </div>
@@ -293,13 +293,13 @@ export default function SettingsView({
               />
             </div>
 
-            <div className="flex flex-col gap-1.5 border-t border-slate-200/80 pt-3">
+            <div className="flex flex-col gap-1.5 border-t border-slate-200/80 dark:border-slate-700/80 pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor="settings-telegram-bot-token"
-                  className="text-xs font-medium text-slate-700 flex items-center gap-1.5"
+                  className="text-xs font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5"
                 >
-                  <Bot className="w-3.5 h-3.5 text-[#2563EB]" aria-hidden="true" />
+                  <Bot className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
                   Bot Token riêng của {activeGroup?.name} (từ @BotFather)
                 </label>
                 {telegramStatus.source === 'custom' && canEdit && (
@@ -352,18 +352,18 @@ export default function SettingsView({
               </div>
 
               {!isBotTokenValid ? (
-                <span className="text-xs text-red-600">
+                <span className="text-xs text-red-600 dark:text-red-400">
                   Bot Token chưa đúng định dạng @BotFather (gồm mã số bot, dấu hai chấm và chuỗi ký tự, vd: 123456789:AAH...).
                 </span>
               ) : (
-                <span className="text-[11px] text-slate-500">
-                  Token chỉ được gửi lên máy chủ để xác minh &amp; lưu trữ riêng cho nhóm này, không hiển thị lại ra trình duyệt. Hoặc đặt biến <code className="font-mono text-slate-700">{envVarHint}</code> trong Secrets máy chủ.
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Token chỉ được gửi lên máy chủ để xác minh &amp; lưu trữ riêng cho nhóm này, không hiển thị lại ra trình duyệt. Hoặc đặt biến <code className="font-mono text-slate-700 dark:text-slate-200">{envVarHint}</code> trong Secrets máy chủ.
                 </span>
               )}
             </div>
 
-            <div className="flex flex-col gap-1.5 border-t border-slate-200/80 pt-3">
-              <label htmlFor="settings-telegram-chat-id" className="text-xs font-medium text-slate-700">
+            <div className="flex flex-col gap-1.5 border-t border-slate-200/80 dark:border-slate-700/80 pt-3">
+              <label htmlFor="settings-telegram-chat-id" className="text-xs font-medium text-slate-700 dark:text-slate-300">
                 Telegram Group Chat ID của {activeGroup?.name}
               </label>
               <div className="flex flex-wrap items-center gap-2">
@@ -399,42 +399,42 @@ export default function SettingsView({
                 )}
               </div>
               {!isChatIdValid ? (
-                <span className="text-xs text-red-600">
+                <span className="text-xs text-red-600 dark:text-red-400">
                   Chat ID nhóm Telegram cần là dãy số (vd: -1001234567890) hoặc @username nhóm công khai.
                 </span>
               ) : (
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   Mẹo lấy Chat ID: Thêm Bot riêng của nhóm vào Group Telegram cùng @userinfobot hoặc @RawDataBot để xem ID nhóm (thường có dấu trừ phía trước).
                 </span>
               )}
             </div>
           </div>
 
-          <div className="flex flex-col justify-between gap-3 p-4 rounded-lg bg-slate-50 border border-slate-200">
+          <div className="flex flex-col justify-between gap-3 p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
             <div className="flex flex-col gap-2.5">
-              <div className="text-sm font-medium text-slate-800 flex items-center gap-1.5">
-                <Bell className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
+              <div className="text-sm font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                <Bell className="w-4 h-4 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
                 Thông báo Telegram tự động của {botLabel}
               </div>
-              <div className="text-xs text-slate-600 space-y-1.5">
+              <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1.5">
                 <div>• <strong>Khi bấm &quot;Lưu bảng chia CAP&quot;:</strong> {botLabel} chụp gửi ảnh bảng chia CAP kèm tổng điểm và link mở nhanh.</div>
                 <div>• <strong>Khi chỉnh sửa &amp; lưu lại:</strong> Gửi ảnh bảng mới nhất và tự ghi chú đúng ô thay đổi.</div>
                 <div>• <strong>Nhắc tiến độ &amp; tổng kết ngày:</strong> Tự động gửi theo hai khung giờ tùy chỉnh bên dưới (nếu có đặt giờ).</div>
               </div>
             </div>
-            <div className="text-xs rounded-md bg-white border border-slate-200/90 px-3 py-2 text-slate-600">
+            <div className="text-xs rounded-md bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 px-3 py-2 text-slate-600 dark:text-slate-300">
               {!settings.telegramEnabled ? (
                 <span>Đang tắt gửi thông báo Telegram chung.</span>
               ) : !trimmedChatId ? (
-                <span className="text-amber-700 font-medium">
+                <span className="text-amber-700 dark:text-amber-400 font-medium">
                   Chưa có Group Chat ID nên chưa thể gửi thông báo vào nhóm.
                 </span>
               ) : !telegramStatus.configured ? (
-                <span className="text-amber-700 font-medium">
+                <span className="text-amber-700 dark:text-amber-400 font-medium">
                   Chưa gắn Bot Token hợp lệ cho nhóm này.
                 </span>
               ) : (
-                <span className="text-emerald-700 font-medium">
+                <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                   Đã sẵn sàng gửi thông báo chia CAP cho {activeGroup?.name || 'nhóm'}.
                 </span>
               )}
@@ -443,18 +443,18 @@ export default function SettingsView({
         </div>
 
         {/* Public Share Link Configuration (prevents 403 when sharing from AI Studio Dev Preview) */}
-        <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
+        <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label
               htmlFor="settings-public-app-url"
-              className="text-xs font-medium text-slate-800 flex items-center gap-1.5"
+              className="text-xs font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1.5"
             >
-              <Link2 className="w-3.5 h-3.5 text-[#2563EB]" aria-hidden="true" />
+              <Link2 className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
               Link web công khai gửi cho thành viên (Render / Shared URL — tránh lỗi 403)
             </label>
             {publicShareBaseUrl && (
-              <span className="text-[11px] font-tabular text-slate-500 truncate max-w-full">
-                Link đang gắn vào tin nhắn: <strong className="text-slate-700">{publicShareBaseUrl}</strong>
+              <span className="text-[11px] font-tabular text-slate-500 dark:text-slate-400 truncate max-w-full">
+                Link đang gắn vào tin nhắn: <strong className="text-slate-700 dark:text-slate-200">{publicShareBaseUrl}</strong>
               </span>
             )}
           </div>
@@ -492,26 +492,26 @@ export default function SettingsView({
             )}
           </div>
           {trimmedPublicUrl && !sanitizedPublicUrl ? (
-            <span className="text-xs text-red-600">
+            <span className="text-xs text-red-600 dark:text-red-400">
               Vui lòng nhập đường dẫn hợp lệ bắt đầu bằng https:// (không dùng link aistudio.google.com).
             </span>
           ) : !isPublicUrlValid ? (
-            <span className="text-xs text-amber-700">
+            <span className="text-xs text-amber-700 dark:text-amber-400">
               Link ais-dev-... chỉ mở được bằng tài khoản chủ app — khi lưu hệ thống sẽ tự chuyển sang ais-pre-... (mặc định dùng {DEFAULT_PUBLIC_APP_URL}).
             </span>
           ) : (
-            <span className="text-[11px] text-slate-500">
-              Mặc định dùng <code className="font-mono text-slate-700">{DEFAULT_PUBLIC_APP_URL}</code> cho mọi tin nhắn Telegram và nút Copy link xem CAP. Để trống rồi bấm Lưu để khôi phục mặc định.
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              Mặc định dùng <code className="font-mono text-slate-700 dark:text-slate-200">{DEFAULT_PUBLIC_APP_URL}</code> cho mọi tin nhắn Telegram và nút Copy link xem CAP. Để trống rồi bấm Lưu để khôi phục mặc định.
             </span>
           )}
         </div>
 
         {/* Scheduled CAP Nudge & Daily Summary (Outbound-only) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-lg bg-slate-50 border border-slate-200">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
           <div>
             <label
               htmlFor="settings-tg-deadline-nudge"
-              className="block text-xs font-medium text-slate-700 mb-1"
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
             >
               Nhắc CAP chưa xong lúc (VN)
             </label>
@@ -541,7 +541,7 @@ export default function SettingsView({
                 </Button>
               )}
             </div>
-            <span className="text-[11px] text-slate-500">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
               Để trống nếu không tự động nhắc trước giờ chốt.
             </span>
           </div>
@@ -549,7 +549,7 @@ export default function SettingsView({
           <div>
             <label
               htmlFor="settings-tg-daily-summary"
-              className="block text-xs font-medium text-slate-700 mb-1"
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
             >
               Tổng kết cuối ngày lúc (VN)
             </label>
@@ -579,7 +579,7 @@ export default function SettingsView({
                 </Button>
               )}
             </div>
-            <span className="text-[11px] text-slate-500">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
               Tự gửi tỷ lệ hoàn thành &amp; lịch ca ngày mai.
             </span>
           </div>
@@ -599,10 +599,10 @@ export default function SettingsView({
         {/* Algorithm Settings Card */}
         <section className="cap-card p-5 flex flex-col gap-5">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 m-0">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
               Cấu hình thuật toán chia CAP ({activeGroup?.name})
             </h2>
-            <p className="text-xs text-slate-500 mt-1 mb-0">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-0">
               Tùy chỉnh trọng số ưu tiên, khớp ca làm và số vòng lặp tối ưu khi chạy &quot;TỰ ĐỘNG CHIA CAP&quot;.
             </p>
           </div>
@@ -610,8 +610,8 @@ export default function SettingsView({
           <div className="flex flex-col gap-4">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-medium text-slate-800">Theo ca &amp; giờ CAP chung</div>
-                <div className="text-xs text-slate-500">Cả ngày / 10h chia cả 3 ca (ưu tiên Ca 1 mai); mở 20h – CAP 23h chia Ca 2 &amp; Ca 3; mở 20h khác 23h chia Ca 3 &amp; Ca 1 mai</div>
+                <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Theo ca &amp; giờ CAP chung</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Cả ngày / 10h chia cả 3 ca (ưu tiên Ca 1 mai); mở 20h – CAP 23h chia Ca 2 &amp; Ca 3; mở 20h khác 23h chia Ca 3 &amp; Ca 1 mai</div>
               </div>
               <Switch
                 disabled={!canEdit}
@@ -625,8 +625,8 @@ export default function SettingsView({
 
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-medium text-slate-800">Ưu tiên nhóm trưởng</div>
-                <div className="text-xs text-slate-500">Nếu tổng điểm chia đều tuyệt đối thì bỏ qua ưu tiên; khi có ưu tiên chỉ hơn nhẹ tối đa 5–10 điểm</div>
+                <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Ưu tiên nhóm trưởng</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Nếu tổng điểm chia đều tuyệt đối thì bỏ qua ưu tiên; khi có ưu tiên chỉ hơn nhẹ tối đa 5–10 điểm</div>
               </div>
               <Select
                 disabled={!canEdit}
@@ -645,8 +645,8 @@ export default function SettingsView({
 
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-medium text-slate-800">Chế độ thành viên mới</div>
-                <div className="text-xs text-slate-500">Điều chỉnh tỷ lệ nhận CAP cho thành viên mới</div>
+                <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Chế độ thành viên mới</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Điều chỉnh tỷ lệ nhận CAP cho thành viên mới</div>
               </div>
               <Select
                 disabled={!canEdit}
@@ -663,8 +663,8 @@ export default function SettingsView({
 
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-medium text-slate-800">Cân bằng CAP</div>
-                <div className="text-xs text-slate-500">Ưu tiên đồng đều số lượng CAP giữa các thành viên</div>
+                <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Cân bằng CAP</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên đồng đều số lượng CAP giữa các thành viên</div>
               </div>
               <Select
                 disabled={!canEdit}
@@ -681,8 +681,8 @@ export default function SettingsView({
 
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-medium text-slate-800">Cân bằng điểm</div>
-                <div className="text-xs text-slate-500">Ưu tiên giảm chênh lệch tổng điểm thưởng</div>
+                <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Cân bằng điểm</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên giảm chênh lệch tổng điểm thưởng</div>
               </div>
               <Select
                 disabled={!canEdit}
@@ -699,8 +699,8 @@ export default function SettingsView({
 
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-medium text-slate-800">Số phương án tìm kiếm mỗi lần chia</div>
-                <div className="text-xs text-slate-500">Chạy nhiều phương án và chọn phương án tối ưu nhất</div>
+                <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Số phương án tìm kiếm mỗi lần chia</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Chạy nhiều phương án và chọn phương án tối ưu nhất</div>
               </div>
               <InputNumber
                 disabled={!canEdit}
@@ -716,10 +716,10 @@ export default function SettingsView({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
               <div>
-                <div className="text-sm font-medium text-slate-800">Bù lệch điểm ngày trước</div>
-                <div className="text-xs text-slate-500">Ưu tiên bù nhẹ cho thành viên bị hụt điểm ở lần lưu lịch sử gần nhất</div>
+                <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Bù lệch điểm ngày trước</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên bù nhẹ cho thành viên bị hụt điểm ở lần lưu lịch sử gần nhất</div>
               </div>
               <Switch
                 disabled={!canEdit}
@@ -731,14 +731,14 @@ export default function SettingsView({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
               <div>
-                <div className="text-sm font-medium text-slate-800">Lưu &amp; hiển thị lên Dashboard</div>
-                <div className="text-xs text-slate-500">
+                <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Lưu &amp; hiển thị lên Dashboard</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
                   Bảng chia chỉ được lưu vào Lịch sử và hiển thị bên Dashboard khi bạn bấm nút &quot;Lưu bảng chia CAP&quot;
                 </div>
               </div>
-              <span className="text-xs font-semibold text-[#2563EB] whitespace-nowrap">
+              <span className="text-xs font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
                 Chỉ lưu khi bấm
               </span>
             </div>
@@ -748,18 +748,18 @@ export default function SettingsView({
         {/* Data Management Card */}
         <section className="cap-card p-5 flex flex-col justify-between gap-5">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 m-0">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
               Quản lý dữ liệu &amp; Sao lưu
             </h2>
-            <p className="text-xs text-slate-500 mt-1 mb-0">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-0">
               Dữ liệu tất cả các nhóm, ca làm, offer, lịch sử và tài khoản Leader được lưu trữ trên cơ sở dữ liệu đám mây (Firebase Firestore) và đồng bộ trực tiếp giữa các thiết bị.
             </p>
 
             <div className="mt-5 flex flex-col gap-3">
-              <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-4">
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4">
                 <div>
-                  <div className="text-sm font-medium text-slate-900">Tải bản sao lưu JSON</div>
-                  <div className="text-xs text-slate-500 mt-0.5">
+                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100">Tải bản sao lưu JSON</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     Xuất toàn bộ dữ liệu nhóm hiện tại và cấu hình ra file JSON.
                   </div>
                 </div>
@@ -769,10 +769,10 @@ export default function SettingsView({
               </div>
 
               {canEdit && (
-                <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-4">
+                <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4">
                   <div>
-                    <div className="text-sm font-medium text-slate-900">Khôi phục dữ liệu mặc định</div>
-                    <div className="text-xs text-slate-500 mt-0.5">
+                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100">Khôi phục dữ liệu mặc định</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       Đưa danh sách thành viên (6 người) về mặc định và làm trống danh sách offer của nhóm.
                     </div>
                   </div>

@@ -1,13 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addCustomFolder,
   assignFolderGroupToOffers,
   autoAssignAllOfferFolderGroups,
   collectAvailableFolderGroups,
+  deleteFolderGroup,
   groupOffersByFolder,
   inferOfferFolderGroup,
+  MAX_CUSTOM_FOLDERS,
+  removeCustomFolder,
+  renameCustomFolder,
   renameFolderGroupInOffers,
   resolveOfferFolderGroup,
+  sanitizeCustomFolders,
 } from './offerGrouping.js';
 
 const SAMPLE_OFFERS = [
@@ -80,4 +86,68 @@ test('assignFolderGroupToOffers, renameFolderGroupInOffers, and autoAssignAllOff
   const reset = autoAssignAllOfferFolderGroups(renamed, true);
   assert.equal(resolveOfferFolderGroup(reset[5]), 'Khác');
   assert.equal(resolveOfferFolderGroup(reset[6]), 'Khác');
+});
+
+test('sanitizeCustomFolders, addCustomFolder, renameCustomFolder, and removeCustomFolder preserve bounded deduplicated folders', () => {
+  const sanitized = sanitizeCustomFolders([
+    '  Offer   VIP ',
+    'offer vip',
+    '',
+    '   ',
+    'Team B',
+    'X'.repeat(80),
+  ]);
+  assert.deepEqual(sanitized, ['Offer VIP', 'Team B', 'X'.repeat(60)]);
+
+  const tooMany = Array.from({ length: 70 }, (_, idx) => `Folder ${idx + 1}`);
+  assert.equal(sanitizeCustomFolders(tooMany).length, MAX_CUSTOM_FOLDERS);
+
+  const added = addCustomFolder(['Team A'], 'Team B');
+  assert.deepEqual(added, ['Team A', 'Team B']);
+  assert.deepEqual(addCustomFolder(added, 'team a'), ['Team A', 'Team B']);
+
+  const renamed = renameCustomFolder(added, 'team a', 'Team Alpha');
+  assert.deepEqual(renamed, ['Team Alpha', 'Team B']);
+  assert.deepEqual(renameCustomFolder(renamed, 'Group 13', 'Team 13'), [
+    'Team Alpha',
+    'Team B',
+    'Team 13',
+  ]);
+
+  const removed = removeCustomFolder(renamed, 'team b');
+  assert.deepEqual(removed, ['Team Alpha']);
+
+  const emptyGroupView = groupOffersByFolder([], removed);
+  assert.equal(emptyGroupView.length, 1);
+  assert.equal(emptyGroupView[0].folderName, 'Team Alpha');
+  assert.equal(emptyGroupView[0].totalOffers, 0);
+});
+
+test('deleteFolderGroup supports moving offers to Khác or deleting offers across preset and custom folders', () => {
+  const movedOut = deleteFolderGroup(SAMPLE_OFFERS, ['Group 47', 'Team VIP'], 'Group 47', 'move_to_other');
+  assert.equal(movedOut.movedOfferCount, 2);
+  assert.equal(movedOut.removedOfferCount, 0);
+  assert.equal(movedOut.offers.length, SAMPLE_OFFERS.length);
+  assert.deepEqual(movedOut.customFolders, ['Team VIP']);
+  assert.equal(resolveOfferFolderGroup(movedOut.offers[0]), 'Khác');
+  assert.equal(resolveOfferFolderGroup(movedOut.offers[1]), 'Khác');
+  assert.equal(
+    groupOffersByFolder(movedOut.offers, movedOut.customFolders).some((g) => g.folderName === 'Group 47'),
+    false
+  );
+
+  const wiped = deleteFolderGroup(SAMPLE_OFFERS, ['Group 13', 'Team VIP'], 'Group 13', 'delete_offers');
+  assert.equal(wiped.removedOfferCount, 2);
+  assert.equal(wiped.movedOfferCount, 0);
+  assert.equal(wiped.offers.length, SAMPLE_OFFERS.length - 2);
+  assert.deepEqual(wiped.customFolders, ['Team VIP']);
+  assert.equal(
+    groupOffersByFolder(wiped.offers, wiped.customFolders).some((g) => g.folderName === 'Group 13'),
+    false
+  );
+
+  const wipedOther = deleteFolderGroup(SAMPLE_OFFERS, ['Khác'], 'Khác', 'move_to_other');
+  assert.equal(wipedOther.removedOfferCount, 3);
+  assert.equal(wipedOther.offers.length, 4);
+  assert.deepEqual(wipedOther.customFolders, []);
 });

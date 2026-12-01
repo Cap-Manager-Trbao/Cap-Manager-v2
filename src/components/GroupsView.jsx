@@ -192,16 +192,16 @@ export default function GroupsView({
         return (
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-semibold text-slate-900">{name}</span>
+              <span className="font-semibold text-slate-900 dark:text-slate-100">{name}</span>
               {isCurrent && (
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-[#2563EB]">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-[#2563EB] dark:text-blue-400">
                   <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                   Đang mở
                 </span>
               )}
             </div>
-            {g.description && <div className="text-xs text-slate-500 mt-0.5">{g.description}</div>}
-            <div className={`inline-flex items-center gap-1 text-[11px] mt-1 font-tabular ${hasTg ? 'text-emerald-700' : 'text-slate-400'}`}>
+            {g.description && <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{g.description}</div>}
+            <div className={`inline-flex items-center gap-1 text-[11px] mt-1 font-tabular ${hasTg ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'}`}>
               <Bell className="w-3 h-3" aria-hidden="true" />
               {hasTg
                 ? `Telegram nhóm: ${g.settings.telegramChatId}${botTag}`
@@ -219,11 +219,11 @@ export default function GroupsView({
         const isLoggedIn = authSession?.groupId === g.id;
         return (
           <div>
-            <div className="text-sm font-medium text-slate-800">
+            <div className="text-sm font-medium text-slate-800 dark:text-slate-200">
               {g.leaderAccount?.displayName || 'Leader'}
             </div>
-            <div className="text-xs text-slate-500 font-tabular">
-              Tài khoản: <strong className="text-slate-700">{g.leaderAccount?.username}</strong>
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-tabular">
+              Tài khoản: <strong className="text-slate-700 dark:text-slate-200">{g.leaderAccount?.username}</strong>
               {isLoggedIn ? ' · Đang đăng nhập' : ''}
             </div>
           </div>
@@ -235,14 +235,14 @@ export default function GroupsView({
       key: 'memberCount',
       align: 'right',
       width: 110,
-      render: (_, g) => <span className="font-tabular text-slate-700">{g.members?.length || 0}</span>,
+      render: (_, g) => <span className="font-tabular text-slate-700 dark:text-slate-300">{g.members?.length || 0}</span>,
     },
     {
       title: 'Offer',
       key: 'campaignCount',
       align: 'right',
       width: 110,
-      render: (_, g) => <span className="font-tabular text-slate-700">{g.campaigns?.length || 0}</span>,
+      render: (_, g) => <span className="font-tabular text-slate-700 dark:text-slate-300">{g.campaigns?.length || 0}</span>,
     },
     {
       title: 'Thao tác',
@@ -312,10 +312,10 @@ export default function GroupsView({
     <div className="flex flex-col gap-5">
       <section className="cap-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-900 m-0">
-            Quản lý Nhóm & Tài khoản Leader ({groups.length} nhóm)
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
+            Quản lý Nhóm &amp; Tài khoản Leader ({groups.length} nhóm)
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5 mb-0">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
             Mỗi nhóm có danh sách thành viên, offer và tài khoản Leader riêng để phân quyền chỉnh sửa độc lập.
           </p>
         </div>
@@ -458,28 +458,28 @@ export default function GroupsView({
                   : 'Chưa gắn Bot Token';
 
             return (
-              <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 flex flex-col gap-3 mb-2">
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex flex-col gap-3 mb-2">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <div className="text-sm font-semibold text-slate-900">
+                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                       Thông báo Group Telegram
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       Mỗi nhóm dùng Bot riêng (từ @BotFather) và Group Chat ID riêng.
                     </div>
                   </div>
                   <span
                     className={`text-xs font-medium whitespace-nowrap shrink-0 pt-0.5 ${
-                      isBotReady ? 'text-emerald-700' : 'text-amber-700'
+                      isBotReady ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
                     }`}
                   >
                     {botStatusText}
                   </span>
                 </div>
 
-                <div className="border-t border-slate-200/80 pt-3 flex flex-col gap-3">
+                <div className="border-t border-slate-200/80 dark:border-slate-700/80 pt-3 flex flex-col gap-3">
                   <div className="flex items-center justify-between gap-4">
-                    <span className="text-xs font-medium text-slate-700">
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                       Tự động gửi thông báo vào Group Telegram
                     </span>
                     <Form.Item
@@ -495,7 +495,7 @@ export default function GroupsView({
                     <div className="flex items-center justify-between gap-2 mb-1.5">
                       <label
                         htmlFor="groups-telegram-bot-token"
-                        className="block text-xs font-medium text-slate-700"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                       >
                         Bot Token riêng của nhóm (tuỳ chọn)
                       </label>
@@ -551,7 +551,7 @@ export default function GroupsView({
                   <div>
                     <label
                       htmlFor="groups-telegram-chat-id"
-                      className="block text-xs font-medium text-slate-700 mb-1.5"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
                     >
                       Telegram Group Chat ID
                     </label>
@@ -597,7 +597,7 @@ export default function GroupsView({
                 {editingGroup &&
                   authSession?.groupId === editingGroup.id &&
                   serverAuthGroupId !== editingGroup.id && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200/80 text-xs text-amber-800">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200/80 dark:border-slate-700/80 text-xs text-amber-800 dark:text-amber-300">
                       <span>Phiên gửi Telegram chưa kích hoạt sau khi tải lại trang.</span>
                       <Button
                         size="small"

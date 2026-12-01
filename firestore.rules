@@ -101,6 +101,12 @@ service cloud.firestore {
         && (!('folderGroup' in c) || (c.folderGroup is string && c.folderGroup.size() <= 60));
     }
 
+    function isValidCustomFolders(folders) {
+      return folders is list
+        && folders.size() <= 50
+        && (folders.size() == 0 || (folders[0] is string && folders[0].size() >= 1 && folders[0].size() <= 60));
+    }
+
     function isValidGroup(data, groupId) {
       return data is map
         && data.keys().hasAll([
@@ -126,6 +132,7 @@ service cloud.firestore {
           'leaderDisplayName',
           'members',
           'campaigns',
+          'customFolders',
           'matrix',
           'autoBackup',
           'settings',
@@ -144,6 +151,7 @@ service cloud.firestore {
         && (data.members.size() == 0 || isValidMemberEntry(data.members[0]))
         && data.campaigns is list && data.campaigns.size() <= 200
         && (data.campaigns.size() == 0 || isValidCampaignEntry(data.campaigns[0]))
+        && (!('customFolders' in data) || isValidCustomFolders(data.customFolders))
         && data.matrix is map && data.matrix.size() <= 200
         && data.autoBackup is map && data.autoBackup.size() <= 200
         && isValidGroupSettings(data.settings)
@@ -322,6 +330,7 @@ service cloud.firestore {
             'leaderDisplayName',
             'members',
             'campaigns',
+            'customFolders',
             'matrix',
             'autoBackup',
             'settings',
