@@ -30,6 +30,7 @@ import {
   fetchSpreadsheetSheetValues,
   getGoogleSheetsAccessToken,
   initGoogleSheetsAuth,
+  SheetsApiError,
   signInWithGoogleSheets,
   signOutGoogleSheets,
 } from '../utils/googleSheetsAuth.js';
@@ -105,6 +106,7 @@ export default function ShiftScheduleImportModal({
   const [loadingSheets, setLoadingSheets] = useState(false);
   const [loadingSheetRows, setLoadingSheetRows] = useState(false);
   const [sheetError, setSheetError] = useState('');
+  const [sheetErrorCanRetryConsent, setSheetErrorCanRetryConsent] = useState(false);
 
   // Loaded spreadsheet metadata + tabs (shared structure for Google Sheets & Excel)
   const [spreadsheetTitle, setSpreadsheetTitle] = useState('');
@@ -137,6 +139,7 @@ export default function ShiftScheduleImportModal({
     setSheetTabs([]);
     setSelectedTabKey('');
     setSheetError('');
+    setSheetErrorCanRetryConsent(false);
     setGoogleAuthHint('');
     setGoogleWorkbook(null);
     setImportedTabsMap({});
@@ -188,21 +191,27 @@ export default function ShiftScheduleImportModal({
   const handleGoogleSignIn = async () => {
     setSigningInGoogle(true);
     setSheetError('');
+    setSheetErrorCanRetryConsent(false);
     setGoogleAuthHint('');
     try {
       const res = await signInWithGoogleSheets();
       setGoogleUser(res.user);
       setHasGoogleToken(Boolean(res.accessToken));
-      onNotify?.('success', `Đã kết nối Google (${res.user?.email || 'tài khoản Google'}).`);
+      const connectedEmail = res.tokenEmail || res.user?.email || 'tài khoản Google';
+      onNotify?.('success', `Đã kết nối Google (${connectedEmail}).`);
       if (sheetUrlInput.trim()) {
-        await handleLoadGoogleSpreadsheet(res.accessToken, sheetUrlInput);
+        await handleLoadGoogleSpreadsheet(res.accessToken, sheetUrlInput, connectedEmail);
       }
     } catch (err) {
+      if (err instanceof SheetsApiError && err.reason === 'INSUFFICIENT_SCOPES') {
+        setHasGoogleToken(false);
+      }
       const info = classifyGoogleSignInError(err);
       if (info.isPopupClosed) {
         setGoogleAuthHint(info.message);
       } else {
         setSheetError(info.message);
+        setSheetErrorCanRetryConsent(Boolean(info.canRetryConsent));
       }
     } finally {
       setSigningInGoogle(false);
@@ -217,6 +226,8 @@ export default function ShiftScheduleImportModal({
     setSheetTabs([]);
     setRawGridRows([]);
     setSelectedTabKey('');
+    setSheetError('');
+    setSheetErrorCanRetryConsent(false);
   };
 
   const handleSelectGoogleTab = async (
@@ -226,7 +237,8 @@ export default function ShiftScheduleImportModal({
     tok = null,
     modeOverride = googleMode,
     wbOverride = googleWorkbook,
-    xlsxLib = xlsxRef.current
+    xlsxLib = xlsxRef.current,
+    userEmailOverride = ''
   ) => {
     const target = tabsList.find((t) => t.key === tabKey);
     if (!target) return;
@@ -248,8 +260,14 @@ export default function ShiftScheduleImportModal({
     setActiveSheetTitle(target.title);
     setLoadingSheetRows(true);
     setSheetError('');
+    setSheetErrorCanRetryConsent(false);
     try {
-      const values = await fetchSpreadsheetSheetValues(spId, target.title, tok);
+      const values = await fetchSpreadsheetSheetValues(
+        spId,
+        target.title,
+        tok,
+        userEmailOverride || googleUser?.email || ''
+      );
       setRawGridRows(values);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không đọc được dữ liệu tab này.';
@@ -258,56 +276,152 @@ export default function ShiftScheduleImportModal({
         setSheetError('Phiên Google hết hạn. Hãy đăng nhập lại hoặc dùng link Chia sẻ công khai.');
       } else {
         setSheetError(msg);
+        setSheetErrorCanRetryConsent(Boolean(err instanceof SheetsApiError && err.canRetryConsent));
       }
     } finally {
       setLoadingSheetRows(false);
     }
   };
 
-  const handleLoadGoogleSpreadsheet = async (overrideToken = null, overrideUrl = null) => {
+  const tryLoadPublicGoogleSpreadsheet = async (spreadsheetId, gid) => {
+    const pubRes = await fetchPublicGoogleSpreadsheetFromServer(groupId, spreadsheetId, gid);
+    if (!pubRes.ok) {
+      return pubRes;
+    }
+
+    const XLSX = xlsxRef.current || (await import('xlsx-js-style')).default;
+    xlsxRef.current = XLSX;
+
+    if (pubRes.format === 'xlsx' && pubRes.base64) {
+      const binary = atob(pubRes.base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const wb = XLSX.read(bytes, { type: 'array' });
+      const tabs = (wb.SheetNames || []).map((name, idx) => ({
+        key: `gspub-${idx}-${name}`,
+        title: name,
+      }));
+      if (tabs.length === 0) {
+        return { ok: false, status: 200, error: 'File Google Sheets này chưa có tab nào.' };
+      }
+      setGoogleMode('public_xlsx');
+      setGoogleWorkbook(wb);
+      setGoogleSpreadsheetId(spreadsheetId);
+      setSpreadsheetTitle('Google Sheets (Link chia sẻ)');
+      setSheetTabs(tabs);
+      const initialTab = tabs.find((t) => /th[aá]ng|20\d{2}/i.test(t.title)) || tabs[0];
+      await handleSelectGoogleTab(
+        initialTab.key,
+        tabs,
+        spreadsheetId,
+        null,
+        'public_xlsx',
+        wb,
+        XLSX
+      );
+      return { ok: true };
+    }
+
+    if (pubRes.format === 'csv' && pubRes.csvText) {
+      const wb = XLSX.read(pubRes.csvText, { type: 'string' });
+      const firstSheet = wb.SheetNames?.[0];
+      const rows = firstSheet
+        ? XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { header: 1, raw: false, defval: '' })
+        : [];
+      const singleTitle = `Tab gid=${pubRes.gid || '0'}`;
+      setGoogleMode('public_csv');
+      setGoogleWorkbook(null);
+      setGoogleSpreadsheetId(spreadsheetId);
+      setSpreadsheetTitle('Google Sheets (CSV chia sẻ)');
+      setSheetTabs([{ key: 'gspub-csv', title: singleTitle }]);
+      setSelectedTabKey('gspub-csv');
+      setActiveSheetTitle(singleTitle);
+      setRawGridRows(rows);
+      return { ok: true };
+    }
+
+    return { ok: false, status: 200, error: 'Không đọc được dữ liệu từ link Google Sheets.' };
+  };
+
+  const handleLoadGoogleSpreadsheet = async (
+    overrideToken = null,
+    overrideUrl = null,
+    overrideEmail = ''
+  ) => {
     const rawInput = String(overrideUrl ?? sheetUrlInput).trim();
     const { spreadsheetId, gid } = extractSpreadsheetIdAndGid(rawInput);
     if (!spreadsheetId) {
       setSheetError('Link hoặc ID Google Sheets chưa hợp lệ. Hãy dán nguyên đường dẫn từ trình duyệt.');
+      setSheetErrorCanRetryConsent(false);
       return;
     }
 
     saveToStorage(urlStorageKey, rawInput);
     setLoadingSheets(true);
     setSheetError('');
+    setSheetErrorCanRetryConsent(false);
     setGoogleAuthHint('');
     setRawGridRows([]);
 
     const token = overrideToken || getGoogleSheetsAccessToken();
+    const signedInEmail = String(overrideEmail || googleUser?.email || '').trim();
 
     try {
       if (token) {
-        const meta = await fetchSpreadsheetMetadata(spreadsheetId, token);
-        const tabs = meta.sheets.map((s) => ({
-          key: `gs-${s.sheetId}-${s.title}`,
-          sheetId: s.sheetId,
-          title: s.title,
-        }));
-        setGoogleMode('oauth');
-        setGoogleWorkbook(null);
-        setSpreadsheetTitle(meta.spreadsheetTitle);
-        setGoogleSpreadsheetId(spreadsheetId);
-        setSheetTabs(tabs);
+        try {
+          const meta = await fetchSpreadsheetMetadata(spreadsheetId, token, signedInEmail);
+          const tabs = meta.sheets.map((s) => ({
+            key: `gs-${s.sheetId}-${s.title}`,
+            sheetId: s.sheetId,
+            title: s.title,
+          }));
+          setGoogleMode('oauth');
+          setGoogleWorkbook(null);
+          setSpreadsheetTitle(meta.spreadsheetTitle);
+          setGoogleSpreadsheetId(spreadsheetId);
+          setSheetTabs(tabs);
 
-        if (tabs.length === 0) {
-          setSheetError('File Google Sheets này chưa có tab nào.');
+          if (tabs.length === 0) {
+            setSheetError('File Google Sheets này chưa có tab nào.');
+            return;
+          }
+
+          const byGid = gid !== null ? tabs.find((t) => t.sheetId === gid) : null;
+          const byMonth = tabs.find((t) => /th[aá]ng|20\d{2}/i.test(t.title));
+          const initialTab = byGid || byMonth || tabs[0];
+          const values = await fetchSpreadsheetSheetValues(
+            spreadsheetId,
+            initialTab.title,
+            token,
+            signedInEmail
+          );
+          setSelectedTabKey(initialTab.key);
+          setActiveSheetTitle(initialTab.title);
+          setRawGridRows(values);
           return;
+        } catch (oauthErr) {
+          if (oauthErr instanceof SheetsApiError && oauthErr.canFallbackToPublic) {
+            const pubFallback = await tryLoadPublicGoogleSpreadsheet(spreadsheetId, gid);
+            if (pubFallback.ok) {
+              return;
+            }
+            if (pubFallback.status === 401) {
+              setSheetError(
+                pubFallback.error || 'Phiên Leader trên máy chủ cần xác nhận lại để tải link Google Sheets.'
+              );
+              onRequestReauth?.();
+              return;
+            }
+          }
+          throw oauthErr;
         }
-
-        const byGid = gid !== null ? tabs.find((t) => t.sheetId === gid) : null;
-        const byMonth = tabs.find((t) => /th[aá]ng|20\d{2}/i.test(t.title));
-        const initialTab = byGid || byMonth || tabs[0];
-        await handleSelectGoogleTab(initialTab.key, tabs, spreadsheetId, token, 'oauth', null);
-        return;
       }
 
-      // No Google OAuth token: read directly via link-shared public export (works without Google verification / Test User)
-      const pubRes = await fetchPublicGoogleSpreadsheetFromServer(groupId, spreadsheetId, gid);
+      // No Google OAuth token: read directly via link-shared public export
+      const pubRes = await tryLoadPublicGoogleSpreadsheet(spreadsheetId, gid);
+      if (pubRes.ok) return;
       if (pubRes.status === 401) {
         setSheetError(
           pubRes.error || 'Phiên Leader trên máy chủ cần xác nhận lại để tải link Google Sheets.'
@@ -315,73 +429,18 @@ export default function ShiftScheduleImportModal({
         onRequestReauth?.();
         return;
       }
-      if (!pubRes.ok) {
-        setSheetError(
-          pubRes.error ||
-            'Không đọc được file Google Sheets. Hãy bật "Chia sẻ → Bất kỳ ai có đường liên kết (Người xem)" rồi thử lại.'
-        );
-        return;
-      }
-
-      const XLSX = xlsxRef.current || (await import('xlsx-js-style')).default;
-      xlsxRef.current = XLSX;
-
-      if (pubRes.format === 'xlsx' && pubRes.base64) {
-        const binary = atob(pubRes.base64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-        const wb = XLSX.read(bytes, { type: 'array' });
-        const tabs = (wb.SheetNames || []).map((name, idx) => ({
-          key: `gspub-${idx}-${name}`,
-          title: name,
-        }));
-        if (tabs.length === 0) {
-          setSheetError('File Google Sheets này chưa có tab nào.');
-          return;
-        }
-        setGoogleMode('public_xlsx');
-        setGoogleWorkbook(wb);
-        setGoogleSpreadsheetId(spreadsheetId);
-        setSpreadsheetTitle('Google Sheets (Link chia sẻ)');
-        setSheetTabs(tabs);
-        const initialTab = tabs.find((t) => /th[aá]ng|20\d{2}/i.test(t.title)) || tabs[0];
-        await handleSelectGoogleTab(
-          initialTab.key,
-          tabs,
-          spreadsheetId,
-          null,
-          'public_xlsx',
-          wb,
-          XLSX
-        );
-        return;
-      }
-
-      if (pubRes.format === 'csv' && pubRes.csvText) {
-        const wb = XLSX.read(pubRes.csvText, { type: 'string' });
-        const firstSheet = wb.SheetNames?.[0];
-        const rows = firstSheet
-          ? XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { header: 1, raw: false, defval: '' })
-          : [];
-        const singleTitle = `Tab gid=${pubRes.gid || '0'}`;
-        setGoogleMode('public_csv');
-        setGoogleWorkbook(null);
-        setGoogleSpreadsheetId(spreadsheetId);
-        setSpreadsheetTitle('Google Sheets (CSV chia sẻ)');
-        setSheetTabs([{ key: 'gspub-csv', title: singleTitle }]);
-        setSelectedTabKey('gspub-csv');
-        setActiveSheetTitle(singleTitle);
-        setRawGridRows(rows);
-      }
+      setSheetError(
+        pubRes.error ||
+          'Không đọc được file Google Sheets. Hãy bật "Chia sẻ → Bất kỳ ai có đường liên kết (Người xem)" hoặc đăng nhập Google rồi thử lại.'
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không tải được Google Sheets.';
       if (msg === 'AUTH_REQUIRED') {
         setHasGoogleToken(false);
-        setSheetError('Phiên kết nối Google chưa sẵn sàng. Hãy thử tải qua link chia sẻ công khai.');
+        setSheetError('Phiên kết nối Google chưa sẵn sàng. Hãy thử đăng nhập lại hoặc tải qua link chia sẻ công khai.');
       } else {
         setSheetError(msg);
+        setSheetErrorCanRetryConsent(Boolean(err instanceof SheetsApiError && err.canRetryConsent));
       }
     } finally {
       setLoadingSheets(false);
@@ -797,7 +856,20 @@ export default function ShiftScheduleImportModal({
           </div>
         )}
 
-        {sheetError && <Alert type="error" showIcon title={sheetError} />}
+        {sheetError && (
+          <Alert
+            type="error"
+            showIcon
+            title={sheetError}
+            action={
+              sheetErrorCanRetryConsent ? (
+                <Button size="small" onClick={handleGoogleSignIn} loading={signingInGoogle}>
+                  Cấp lại quyền Google Sheets
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
 
         {parsedResult && !parsedResult.ok && (
           <Alert type="warning" showIcon title={parsedResult.error} />

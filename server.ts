@@ -119,8 +119,13 @@ const SESSION_SECRET = resolvePersistentSessionSecret();
 
 const firebaseConfigPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
 const firebaseConfig = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf8'));
-const firebaseApp = initializeApp(firebaseConfig, 'cap-server');
-const db = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
+const firestoreFallbackPath = path.resolve(process.cwd(), 'firebase-firestore-config.json');
+const dbConfig =
+  firebaseConfig.firestoreDatabaseId || !fs.existsSync(firestoreFallbackPath)
+    ? firebaseConfig
+    : JSON.parse(fs.readFileSync(firestoreFallbackPath, 'utf8'));
+const firebaseApp = initializeApp(dbConfig, 'cap-server');
+const db = getFirestore(firebaseApp, dbConfig.firestoreDatabaseId);
 
 interface SessionPayload {
   groupId: string;
