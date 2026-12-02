@@ -101,6 +101,138 @@ export function markScheduledJobCompletedInMemory(
   memorySentMap.set(groupId, next);
 }
 
+export interface PersistedSchedulerState {
+  groupId: string;
+  lastShiftReminderDate: string;
+  lastShiftReminderSentAt: string;
+  lastShiftReminderStatus: 'none' | 'sent' | 'failed';
+  lastShiftReminderError: string;
+  lastCutoffNudgeDate: string;
+  lastCutoffNudgeTargetTime: string;
+  lastCutoffNudgeSentAt: string;
+  lastDailySummaryDate: string;
+  lastDailySummaryTargetTime: string;
+  lastDailySummarySentAt: string;
+  lastDistributionSentDate: string;
+  lastDistributionMatrixHash: string;
+  lastDistributionSentAt: string;
+}
+
+export function evaluateSchedulerClaim<T extends PersistedSchedulerState>({
+  currentState,
+  jobType,
+  targetHHMM,
+  curHour,
+  curMinute,
+  dateStr,
+  catchUpMinutes = 5,
+  claimedSentAtLabel,
+}: {
+  currentState: T;
+  jobType: 'cutoff' | 'summary';
+  targetHHMM: string;
+  curHour: number;
+  curMinute: number;
+  dateStr: string;
+  catchUpMinutes?: number;
+  claimedSentAtLabel: string;
+}): { shouldClaim: boolean; nextState: T } {
+  const cleanTarget = normalizeTimeHHMM(targetHHMM);
+  const lastSentDate =
+    jobType === 'cutoff'
+      ? currentState.lastCutoffNudgeDate
+      : currentState.lastDailySummaryDate;
+  const lastSentTargetTime =
+    jobType === 'cutoff'
+      ? currentState.lastCutoffNudgeTargetTime
+      : currentState.lastDailySummaryTargetTime;
+
+  const canRun = shouldRunScheduledJob({
+    targetHHMM: cleanTarget,
+    curHour,
+    curMinute,
+    dateStr,
+    lastSentDate,
+    lastSentTargetTime,
+    catchUpMinutes,
+  });
+
+  if (!canRun) {
+    return { shouldClaim: false, nextState: currentState };
+  }
+
+  const nextSentAt = String(claimedSentAtLabel || '').slice(0, 40);
+  if (jobType === 'cutoff') {
+    return {
+      shouldClaim: true,
+      nextState: {
+        ...currentState,
+        lastCutoffNudgeDate: dateStr.slice(0, 10),
+        lastCutoffNudgeTargetTime: cleanTarget,
+        lastCutoffNudgeSentAt: nextSentAt,
+      },
+    };
+  }
+
+  return {
+    shouldClaim: true,
+    nextState: {
+      ...currentState,
+      lastDailySummaryDate: dateStr.slice(0, 10),
+      lastDailySummaryTargetTime: cleanTarget,
+      lastDailySummarySentAt: nextSentAt,
+    },
+  };
+}
+
+export function buildReleaseSchedulerClaimState<T extends PersistedSchedulerState>(
+  currentState: T,
+  jobType: 'cutoff' | 'summary',
+  dateStr: string,
+  targetHHMM: string,
+  claimedSentAtLabel: string
+): { shouldRelease: boolean; nextState: T } {
+  const cleanDate = String(dateStr || '').slice(0, 10);
+  const cleanTarget = normalizeTimeHHMM(targetHHMM);
+  const cleanLabel = String(claimedSentAtLabel || '').slice(0, 40);
+
+  if (jobType === 'cutoff') {
+    if (
+      currentState.lastCutoffNudgeDate !== cleanDate ||
+      currentState.lastCutoffNudgeTargetTime !== cleanTarget ||
+      currentState.lastCutoffNudgeSentAt !== cleanLabel
+    ) {
+      return { shouldRelease: false, nextState: currentState };
+    }
+    return {
+      shouldRelease: true,
+      nextState: {
+        ...currentState,
+        lastCutoffNudgeDate: '',
+        lastCutoffNudgeTargetTime: '',
+        lastCutoffNudgeSentAt: '',
+      },
+    };
+  }
+
+  if (
+    currentState.lastDailySummaryDate !== cleanDate ||
+    currentState.lastDailySummaryTargetTime !== cleanTarget ||
+    currentState.lastDailySummarySentAt !== cleanLabel
+  ) {
+    return { shouldRelease: false, nextState: currentState };
+  }
+  return {
+    shouldRelease: true,
+    nextState: {
+      ...currentState,
+      lastDailySummaryDate: '',
+      lastDailySummaryTargetTime: '',
+      lastDailySummarySentAt: '',
+    },
+  };
+}
+
 export function pruneSchedulerMemoryForDate(
   memorySentMap: Map<string, SchedulerMemoryRecord>,
   dateStr: string

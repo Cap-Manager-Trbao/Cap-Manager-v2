@@ -1,12 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildReleaseSchedulerClaimState,
   buildScheduledJobKey,
+  evaluateSchedulerClaim,
   findDueScheduledJobsForGroup,
   markScheduledJobCompletedInMemory,
   pruneSchedulerMemoryForDate,
+  type PersistedSchedulerState,
   type SchedulerMemoryRecord,
 } from './schedulerHelpers.ts';
+
+function createEmptyPersistedState(groupId = 'group-1'): PersistedSchedulerState {
+  return {
+    groupId,
+    lastShiftReminderDate: '',
+    lastShiftReminderSentAt: '',
+    lastShiftReminderStatus: 'none',
+    lastShiftReminderError: '',
+    lastCutoffNudgeDate: '',
+    lastCutoffNudgeTargetTime: '',
+    lastCutoffNudgeSentAt: '',
+    lastDailySummaryDate: '',
+    lastDailySummaryTargetTime: '',
+    lastDailySummarySentAt: '',
+    lastDistributionSentDate: '',
+    lastDistributionMatrixHash: '',
+    lastDistributionSentAt: '',
+  };
+}
 
 test('findDueScheduledJobsForGroup skips groups without configured times or outside window', () => {
   const memory = new Map<string, SchedulerMemoryRecord>();
@@ -92,4 +114,54 @@ test('pruneSchedulerMemoryForDate removes stale dates when rolling over to a new
 
   assert.equal(memory.has('group-1'), false);
   assert.equal(memory.get('group-2')?.summaryKey, '2026-12-02@22:30');
+});
+
+test('evaluateSchedulerClaim allows only one server instance to claim cutoff or summary slot', () => {
+  const initial = createEmptyPersistedState('group-1');
+
+  const serverA = evaluateSchedulerClaim({
+    currentState: initial,
+    jobType: 'cutoff',
+    targetHHMM: '09:45',
+    curHour: 9,
+    curMinute: 45,
+    dateStr: '2026-12-02',
+    claimedSentAtLabel: '09:45 VN',
+  });
+  assert.equal(serverA.shouldClaim, true);
+  assert.equal(serverA.nextState.lastCutoffNudgeDate, '2026-12-02');
+  assert.equal(serverA.nextState.lastCutoffNudgeTargetTime, '09:45');
+
+  // Second instance seeing committed claim state must NOT claim or send again
+  const serverB = evaluateSchedulerClaim({
+    currentState: serverA.nextState,
+    jobType: 'cutoff',
+    targetHHMM: '09:45',
+    curHour: 9,
+    curMinute: 45,
+    dateStr: '2026-12-02',
+    claimedSentAtLabel: '09:45 VN',
+  });
+  assert.equal(serverB.shouldClaim, false);
+
+  // If Telegram delivery fails, claim can only be released if matching the exact label
+  const mismatchRelease = buildReleaseSchedulerClaimState(
+    serverA.nextState,
+    'cutoff',
+    '2026-12-02',
+    '09:45',
+    '09:46 VN'
+  );
+  assert.equal(mismatchRelease.shouldRelease, false);
+
+  const exactRelease = buildReleaseSchedulerClaimState(
+    serverA.nextState,
+    'cutoff',
+    '2026-12-02',
+    '09:45',
+    '09:45 VN'
+  );
+  assert.equal(exactRelease.shouldRelease, true);
+  assert.equal(exactRelease.nextState.lastCutoffNudgeDate, '');
+  assert.equal(exactRelease.nextState.lastCutoffNudgeTargetTime, '');
 });

@@ -1,7 +1,9 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup } from 'firebase/auth';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { auth } from '../firebase.js';
 import { getAuthRequestHeaders } from './telegramClient.js';
 import {
+  classifyGoogleSignInError as classifyGoogleSignInErrorBase,
   classifySheetsApiError,
   hasGrantedSheetsReadScope,
   SHEETS_READONLY_SCOPE,
@@ -90,54 +92,12 @@ export async function signInWithGoogleSheets() {
 }
 
 export function classifyGoogleSignInError(err) {
-  if (err instanceof SheetsApiError) {
-    return {
-      isPopupClosed: false,
-      canRetryConsent: err.canRetryConsent,
-      message: err.message,
-    };
-  }
-
-  const code = String(err?.code || '').toLowerCase();
-  const msg = String(err?.message || '').toLowerCase();
-
-  if (code.includes('popup-closed-by-user') || msg.includes('popup-closed-by-user')) {
-    return {
-      isPopupClosed: true,
-      canRetryConsent: false,
-      message:
-        'Nếu Google báo lỗi 403 (chưa xác minh / chỉ người kiểm thử được phê duyệt): Hãy dùng tab "Tải file Excel (.xlsx / .csv)" (từ Google Sheets chọn Tệp → Tải xuống → Microsoft Excel .xlsx), hoặc bật "Chia sẻ → Bất kỳ ai có đường liên kết (Người xem)".',
-    };
-  }
-
-  if (
-    msg.includes('access_denied') ||
-    code.includes('access_denied') ||
-    msg.includes('unauthorized-domain') ||
-    code.includes('unauthorized-domain')
-  ) {
-    return {
-      isPopupClosed: false,
-      canRetryConsent: false,
-      message:
-        'Tài khoản Google này chưa được phép truy cập ứng dụng (lỗi 403 access_denied). Bạn hãy tải file dạng Excel (.xlsx) rồi chọn tab "Tải file Excel (.xlsx / .csv)", hoặc bật chia sẻ link Người xem.',
-    };
-  }
-
-  if (code.includes('popup-blocked') || msg.includes('popup-blocked')) {
-    return {
-      isPopupClosed: false,
-      canRetryConsent: false,
-      message:
-        'Trình duyệt đang chặn cửa sổ đăng nhập Google. Hãy cho phép popup hoặc dán trực tiếp link Google Sheets đã bật "Bất kỳ ai có đường liên kết đều xem được".',
-    };
-  }
-
-  return {
-    isPopupClosed: false,
-    canRetryConsent: false,
-    message: err instanceof Error ? err.message : 'Đăng nhập Google thất bại.',
-  };
+  const hostname =
+    typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : '';
+  return classifyGoogleSignInErrorBase(err, {
+    hostname,
+    projectId: firebaseConfig?.projectId || '',
+  });
 }
 
 export async function fetchPublicGoogleSpreadsheetFromServer(groupId, spreadsheetId, gid = null) {

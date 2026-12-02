@@ -16,6 +16,7 @@ import {
   getFirestore,
   limit,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   where,
@@ -47,9 +48,12 @@ import {
 import { getSavedDistributionForDate } from './src/utils/dashboardSchedule.js';
 import { normalizeMatrix, sortOffersByPointsDesc } from './src/utils/capAlgorithm.js';
 import {
+  buildReleaseSchedulerClaimState,
+  evaluateSchedulerClaim,
   findDueScheduledJobsForGroup,
   markScheduledJobCompletedInMemory,
   pruneSchedulerMemoryForDate,
+  type PersistedSchedulerState,
   type SchedulerMemoryRecord,
 } from './src/server/schedulerHelpers.ts';
 import {
@@ -857,6 +861,35 @@ const DEFAULT_SCHEDULER_STATE = (groupId: string): GroupSchedulerStateData => ({
   lastDistributionSentAt: '',
 });
 
+function parseSchedulerStateDoc(
+  cleanId: string,
+  raw: Record<string, unknown> | undefined
+): GroupSchedulerStateData {
+  const base = DEFAULT_SCHEDULER_STATE(cleanId);
+  if (!raw) return base;
+  return {
+    groupId: cleanId,
+    lastShiftReminderDate: typeof raw.lastShiftReminderDate === 'string' ? raw.lastShiftReminderDate : '',
+    lastShiftReminderSentAt: typeof raw.lastShiftReminderSentAt === 'string' ? raw.lastShiftReminderSentAt : '',
+    lastShiftReminderStatus:
+      raw.lastShiftReminderStatus === 'sent' || raw.lastShiftReminderStatus === 'failed'
+        ? raw.lastShiftReminderStatus
+        : 'none',
+    lastShiftReminderError: typeof raw.lastShiftReminderError === 'string' ? raw.lastShiftReminderError : '',
+    lastCutoffNudgeDate: typeof raw.lastCutoffNudgeDate === 'string' ? raw.lastCutoffNudgeDate : '',
+    lastCutoffNudgeTargetTime:
+      typeof raw.lastCutoffNudgeTargetTime === 'string' ? normalizeTimeHHMM(raw.lastCutoffNudgeTargetTime) : '',
+    lastCutoffNudgeSentAt: typeof raw.lastCutoffNudgeSentAt === 'string' ? raw.lastCutoffNudgeSentAt : '',
+    lastDailySummaryDate: typeof raw.lastDailySummaryDate === 'string' ? raw.lastDailySummaryDate : '',
+    lastDailySummaryTargetTime:
+      typeof raw.lastDailySummaryTargetTime === 'string' ? normalizeTimeHHMM(raw.lastDailySummaryTargetTime) : '',
+    lastDailySummarySentAt: typeof raw.lastDailySummarySentAt === 'string' ? raw.lastDailySummarySentAt : '',
+    lastDistributionSentDate: typeof raw.lastDistributionSentDate === 'string' ? raw.lastDistributionSentDate : '',
+    lastDistributionMatrixHash: typeof raw.lastDistributionMatrixHash === 'string' ? raw.lastDistributionMatrixHash : '',
+    lastDistributionSentAt: typeof raw.lastDistributionSentAt === 'string' ? raw.lastDistributionSentAt : '',
+  };
+}
+
 async function getGroupSchedulerState(groupId: string): Promise<GroupSchedulerStateData> {
   const cleanId = String(groupId || '').trim();
   const base = DEFAULT_SCHEDULER_STATE(cleanId);
@@ -864,28 +897,7 @@ async function getGroupSchedulerState(groupId: string): Promise<GroupSchedulerSt
   try {
     const snap = await getDoc(doc(db, 'groupSchedulerState', cleanId));
     if (!snap.exists()) return base;
-    const d = snap.data() as Record<string, unknown>;
-    return {
-      groupId: cleanId,
-      lastShiftReminderDate: typeof d.lastShiftReminderDate === 'string' ? d.lastShiftReminderDate : '',
-      lastShiftReminderSentAt: typeof d.lastShiftReminderSentAt === 'string' ? d.lastShiftReminderSentAt : '',
-      lastShiftReminderStatus:
-        d.lastShiftReminderStatus === 'sent' || d.lastShiftReminderStatus === 'failed'
-          ? d.lastShiftReminderStatus
-          : 'none',
-      lastShiftReminderError: typeof d.lastShiftReminderError === 'string' ? d.lastShiftReminderError : '',
-      lastCutoffNudgeDate: typeof d.lastCutoffNudgeDate === 'string' ? d.lastCutoffNudgeDate : '',
-      lastCutoffNudgeTargetTime:
-        typeof d.lastCutoffNudgeTargetTime === 'string' ? normalizeTimeHHMM(d.lastCutoffNudgeTargetTime) : '',
-      lastCutoffNudgeSentAt: typeof d.lastCutoffNudgeSentAt === 'string' ? d.lastCutoffNudgeSentAt : '',
-      lastDailySummaryDate: typeof d.lastDailySummaryDate === 'string' ? d.lastDailySummaryDate : '',
-      lastDailySummaryTargetTime:
-        typeof d.lastDailySummaryTargetTime === 'string' ? normalizeTimeHHMM(d.lastDailySummaryTargetTime) : '',
-      lastDailySummarySentAt: typeof d.lastDailySummarySentAt === 'string' ? d.lastDailySummarySentAt : '',
-      lastDistributionSentDate: typeof d.lastDistributionSentDate === 'string' ? d.lastDistributionSentDate : '',
-      lastDistributionMatrixHash: typeof d.lastDistributionMatrixHash === 'string' ? d.lastDistributionMatrixHash : '',
-      lastDistributionSentAt: typeof d.lastDistributionSentAt === 'string' ? d.lastDistributionSentAt : '',
-    };
+    return parseSchedulerStateDoc(cleanId, snap.data() as Record<string, unknown>);
   } catch {
     return base;
   }
@@ -898,32 +910,133 @@ async function upsertGroupSchedulerState(
   const cleanId = String(groupId || '').trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return;
   try {
-    const current = await getGroupSchedulerState(cleanId);
-    const merged: Record<string, unknown> = {
-      groupId: cleanId,
-      lastShiftReminderDate: (patch.lastShiftReminderDate ?? current.lastShiftReminderDate).slice(0, 10),
-      lastShiftReminderSentAt: (patch.lastShiftReminderSentAt ?? current.lastShiftReminderSentAt).slice(0, 40),
-      lastShiftReminderStatus: patch.lastShiftReminderStatus ?? current.lastShiftReminderStatus,
-      lastShiftReminderError: (patch.lastShiftReminderError ?? current.lastShiftReminderError).slice(0, 300),
-      lastCutoffNudgeDate: (patch.lastCutoffNudgeDate ?? current.lastCutoffNudgeDate).slice(0, 10),
-      lastCutoffNudgeTargetTime: normalizeTimeHHMM(
-        patch.lastCutoffNudgeTargetTime ?? current.lastCutoffNudgeTargetTime
-      ),
-      lastCutoffNudgeSentAt: (patch.lastCutoffNudgeSentAt ?? current.lastCutoffNudgeSentAt).slice(0, 40),
-      lastDailySummaryDate: (patch.lastDailySummaryDate ?? current.lastDailySummaryDate).slice(0, 10),
-      lastDailySummaryTargetTime: normalizeTimeHHMM(
-        patch.lastDailySummaryTargetTime ?? current.lastDailySummaryTargetTime
-      ),
-      lastDailySummarySentAt: (patch.lastDailySummarySentAt ?? current.lastDailySummarySentAt).slice(0, 40),
-      lastDistributionSentDate: (patch.lastDistributionSentDate ?? current.lastDistributionSentDate).slice(0, 10),
-      lastDistributionMatrixHash: (patch.lastDistributionMatrixHash ?? current.lastDistributionMatrixHash).slice(0, 128),
-      lastDistributionSentAt: (patch.lastDistributionSentAt ?? current.lastDistributionSentAt).slice(0, 40),
-      updatedAt: serverTimestamp(),
-    };
-    await setDoc(doc(db, 'groupSchedulerState', cleanId), merged);
+    const stateRef = doc(db, 'groupSchedulerState', cleanId);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(stateRef);
+      const current = snap.exists()
+        ? parseSchedulerStateDoc(cleanId, snap.data() as Record<string, unknown>)
+        : DEFAULT_SCHEDULER_STATE(cleanId);
+      const merged: Record<string, unknown> = {
+        groupId: cleanId,
+        lastShiftReminderDate: (patch.lastShiftReminderDate ?? current.lastShiftReminderDate).slice(0, 10),
+        lastShiftReminderSentAt: (patch.lastShiftReminderSentAt ?? current.lastShiftReminderSentAt).slice(0, 40),
+        lastShiftReminderStatus: patch.lastShiftReminderStatus ?? current.lastShiftReminderStatus,
+        lastShiftReminderError: (patch.lastShiftReminderError ?? current.lastShiftReminderError).slice(0, 300),
+        lastCutoffNudgeDate: (patch.lastCutoffNudgeDate ?? current.lastCutoffNudgeDate).slice(0, 10),
+        lastCutoffNudgeTargetTime: normalizeTimeHHMM(
+          patch.lastCutoffNudgeTargetTime ?? current.lastCutoffNudgeTargetTime
+        ),
+        lastCutoffNudgeSentAt: (patch.lastCutoffNudgeSentAt ?? current.lastCutoffNudgeSentAt).slice(0, 40),
+        lastDailySummaryDate: (patch.lastDailySummaryDate ?? current.lastDailySummaryDate).slice(0, 10),
+        lastDailySummaryTargetTime: normalizeTimeHHMM(
+          patch.lastDailySummaryTargetTime ?? current.lastDailySummaryTargetTime
+        ),
+        lastDailySummarySentAt: (patch.lastDailySummarySentAt ?? current.lastDailySummarySentAt).slice(0, 40),
+        lastDistributionSentDate: (patch.lastDistributionSentDate ?? current.lastDistributionSentDate).slice(0, 10),
+        lastDistributionMatrixHash: (patch.lastDistributionMatrixHash ?? current.lastDistributionMatrixHash).slice(0, 128),
+        lastDistributionSentAt: (patch.lastDistributionSentAt ?? current.lastDistributionSentAt).slice(0, 40),
+        updatedAt: serverTimestamp(),
+      };
+      tx.set(stateRef, merged);
+    });
     invalidateTelegramStatusCache();
   } catch (err) {
     console.warn(`[Telegram Scheduler] Không lưu được trạng thái scheduler cho ${cleanId}:`, err);
+  }
+}
+
+async function claimScheduledJobInFirestore(
+  groupId: string,
+  jobType: 'cutoff' | 'summary',
+  params: {
+    targetHHMM: string;
+    curHour: number;
+    curMinute: number;
+    dateStr: string;
+    catchUpMinutes?: number;
+    claimedSentAtLabel: string;
+  }
+): Promise<{ claimed: boolean; alreadyClaimed: boolean }> {
+  const cleanId = String(groupId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) {
+    return { claimed: false, alreadyClaimed: false };
+  }
+  try {
+    const stateRef = doc(db, 'groupSchedulerState', cleanId);
+    const claimed = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(stateRef);
+      const current = (
+        snap.exists()
+          ? parseSchedulerStateDoc(cleanId, snap.data() as Record<string, unknown>)
+          : DEFAULT_SCHEDULER_STATE(cleanId)
+      ) as PersistedSchedulerState;
+
+      const plan = evaluateSchedulerClaim({
+        currentState: current,
+        jobType,
+        targetHHMM: params.targetHHMM,
+        curHour: params.curHour,
+        curMinute: params.curMinute,
+        dateStr: params.dateStr,
+        catchUpMinutes: params.catchUpMinutes ?? 5,
+        claimedSentAtLabel: params.claimedSentAtLabel,
+      });
+
+      if (!plan.shouldClaim) {
+        return false;
+      }
+
+      tx.set(stateRef, {
+        ...plan.nextState,
+        updatedAt: serverTimestamp(),
+      });
+      return true;
+    });
+    if (claimed) {
+      invalidateTelegramStatusCache();
+    }
+    return { claimed, alreadyClaimed: !claimed };
+  } catch (err) {
+    console.warn(`[Telegram Scheduler] Không giữ được khóa gửi tin cho ${cleanId} (${jobType}):`, err);
+    // Fail closed so a transient DB error never causes duplicate Telegram messages
+    return { claimed: false, alreadyClaimed: false };
+  }
+}
+
+async function releaseScheduledJobClaimInFirestore(
+  groupId: string,
+  jobType: 'cutoff' | 'summary',
+  dateStr: string,
+  targetHHMM: string,
+  claimedSentAtLabel: string
+): Promise<void> {
+  const cleanId = String(groupId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return;
+  try {
+    const stateRef = doc(db, 'groupSchedulerState', cleanId);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(stateRef);
+      if (!snap.exists()) return;
+      const current = parseSchedulerStateDoc(
+        cleanId,
+        snap.data() as Record<string, unknown>
+      ) as PersistedSchedulerState;
+      const plan = buildReleaseSchedulerClaimState(
+        current,
+        jobType,
+        dateStr,
+        targetHHMM,
+        claimedSentAtLabel
+      );
+      if (!plan.shouldRelease) return;
+      tx.set(stateRef, {
+        ...plan.nextState,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    invalidateTelegramStatusCache();
+  } catch (err) {
+    console.warn(`[Telegram Scheduler] Không hoàn trả được khóa gửi tin cho ${cleanId} (${jobType}):`, err);
   }
 }
 
@@ -1053,7 +1166,25 @@ async function runScheduledTelegramJobs(): Promise<{
                 completionsForDate: (groupData.completions || {})[dateStr] || {},
                 appLink: buildDashboardShareLink(groupBaseUrl, groupId, dateStr),
               });
-              if (nudgeText) {
+              const claimedLabel = nudgeText ? sentTimeLabel : `${sentTimeLabel} (đã xong 100%)`;
+              const { claimed, alreadyClaimed } = await claimScheduledJobInFirestore(groupId, 'cutoff', {
+                targetHHMM: due.nudgeTime,
+                curHour: hour,
+                curMinute: minute,
+                dateStr,
+                catchUpMinutes: 5,
+                claimedSentAtLabel: claimedLabel,
+              });
+              if (alreadyClaimed || (claimed && !nudgeText)) {
+                markScheduledJobCompletedInMemory(
+                  schedulerMemorySentMap,
+                  groupId,
+                  'cutoff',
+                  dateStr,
+                  due.nudgeTime
+                );
+              }
+              if (claimed && nudgeText) {
                 const sendRes = await sendTelegramMessage(chatId, nudgeText, botCfg.token);
                 if (sendRes.ok) {
                   triggeredCount += 1;
@@ -1064,30 +1195,19 @@ async function runScheduledTelegramJobs(): Promise<{
                     dateStr,
                     due.nudgeTime
                   );
-                  await upsertGroupSchedulerState(groupId, {
-                    lastCutoffNudgeDate: dateStr,
-                    lastCutoffNudgeTargetTime: due.nudgeTime,
-                    lastCutoffNudgeSentAt: sentTimeLabel,
-                  });
                   console.info(
                     `[Telegram Scheduler] Đã gửi nhắc CAP chưa xong (hẹn ${due.nudgeTime}, gửi lúc ${sentTimeLabel}) cho ${groupId}.`
                   );
                 } else {
+                  await releaseScheduledJobClaimInFirestore(
+                    groupId,
+                    'cutoff',
+                    dateStr,
+                    due.nudgeTime,
+                    claimedLabel
+                  );
                   schedulerFailureCooldown.set(cooldownKey, Date.now() + 5 * 60_000);
                 }
-              } else {
-                markScheduledJobCompletedInMemory(
-                  schedulerMemorySentMap,
-                  groupId,
-                  'cutoff',
-                  dateStr,
-                  due.nudgeTime
-                );
-                await upsertGroupSchedulerState(groupId, {
-                  lastCutoffNudgeDate: dateStr,
-                  lastCutoffNudgeTargetTime: due.nudgeTime,
-                  lastCutoffNudgeSentAt: `${sentTimeLabel} (đã xong 100%)`,
-                });
               }
             }
           }
@@ -1127,9 +1247,19 @@ async function runScheduledTelegramJobs(): Promise<{
                 completionsForDate: (groupData.completions || {})[dateStr] || {},
               });
               if (summaryText) {
-                const sendRes = await sendTelegramMessage(chatId, summaryText, botCfg.token);
-                if (sendRes.ok) {
-                  triggeredCount += 1;
+                const { claimed, alreadyClaimed } = await claimScheduledJobInFirestore(
+                  groupId,
+                  'summary',
+                  {
+                    targetHHMM: due.summaryTime,
+                    curHour: hour,
+                    curMinute: minute,
+                    dateStr,
+                    catchUpMinutes: 5,
+                    claimedSentAtLabel: sentTimeLabel,
+                  }
+                );
+                if (alreadyClaimed) {
                   markScheduledJobCompletedInMemory(
                     schedulerMemorySentMap,
                     groupId,
@@ -1137,16 +1267,31 @@ async function runScheduledTelegramJobs(): Promise<{
                     dateStr,
                     due.summaryTime
                   );
-                  await upsertGroupSchedulerState(groupId, {
-                    lastDailySummaryDate: dateStr,
-                    lastDailySummaryTargetTime: due.summaryTime,
-                    lastDailySummarySentAt: sentTimeLabel,
-                  });
-                  console.info(
-                    `[Telegram Scheduler] Đã gửi tổng kết cuối ngày (hẹn ${due.summaryTime}, gửi lúc ${sentTimeLabel}) cho ${groupId}.`
-                  );
-                } else {
-                  schedulerFailureCooldown.set(cooldownKey, Date.now() + 5 * 60_000);
+                }
+                if (claimed) {
+                  const sendRes = await sendTelegramMessage(chatId, summaryText, botCfg.token);
+                  if (sendRes.ok) {
+                    triggeredCount += 1;
+                    markScheduledJobCompletedInMemory(
+                      schedulerMemorySentMap,
+                      groupId,
+                      'summary',
+                      dateStr,
+                      due.summaryTime
+                    );
+                    console.info(
+                      `[Telegram Scheduler] Đã gửi tổng kết cuối ngày (hẹn ${due.summaryTime}, gửi lúc ${sentTimeLabel}) cho ${groupId}.`
+                    );
+                  } else {
+                    await releaseScheduledJobClaimInFirestore(
+                      groupId,
+                      'summary',
+                      dateStr,
+                      due.summaryTime,
+                      sentTimeLabel
+                    );
+                    schedulerFailureCooldown.set(cooldownKey, Date.now() + 5 * 60_000);
+                  }
                 }
               }
             }

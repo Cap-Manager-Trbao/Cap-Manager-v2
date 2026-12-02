@@ -168,3 +168,66 @@ export function classifySheetsApiError(status, errorData, userEmail = '', hasShe
     message: rawMessage || `Lỗi kết nối Google Sheets (HTTP ${httpStatus}).`,
   };
 }
+
+export function classifyGoogleSignInError(err, options = {}) {
+  if (err instanceof SheetsApiError) {
+    return {
+      isPopupClosed: false,
+      canRetryConsent: err.canRetryConsent,
+      reason: err.reason,
+      message: err.message,
+    };
+  }
+
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  const hostname = String(options?.hostname || '').trim();
+  const projectId = String(options?.projectId || '').trim();
+  const projectSuffix = projectId ? ` (dự án ${projectId})` : '';
+
+  if (code.includes('unauthorized-domain') || msg.includes('unauthorized-domain')) {
+    const domainLabel = hostname ? `"${hostname}"` : 'web này';
+    return {
+      isPopupClosed: false,
+      canRetryConsent: false,
+      reason: 'UNAUTHORIZED_DOMAIN',
+      message: `Tên miền ${domainLabel} chưa được thêm vào danh sách cho phép đăng nhập Google trên Firebase (lỗi auth/unauthorized-domain). Hãy vào Firebase Console${projectSuffix} → Authentication → Settings → Authorized domains → Add domain ${domainLabel}. Trong lúc chờ cấu hình, bạn vẫn có thể dùng tab "Tải file Excel (.xlsx / .csv)" hoặc bật chia sẻ link Người xem.`,
+    };
+  }
+
+  if (code.includes('popup-closed-by-user') || msg.includes('popup-closed-by-user')) {
+    return {
+      isPopupClosed: true,
+      canRetryConsent: false,
+      reason: 'POPUP_CLOSED',
+      message:
+        'Nếu Google báo lỗi 403 (chưa xác minh / chỉ người kiểm thử được phê duyệt): Hãy dùng tab "Tải file Excel (.xlsx / .csv)" (từ Google Sheets chọn Tệp → Tải xuống → Microsoft Excel .xlsx), hoặc bật "Chia sẻ → Bất kỳ ai có đường liên kết (Người xem)".',
+    };
+  }
+
+  if (msg.includes('access_denied') || code.includes('access_denied')) {
+    return {
+      isPopupClosed: false,
+      canRetryConsent: false,
+      reason: 'ACCESS_DENIED',
+      message: `Tài khoản Google này chưa được phép truy cập ứng dụng (lỗi 403 access_denied). Nếu dự án${projectId ? ` ${projectId}` : ''} đang ở chế độ Testing trên Google Cloud Console, hãy thêm email này vào Audience → Test users (hoặc bấm Publish App), hoặc dùng tab "Tải file Excel (.xlsx / .csv)" / bật chia sẻ link Người xem.`,
+    };
+  }
+
+  if (code.includes('popup-blocked') || msg.includes('popup-blocked')) {
+    return {
+      isPopupClosed: false,
+      canRetryConsent: false,
+      reason: 'POPUP_BLOCKED',
+      message:
+        'Trình duyệt đang chặn cửa sổ đăng nhập Google. Hãy cho phép popup hoặc dán trực tiếp link Google Sheets đã bật "Bất kỳ ai có đường liên kết đều xem được".',
+    };
+  }
+
+  return {
+    isPopupClosed: false,
+    canRetryConsent: false,
+    reason: 'UNKNOWN',
+    message: err instanceof Error ? err.message : 'Đăng nhập Google thất bại.',
+  };
+}

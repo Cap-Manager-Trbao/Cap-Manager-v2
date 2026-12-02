@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  classifyGoogleSignInError,
   classifySheetsApiError,
   extractGoogleApiErrorInfo,
   hasGrantedSheetsReadScope,
@@ -125,4 +126,23 @@ test('classifySheetsApiError handles 401 and 404 accurately', () => {
   const notFound = classifySheetsApiError(404, { error: { message: 'Requested entity was not found.' } });
   assert.equal(notFound.reason, 'NOT_FOUND');
   assert.equal(notFound.canFallbackToPublic, false);
+});
+
+test('classifyGoogleSignInError separates auth/unauthorized-domain from 403 access_denied', () => {
+  const domainErr = classifyGoogleSignInError(
+    { code: 'auth/unauthorized-domain', message: 'Firebase: Error (auth/unauthorized-domain).' },
+    { hostname: 'cap-manager-v2.onrender.com', projectId: 'gen-lang-client-0719221768' }
+  );
+  assert.equal(domainErr.reason, 'UNAUTHORIZED_DOMAIN');
+  assert.match(domainErr.message, /cap-manager-v2\.onrender\.com/);
+  assert.match(domainErr.message, /gen-lang-client-0719221768/);
+  assert.doesNotMatch(domainErr.message, /403 access_denied/);
+
+  const accessDenied = classifyGoogleSignInError(
+    { code: 'auth/internal-error', message: 'Error: access_denied' },
+    { hostname: 'cap-manager-v2.onrender.com', projectId: 'gen-lang-client-0719221768' }
+  );
+  assert.equal(accessDenied.reason, 'ACCESS_DENIED');
+  assert.match(accessDenied.message, /403 access_denied/);
+  assert.match(accessDenied.message, /gen-lang-client-0719221768/);
 });

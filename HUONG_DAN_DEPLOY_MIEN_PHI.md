@@ -8,7 +8,7 @@
 
 1. **Tải mã nguồn & đẩy lên GitHub**
    - Tải/Export ZIP mã nguồn từ Google AI Studio về máy, giải nén và push lên một repo GitHub (Public hoặc Private đều được).
-   - **Lưu ý bảo mật:** File `firebase-applet-config.json` được giữ lại bình thường để kết nối Firestore; không đẩy file `.env` chứa key thật lên GitHub.
+   - **Lưu ý bảo mật:** Giữ nguyên hai file `firebase-applet-config.json` (đăng nhập Google Sheets) và `firebase-firestore-config.json` (kết nối dữ liệu Firestore); không đẩy file `.env` chứa key thật lên GitHub.
 
 2. **Tạo Web Service trên Render**
    - Đăng nhập https://render.com bằng GitHub.
@@ -41,10 +41,11 @@
 ## 2 Bước Bắt buộc Sau Khi Có Link Web (`.onrender.com` hoặc `.koyeb.app`)
 
 1. **Cho phép đăng nhập Google Sheets trên domain mới:**
-   - Mở **Firebase Console** (https://console.firebase.google.com) → chọn project `gen-lang-client-0261827499`
+   - Mở **Firebase Console** (https://console.firebase.google.com) → chọn project `gen-lang-client-0719221768`
    - Vào **Authentication** → **Settings** → **Authorized domains** → **Add domain**
    - Dán domain mới của bạn vào (ví dụ: `cap-manager-xxxx.onrender.com` hoặc `xxxx.koyeb.app`) → **Add**.
    - *(Nếu thiếu bước này, bấm đăng nhập Google để đọc Google Sheets sẽ báo lỗi `auth/unauthorized-domain`.)*
+   - *(Nếu tài khoản khác gặp lỗi `403 access_denied` trên Google Cloud Console của project `gen-lang-client-0719221768`, vào **Google Auth platform / OAuth consent screen → Audience** để thêm email vào **Test users** hoặc bấm **Publish app**.)*
 
 2. **Giữ web thức ban ngày (`07:30 – 23:59` giờ VN) & tự ngủ ban đêm tiết kiệm giờ Free:**
    - Repo đã kèm sẵn workflow GitHub Actions tại `.github/workflows/keep-render-awake.yml` (chạy tự động từ **07:30 đến 23:59 giờ Việt Nam**, tức ~500 giờ/tháng < 750 giờ Free, ban đêm tự ngủ).
