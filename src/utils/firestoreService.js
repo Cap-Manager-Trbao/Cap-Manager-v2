@@ -117,10 +117,10 @@ function sanitizeSettings(raw) {
   return {
     leaderPriority: ['normal', 'low', 'medium', 'high'].includes(merged.leaderPriority)
       ? merged.leaderPriority
-      : 'medium',
+      : 'normal',
     newMemberMode: ['less', 'normal'].includes(merged.newMemberMode)
       ? merged.newMemberMode
-      : 'less',
+      : 'normal',
     capBalanceLevel: ['high', 'medium'].includes(merged.capBalanceLevel)
       ? merged.capBalanceLevel
       : 'high',

@@ -69,15 +69,12 @@ import {
   addHistoryRecordInFirestore,
   batchUpdateGroupShiftScheduleInFirestore,
   changeLeaderPasswordInFirestore,
-  createCapTransferInFirestore,
   createGroupInFirestore,
   deleteGroupInFirestore,
   deleteHistoryRecordInFirestore,
   isLeaderUsernameTaken,
-  resolveCapTransferInFirestore,
   seedInitialGroupsIfEmpty,
   subscribeGroupHistory,
-  subscribeGroupTransfers,
   subscribeGroups,
   toggleCapCompletionInFirestore,
   updateGroupInFirestore,
@@ -132,7 +129,7 @@ function loadSavedAuthSession() {
   return saved;
 }
 
-const VIEWER_ALLOWED_TABS = new Set(['dashboard', 'members']);
+const VIEWER_ALLOWED_TABS = new Set(['dashboard', 'members', 'groups']);
 
 function getInitialDeepLinkParams() {
   try {
@@ -167,7 +164,6 @@ export default function App() {
   const [groupsLoaded, setGroupsLoaded] = useState(false);
   const [syncError, setSyncError] = useState(null);
   const [history, setHistory] = useState([]);
-  const [transfers, setTransfers] = useState([]);
   const [telegramStatus, setTelegramStatus] = useState({
     checked: false,
     configured: false,
@@ -312,11 +308,10 @@ export default function App() {
     }
   }, [groupsLoaded, groups, authSession]);
 
-  // Subscribe to history & transfers subcollections of activeGroup
+  // Subscribe to history subcollection of activeGroup
   useEffect(() => {
     if (!activeGroup?.id) {
       setHistory([]);
-      setTransfers([]);
       return () => {};
     }
     const unsubHistory = subscribeGroupHistory(
@@ -324,14 +319,8 @@ export default function App() {
       (records) => setHistory(records),
       (err) => setSyncError(err)
     );
-    const unsubTransfers = subscribeGroupTransfers(
-      activeGroup.id,
-      (items) => setTransfers(items),
-      (err) => setSyncError(err)
-    );
     return () => {
       unsubHistory();
-      unsubTransfers();
     };
   }, [activeGroup?.id]);
 
@@ -661,6 +650,7 @@ export default function App() {
               distributionDate: pending.distributionDate,
               matrixHash: pending.matrixHash,
             };
+            let sentAsPhoto = false;
             let tgRes = await sendTelegramPhoto(
               pending.groupId,
               pending.imageBase64,
@@ -668,6 +658,20 @@ export default function App() {
               pending.replyMarkup || null,
               meta
             );
+            if (tgRes.ok) {
+              sentAsPhoto = true;
+            } else if (pending.fallbackCaption && pending.fallbackCaption !== pending.caption) {
+              tgRes = await sendTelegramPhoto(
+                pending.groupId,
+                pending.imageBase64,
+                pending.fallbackCaption,
+                pending.replyMarkup || null,
+                meta
+              );
+              if (tgRes.ok) {
+                sentAsPhoto = true;
+              }
+            }
             if (!tgRes.ok && pending.fallbackMessage) {
               tgRes = await sendTelegramNotification(
                 pending.groupId,
@@ -688,8 +692,10 @@ export default function App() {
                 void refreshTelegramStatus(pending.groupId);
               }
               messageApi.success(
-                pending.successMessage ||
-                  `${getDefaultBotLabel(pending.groupId)} đã gửi bảng chia CAP vào Group Telegram.`
+                sentAsPhoto
+                  ? pending.successMessage ||
+                      `${getDefaultBotLabel(pending.groupId)} đã gửi ảnh bảng chia CAP vào Group Telegram.`
+                  : `${getDefaultBotLabel(pending.groupId)} đã gửi bảng chia CAP (tin nhắn văn bản dự phòng) vào Group Telegram.`
               );
             } else {
               messageApi.warning(`Chưa gửi được Telegram: ${tgRes.error}`);
@@ -743,7 +749,7 @@ export default function App() {
     if (!VIEWER_ALLOWED_TABS.has(activeTab)) {
       setActiveTab('dashboard');
     }
-    messageApi.info('Đã chuyển sang chế độ người xem (Xem chia CAP & Quản lý ca làm).');
+    messageApi.info('Đã chuyển sang chế độ người xem (Xem chia CAP, Quản lý ca làm & Nhóm).');
   };
 
   const handleChangeLeaderPassword = async (currentPassword, newPassword) => {
@@ -1089,7 +1095,11 @@ export default function App() {
     nextStats,
     existingForDate,
     isForceResend = false,
+    membersList = null,
+    campaignsList = null,
   }) => {
+    const resolvedMembers = Array.isArray(membersList) ? membersList : members;
+    const resolvedCampaigns = Array.isArray(campaignsList) ? campaignsList : campaigns;
     const groupSettings = targetGroup?.settings || {};
     const chatId = String(groupSettings.telegramChatId || '').trim();
     if (!groupSettings.telegramEnabled) {
@@ -1105,7 +1115,11 @@ export default function App() {
       return false;
     }
 
-    const matrixHash = computeDistributionMatrixHash(campaigns, members, nextStats.matrix);
+    const matrixHash = computeDistributionMatrixHash(
+      resolvedCampaigns,
+      resolvedMembers,
+      nextStats.matrix
+    );
     const sched = telegramStatus.byGroup?.[targetGroup.id]?.schedulerState;
     const localDelivered = deliveredMatrixHashes[`${targetGroup.id}:${targetDate}`];
     const alreadyDeliveredThisHash =
@@ -1118,12 +1132,12 @@ export default function App() {
       diffs = computeDistributionDiff(
         existingForDate,
         {
-          members,
-          campaigns,
+          members: resolvedMembers,
+          campaigns: resolvedCampaigns,
           matrix: nextStats.matrix,
         },
-        campaigns,
-        members
+        resolvedCampaigns,
+        resolvedMembers
       );
     }
 
@@ -1165,8 +1179,8 @@ export default function App() {
             groupId: targetGroup.id,
             groupName: targetGroup.name,
             dateStr: targetDate,
-            members,
-            campaigns,
+            members: resolvedMembers,
+            campaigns: resolvedCampaigns,
             matrix: nextStats.matrix,
             stats: nextStats,
             appLink,
@@ -1176,8 +1190,8 @@ export default function App() {
     const imageBase64 = renderCapTablePngBase64({
       groupName: targetGroup.name,
       dateStr: targetDate,
-      members,
-      campaigns,
+      members: resolvedMembers,
+      campaigns: resolvedCampaigns,
       matrix: nextStats.matrix,
       stats: nextStats,
     });
@@ -1195,17 +1209,38 @@ export default function App() {
         appLink,
         customTemplate: activeTemplate,
       });
+      const defaultCaption = activeTemplate
+        ? formatTelegramPhotoCaption({
+            groupId: targetGroup.id,
+            groupName: targetGroup.name,
+            dateStr: targetDate,
+            stats: nextStats,
+            diffs,
+            isUpdate,
+            appLink,
+            customTemplate: '',
+          })
+        : caption;
       const successMsg = isUpdate
         ? `${botLabel} đã gửi ảnh bảng chia CAP cập nhật vào Group Telegram ${targetGroup.name}.`
         : `${botLabel} đã gửi ảnh bảng chia CAP ngày ${targetDate} vào Group Telegram ${targetGroup.name}.`;
 
-      const tgRes = await sendTelegramPhoto(
+      let tgRes = await sendTelegramPhoto(
         targetGroup.id,
         imageBase64,
         caption,
         replyMarkup,
         meta
       );
+      if (!tgRes.ok && tgRes.status !== 401 && defaultCaption && defaultCaption !== caption) {
+        tgRes = await sendTelegramPhoto(
+          targetGroup.id,
+          imageBase64,
+          defaultCaption,
+          replyMarkup,
+          meta
+        );
+      }
       if (tgRes.ok) {
         setServerAuthGroupId(targetGroup.id);
         markDistributionDelivered(targetGroup.id, targetDate, matrixHash);
@@ -1218,6 +1253,7 @@ export default function App() {
           groupId: targetGroup.id,
           imageBase64,
           caption,
+          fallbackCaption: defaultCaption,
           fallbackMessage: fallbackTextMessage,
           replyMarkup,
           distributionDate: targetDate,
@@ -1328,6 +1364,8 @@ export default function App() {
         nextStats,
         existingForDate,
         isForceResend: false,
+        membersList: latestMembers,
+        campaignsList: latestState.campaigns,
       });
 
       return true;
@@ -1742,50 +1780,6 @@ export default function App() {
       memberDiffs: res.memberDiffs || [],
       stats: res.stats,
     };
-  };
-
-  const handleCreateTransfer = async (transferInput) => {
-    if (!activeGroup?.id) return false;
-    try {
-      await createCapTransferInFirestore(activeGroup.id, transferInput);
-      messageApi.success(
-        `Đã gửi yêu cầu nhượng ${transferInput.qty} CAP (${transferInput.offerCode}) chờ Leader duyệt.`
-      );
-      return true;
-    } catch {
-      messageApi.error('Không thể tạo yêu cầu nhượng CAP.');
-      return false;
-    }
-  };
-
-  const handleResolveTransfer = async (transfer, action) => {
-    if (!requireLeaderPermission()) return false;
-    if (!activeGroup?.id || !transfer?.id) return false;
-    const savedForTransferDate = getSavedDistributionForDate(history, transfer.date);
-    try {
-      const res = await resolveCapTransferInFirestore({
-        groupId: activeGroup.id,
-        transfer,
-        action,
-        resolvedBy: authSession?.displayName || authSession?.username || 'Leader',
-        savedRecord: savedForTransferDate,
-      });
-      if (!res?.ok) {
-        messageApi.error(res?.error || 'Không thể xử lý yêu cầu nhượng CAP.');
-        return false;
-      }
-      if (action === 'approved') {
-        messageApi.success(
-          `Đã duyệt nhượng ${transfer.qty} CAP ${transfer.offerCode} từ ${transfer.fromMemberName} ➔ ${transfer.toMemberName}.`
-        );
-      } else {
-        messageApi.info(`Đã từ chối yêu cầu nhượng ${transfer.qty} CAP ${transfer.offerCode}.`);
-      }
-      return true;
-    } catch {
-      messageApi.error('Lỗi máy chủ khi xử lý yêu cầu nhượng CAP.');
-      return false;
-    }
   };
 
   const handleExportRecordToExcel = async (record) => {
@@ -2216,51 +2210,7 @@ export default function App() {
     );
   };
 
-  // History actions (restore strictly into that date's draft without clobbering Master Catalog)
-  const handleReopenHistory = async (record) => {
-    if (!requireLeaderPermission()) return;
-    await flushPendingCellEdits();
-    const targetDate = record.date || distributionDate || getTodayDateString();
-    const synced = await updateActiveGroup(
-      (g) => {
-        const nextOffers = getActiveOffers(
-          sortOffersByPointsDesc(Array.isArray(record.campaigns) ? record.campaigns : [])
-        );
-        const restoredMatrix = normalizeMatrix(record.matrix, nextOffers, g.members);
-        return applyDateDraftUpdate(g, targetDate, nextOffers, restoredMatrix);
-      },
-      '',
-      { preserveLatestMembers: true }
-    );
-    if (!synced) return;
-    setDistributionDate(targetDate);
-    setActiveTab('distribute');
-    messageApi.success(`Đã mở lại bảng chia CAP ngày ${targetDate} để chỉnh sửa.`);
-  };
-
-  const handleCopyCampaignsFromHistory = async (record) => {
-    if (!requireLeaderPermission()) return;
-    await flushPendingCellEdits();
-    const cloned = sortOffersByPointsDesc(
-      (record.campaigns || []).map((c) => ({
-        ...c,
-        id: createId('offer'),
-        hidden: false,
-      }))
-    );
-    const synced = await updateActiveGroup(
-      (g) => ({
-        ...g,
-        campaigns: cloned,
-        matrix: createEmptyMatrix(cloned, g.members),
-      }),
-      '',
-      { preserveLatestMembers: true }
-    );
-    if (!synced) return;
-    setActiveTab('campaigns');
-    messageApi.success(`Đã sao chép ${cloned.length} offer từ ngày ${record.date}.`);
-  };
+  // History actions
 
   const handleDeleteHistory = async (historyId) => {
     if (!requireLeaderPermission()) return;
@@ -2381,9 +2331,6 @@ export default function App() {
             onNavigate={setActiveTab}
             onExportRecord={handleExportRecordToExcel}
             onNotify={notify}
-            transfers={transfers}
-            onCreateTransfer={handleCreateTransfer}
-            onResolveTransfer={handleResolveTransfer}
             onRequestReauth={() => requestTelegramReauth(null)}
           />
         )}
@@ -2481,7 +2428,7 @@ export default function App() {
             />
           )}
 
-          {safeTab === 'groups' && canEditActiveGroup && (
+          {safeTab === 'groups' && (
             <GroupsView
               groups={groups}
               activeGroupId={activeGroup?.id}
@@ -2511,8 +2458,6 @@ export default function App() {
             <HistoryView
               groupName={activeGroup?.name || 'Nhóm'}
               history={history}
-              onReopenHistory={handleReopenHistory}
-              onCopyCampaignsFromHistory={handleCopyCampaignsFromHistory}
               onDeleteHistory={handleDeleteHistory}
               onNotify={notify}
             />

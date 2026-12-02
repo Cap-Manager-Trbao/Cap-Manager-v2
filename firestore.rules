@@ -21,10 +21,10 @@ service cloud.firestore {
     function isValidTelegramTemplates(t) {
       return t is map
         && t.keys().hasOnly(['capPublish', 'capUpdate', 'shiftReminder', 'testMessage'])
-        && (!('capPublish' in t) || (t.capPublish is string && t.capPublish.size() <= 800))
-        && (!('capUpdate' in t) || (t.capUpdate is string && t.capUpdate.size() <= 800))
-        && (!('shiftReminder' in t) || (t.shiftReminder is string && t.shiftReminder.size() <= 800))
-        && (!('testMessage' in t) || (t.testMessage is string && t.testMessage.size() <= 800));
+        && (!('capPublish' in t) || (t.capPublish is string && t.capPublish.size() <= 3200))
+        && (!('capUpdate' in t) || (t.capUpdate is string && t.capUpdate.size() <= 3200))
+        && (!('shiftReminder' in t) || (t.shiftReminder is string && t.shiftReminder.size() <= 3200))
+        && (!('testMessage' in t) || (t.testMessage is string && t.testMessage.size() <= 3200));
     }
 
     function isValidGroupSettings(s) {

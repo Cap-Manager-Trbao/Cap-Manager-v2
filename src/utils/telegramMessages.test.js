@@ -20,10 +20,13 @@ import {
   normalizeTimeHHMM,
   renderCustomTelegramTemplate,
   resolveAppBaseUrl,
+  safeSliceUtf16,
+  safeTruncateTelegramCaption,
   sanitizePublicAppUrl,
   sanitizeTelegramTemplates,
   shouldRunScheduledJob,
   splitTimeHHMM,
+  stripLoneSurrogates,
   stripTelegramHtml,
 } from './telegramMessages.js';
 
@@ -714,3 +717,53 @@ test('resolveAppBaseUrl avoids private AI Studio dev/console URLs and prioritize
     'https://cap-manager-v2.onrender.com'
   );
 });
+
+test('formatTelegramPhotoCaption preserves valid UTF-16 surrogates, HTML tags, and <=1020 limit for long custom capPublish templates', () => {
+  const hasLoneSurrogate = (s) => {
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c >= 0xd800 && c <= 0xdbff) {
+        const next = i + 1 < s.length ? s.charCodeAt(i + 1) : 0;
+        if (next < 0xdc00 || next > 0xdfff) return true;
+        i++;
+      } else if (c >= 0xdc00 && c <= 0xdfff) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Emoji-dense custom capPublish template hitting near 800-char max + expanded variables & link
+  const emojiChunk = '**🔥 Chốt bảng & <chi tiết> ngày {date} tại {group} 📊** ';
+  const longCustom = `${emojiChunk.repeat(16)}\n**{link}**`.slice(0, 800);
+  const caption = formatTelegramPhotoCaption({
+    groupId: 'group-1',
+    groupName: 'Nhóm 1 & Team',
+    dateStr: '2026-12-02',
+    stats: { assignedTotalCap: 55, assignedTotalPoints: 1450 },
+    isUpdate: false,
+    appLink: 'https://cap-manager-v2.onrender.com/?groupId=group-1&date=2026-12-02',
+    customTemplate: longCustom,
+  });
+
+  assert.ok(caption.length <= 1020);
+  assert.equal(hasLoneSurrogate(caption), false);
+  assert.equal((caption.match(/<b>/g) || []).length, (caption.match(/<\/b>/g) || []).length);
+  assert.equal((caption.match(/<a /g) || []).length, (caption.match(/<\/a>/g) || []).length);
+  assert.doesNotMatch(caption, /<b>\s*<\/b>/);
+  assert.doesNotMatch(caption, /&(?:amp|lt|gt|quot)$/);
+  assert.match(caption, /https:\/\/cap-manager-v2\.onrender\.com\/\?groupId=group-1/);
+
+  // safeSliceUtf16 and safeTruncateTelegramCaption never leave lone surrogates
+  const withSurrogates = '🎩🤖🔥'.repeat(10);
+  const slicedOdd = safeSliceUtf16(withSurrogates, 3);
+  assert.equal(hasLoneSurrogate(slicedOdd), false);
+  assert.equal(slicedOdd, '🎩');
+  assert.equal(stripLoneSurrogates('abc\uD83Ddef'), 'abcdef');
+
+  const truncated = safeTruncateTelegramCaption('<b>Xin chào &amp; 🎉🔥</b>', 16);
+  assert.ok(truncated.length <= 16);
+  assert.equal(hasLoneSurrogate(truncated), false);
+  assert.equal((truncated.match(/<b>/g) || []).length, (truncated.match(/<\/b>/g) || []).length);
+});
+

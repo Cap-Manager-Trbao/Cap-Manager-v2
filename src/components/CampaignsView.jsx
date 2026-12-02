@@ -18,7 +18,6 @@ import {
   Search,
   Clock,
   KeyRound,
-  ClipboardPaste,
   Sparkles,
   ImagePlus,
   X,
@@ -36,7 +35,6 @@ import { getOfferOpenHour, sortOffersByPointsDesc } from '../utils/capAlgorithm.
 import {
   findDuplicateOfferCodes,
   mergeOffersByCode,
-  parseQuickPastedOffers,
 } from '../utils/offerParser.js';
 import {
   collectAvailableFolderGroups,
@@ -80,8 +78,6 @@ export default function CampaignsView({
   const [folderSaving, setFolderSaving] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingOffer, setEditingOffer] = useState(null);
-  const [pasteModalOpen, setPasteModalOpen] = useState(false);
-  const [pasteText, setPasteText] = useState('');
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiInputText, setAiInputText] = useState('');
   const [aiImageDataUrl, setAiImageDataUrl] = useState('');
@@ -115,11 +111,6 @@ export default function CampaignsView({
   );
 
   const duplicateCodes = useMemo(() => findDuplicateOfferCodes(campaigns), [campaigns]);
-
-  const pastePreview = useMemo(() => {
-    if (!pasteText.trim()) return null;
-    return parseQuickPastedOffers(pasteText, campaigns);
-  }, [pasteText, campaigns]);
 
   const eligibilityTypeValue = Form.useWatch('eligibilityType', form);
   const formFolderGroupValue = Form.useWatch('folderGroup', form);
@@ -499,35 +490,6 @@ export default function CampaignsView({
     );
   };
 
-  const handleApplyQuickPaste = async (mode) => {
-    if (!pastePreview || !pastePreview.ok) {
-      onNotify('warning', pastePreview?.error || 'Vui lòng dán danh sách offer hợp lệ.');
-      return;
-    }
-
-    const cleaned = pastePreview.offers.map(({ isExistingMatch, ...rest }) => rest);
-
-    if (mode === 'replace') {
-      const { merged } = mergeOffersByCode([], cleaned);
-      const ok = await onReplaceCampaigns(sortOffersByPointsDesc(merged));
-      if (!ok) return;
-      setPasteModalOpen(false);
-      setPasteText('');
-      onNotify('success', `Đã thay thế toàn bộ bằng ${merged.length} offer vừa dán.`);
-      return;
-    }
-
-    const { merged, updatedCount, addedCount } = mergeOffersByCode(campaigns, cleaned);
-    const ok = await onReplaceCampaigns(sortOffersByPointsDesc(merged));
-    if (!ok) return;
-    setPasteModalOpen(false);
-    setPasteText('');
-    onNotify(
-      'success',
-      `Đã cập nhật ${updatedCount} offer và thêm mới ${addedCount} offer.`
-    );
-  };
-
   const readImageFileToDataUrl = (file) => {
     if (!file || !file.type?.startsWith('image/')) {
       onNotify('warning', 'Vui lòng chọn tệp hình ảnh (PNG, JPG, WebP).');
@@ -837,101 +799,93 @@ export default function CampaignsView({
 
       {/* Toolbar */}
       <section className="cap-card p-4 flex flex-col gap-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <Input
-              placeholder="Tìm theo ID, Name, thư mục, giờ CAP chung..."
-              prefix={<Search className="w-4 h-4 text-slate-400" />}
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              allowClear
-              className="w-full sm:w-80"
-            />
-            <div className="text-xs text-slate-500 dark:text-slate-400 font-tabular flex flex-wrap items-center gap-2">
-              <span>
-                {hiddenOfferCount > 0
-                  ? `${activeOfferCount}/${campaigns.length} offer đang bật (${hiddenOfferCount} đang ẩn) · ${totalCap} CAP · ${totalPoints.toLocaleString('vi-VN')} point`
-                  : `${filteredOffers.length} offer · ${allFolderGroups.length} thư mục · ${totalCap} CAP · ${totalPoints.toLocaleString('vi-VN')} point`}
-              </span>
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
+              Kho Offer ({activeGroup?.name || 'Nhóm'})
+            </h2>
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-tabular mt-0.5">
+              {hiddenOfferCount > 0
+                ? `${activeOfferCount}/${campaigns.length} offer đang bật (${hiddenOfferCount} đang ẩn) · ${totalCap} CAP · ${totalPoints.toLocaleString('vi-VN')} point`
+                : `${filteredOffers.length} offer · ${allFolderGroups.length} thư mục · ${totalCap} CAP · ${totalPoints.toLocaleString('vi-VN')} point`}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="group"
-              aria-label="Chế độ hiển thị offer"
-              className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700"
-            >
-              <button
-                type="button"
-                aria-pressed={viewMode === 'grouped'}
-                onClick={() => setViewMode('grouped')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  viewMode === 'grouped'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
+          {canEdit && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                icon={<FolderPlus className="w-4 h-4" />}
+                onClick={openCreateFolderModal}
+                className="whitespace-nowrap shrink-0"
               >
-                <FolderOpen className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
-                <span>Theo thư mục</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={viewMode === 'flat'}
-                onClick={() => setViewMode('flat')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  viewMode === 'flat'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
+                Tạo thư mục
+              </Button>
+              <Button
+                icon={<Sparkles className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />}
+                onClick={() => {
+                  setAiError('');
+                  setAiSummary('');
+                  setAiExtractedOffers([]);
+                  setAiSelectedRowIds([]);
+                  setAiModalOpen(true);
+                }}
+                className="whitespace-nowrap shrink-0"
               >
-                <LayoutList className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Danh sách</span>
-              </button>
+                AI Nhập từ Ảnh / Tin nhắn
+              </Button>
+              <Button
+                type="primary"
+                icon={<Plus className="w-4 h-4" />}
+                onClick={() => openAddModal()}
+                className="font-medium whitespace-nowrap shrink-0"
+              >
+                Thêm offer
+              </Button>
             </div>
+          )}
+        </div>
 
-            {canEdit && (
-              <>
-                <Button
-                  icon={<FolderPlus className="w-4 h-4" />}
-                  onClick={openCreateFolderModal}
-                  className="whitespace-nowrap shrink-0"
-                >
-                  Tạo thư mục
-                </Button>
-                <Button
-                  icon={<Sparkles className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />}
-                  onClick={() => {
-                    setAiError('');
-                    setAiSummary('');
-                    setAiExtractedOffers([]);
-                    setAiSelectedRowIds([]);
-                    setAiModalOpen(true);
-                  }}
-                  className="whitespace-nowrap shrink-0"
-                >
-                  AI Nhập từ Ảnh / Tin nhắn
-                </Button>
-                <Button
-                  icon={<ClipboardPaste className="w-4 h-4" />}
-                  onClick={() => {
-                    setPasteText('');
-                    setPasteModalOpen(true);
-                  }}
-                  className="whitespace-nowrap shrink-0"
-                >
-                  Dán từ Sheet
-                </Button>
-                <Button
-                  type="primary"
-                  icon={<Plus className="w-4 h-4" />}
-                  onClick={() => openAddModal()}
-                  className="font-medium whitespace-nowrap shrink-0"
-                >
-                  Thêm offer
-                </Button>
-              </>
-            )}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <Input
+            placeholder="Tìm theo ID, Name, thư mục, giờ CAP chung..."
+            prefix={<Search className="w-4 h-4 text-slate-400" />}
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            allowClear
+            className="w-full sm:w-80"
+          />
+
+          <div
+            role="group"
+            aria-label="Chế độ hiển thị offer"
+            className="inline-flex items-center self-start sm:self-auto p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700"
+          >
+            <button
+              type="button"
+              aria-pressed={viewMode === 'grouped'}
+              onClick={() => setViewMode('grouped')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                viewMode === 'grouped'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
+              <span>Theo thư mục</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'flat'}
+              onClick={() => setViewMode('flat')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                viewMode === 'flat'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <LayoutList className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Danh sách</span>
+            </button>
           </div>
         </div>
 
@@ -1064,7 +1018,7 @@ export default function CampaignsView({
             <FolderOpen className="w-8 h-8 text-slate-300 dark:text-slate-600" aria-hidden="true" />
             <div className="text-sm font-medium text-slate-700 dark:text-slate-300">
               {campaigns.length === 0
-                ? 'Chưa có offer nào. Nhấn "Thêm offer" hoặc "Dán từ Sheet" để bắt đầu.'
+                ? 'Chưa có offer nào. Nhấn "Thêm offer" để bắt đầu.'
                 : 'Không tìm thấy offer phù hợp trong thư mục hoặc từ khóa đang lọc.'}
             </div>
             {(searchText.trim() || activeFolderFilter !== 'all') && (
@@ -1562,136 +1516,6 @@ export default function CampaignsView({
               ? 'Xác nhận sẽ xóa toàn bộ các offer đang nằm trong thư mục "Khác" khỏi Kho offer.'
               : 'Bạn có thể chỉ xóa thư mục (các offer sẽ được chuyển về nhóm "Khác") hoặc xóa luôn cả thư mục lẫn toàn bộ offer bên trong.'}
           </p>
-        </div>
-      </Modal>
-
-      {/* Quick Paste Offers Modal */}
-      <Modal
-        title="Dán nhanh offer từ Google Sheets / Excel"
-        open={pasteModalOpen}
-        onCancel={() => setPasteModalOpen(false)}
-        width={760}
-        footer={[
-          <Button key="cancel" onClick={() => setPasteModalOpen(false)}>
-            Hủy
-          </Button>,
-          <Button
-            key="replace"
-            danger
-            disabled={!pastePreview?.ok}
-            onClick={() => handleApplyQuickPaste('replace')}
-          >
-            Thay thế toàn bộ
-          </Button>,
-          <Button
-            key="merge"
-            type="primary"
-            disabled={!pastePreview?.ok}
-            onClick={() => handleApplyQuickPaste('merge')}
-          >
-            Cập nhật &amp; Thêm mới
-          </Button>,
-        ]}
-      >
-        <div className="flex flex-col gap-3 py-1">
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 m-0">
-            Copy trực tiếp các dòng từ Google Sheets hoặc Excel theo thứ tự cột:{' '}
-            <strong className="text-slate-900 dark:text-slate-100">ID | Name | Giờ CAP chung | Tổng CAP | Điểm/CAP</strong>{' '}
-            (hoặc chỉ 2 cột ID | Name, các thông số khác sẽ giữ theo offer cũ hoặc mặc định).
-          </p>
-
-          <Input.TextArea
-            rows={5}
-            value={pasteText}
-            onChange={(e) => setPasteText(e.target.value)}
-            placeholder={`Ví dụ (copy từ Sheet hoặc ngăn cách bởi Tab / dấu | ):\n1769\t21997905 - EverydayHealth\t10h\t8\t35\n2045\tNew Offer Campaign\t23h\t6\t25`}
-            className="font-mono text-xs"
-          />
-
-          {pastePreview && !pastePreview.ok && (
-            <Alert type="warning" showIcon title={pastePreview.error} />
-          )}
-
-          {pastePreview?.ok && (
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300 font-tabular">
-                <span>
-                  Nhận diện <strong className="text-slate-900 dark:text-slate-100">{pastePreview.offers.length}</strong> offer hợp lệ
-                  {' · '}
-                  <strong className="text-[#2563EB] dark:text-blue-400">{pastePreview.matchedCount}</strong> trùng ID (sẽ cập nhật)
-                  {' · '}
-                  <strong className="text-emerald-700 dark:text-emerald-400">{pastePreview.newCount}</strong> thêm mới
-                </span>
-                {pastePreview.skippedCount > 0 && (
-                  <span className="text-amber-700 dark:text-amber-400">Bỏ qua {pastePreview.skippedCount} dòng thiếu dữ liệu</span>
-                )}
-              </div>
-
-              <Table
-                dataSource={pastePreview.offers}
-                rowKey="id"
-                size="small"
-                pagination={false}
-                scroll={{ y: 210, x: 640 }}
-                columns={[
-                  {
-                    title: 'ID',
-                    dataIndex: 'code',
-                    width: 80,
-                    render: (v) => <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">{v}</span>,
-                  },
-                  {
-                    title: 'Name',
-                    dataIndex: 'name',
-                    ellipsis: true,
-                  },
-                  {
-                    title: 'Giờ mở',
-                    dataIndex: 'openHour',
-                    width: 84,
-                    align: 'center',
-                    render: (v, row) => <span className="font-tabular text-xs">{v || getOfferOpenHour(row)}</span>,
-                  },
-                  {
-                    title: 'Giờ CAP chung',
-                    dataIndex: 'capHour',
-                    width: 108,
-                    align: 'center',
-                    render: (v) => <span className="font-tabular font-medium">{v}</span>,
-                  },
-                  {
-                    title: 'CAP',
-                    dataIndex: 'totalCap',
-                    width: 66,
-                    align: 'right',
-                    render: (v) => <span className="font-tabular font-semibold">{v}</span>,
-                  },
-                  {
-                    title: 'Điểm/CAP',
-                    dataIndex: 'pointsPerCap',
-                    width: 86,
-                    align: 'right',
-                    render: (v) => <span className="font-tabular">{v} point</span>,
-                  },
-                  {
-                    title: 'Xử lý',
-                    key: 'mode',
-                    width: 96,
-                    align: 'right',
-                    render: (_, row) => (
-                      <span
-                        className={`text-xs font-semibold ${
-                          row.isExistingMatch ? 'text-[#2563EB] dark:text-blue-400' : 'text-emerald-700 dark:text-emerald-400'
-                        }`}
-                      >
-                        {row.isExistingMatch ? 'Cập nhật' : 'Thêm mới'}
-                      </span>
-                    ),
-                  },
-                ]}
-              />
-            </div>
-          )}
         </div>
       </Modal>
 

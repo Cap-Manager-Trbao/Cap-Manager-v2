@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_MEMBERS, DEFAULT_OFFERS, DEFAULT_SETTINGS } from '../data/defaultData.js';
+import { DEFAULT_MEMBERS, DEFAULT_OFFERS, DEFAULT_SETTINGS, SHIFTS } from '../data/defaultData.js';
 import {
   autoDistributeCaps,
   canDividePointsEqually,
@@ -127,7 +127,12 @@ test('new member receives noticeably fewer CAP than standard members without sta
 });
 
 test('Ca3 peers stay within 10pt spread, Leader bonus is tightly capped <= 10pt, and Ca2+Ca1 member Uyên is eligible for 23h (not 21h30)', () => {
-  const result = autoDistributeCaps(DEFAULT_MEMBERS, DEFAULT_OFFERS, DEFAULT_SETTINGS, 101);
+  const result = autoDistributeCaps(
+    DEFAULT_MEMBERS,
+    DEFAULT_OFFERS,
+    { ...DEFAULT_SETTINGS, leaderPriority: 'medium', newMemberMode: 'less' },
+    101
+  );
   assert.equal(result.ok, true);
   assert.equal(result.autoEqualizedLeader, false);
 
@@ -927,3 +932,12 @@ test('autoDistributeCaps completes 13+ and 26+ offer distributions rapidly witho
   assert.equal(res26.stats.assignedTotalCap, 502);
   assert.ok(elapsed26 < 1500, `26-offer distribution took ${elapsed26.toFixed(1)}ms, expected < 1500ms`);
 });
+
+test('DEFAULT_SETTINGS defaults to normal leaderPriority & newMemberMode and SHIFTS Ca 3 is 19:00–23:00', () => {
+  assert.equal(DEFAULT_SETTINGS.leaderPriority, 'normal');
+  assert.equal(DEFAULT_SETTINGS.newMemberMode, 'normal');
+  const ca3 = SHIFTS.find((s) => s.id === 'ca3');
+  assert.equal(ca3?.timeRange, '19:00 – 23:00');
+  assert.equal(ca3?.shortLabel, 'Ca 3 (19h–23h)');
+});
+

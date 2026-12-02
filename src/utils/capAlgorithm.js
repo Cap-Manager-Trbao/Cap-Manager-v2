@@ -590,7 +590,7 @@ export function canDividePointsEqually(
 
   const distributionDate = options?.distributionDate || null;
   const useShiftMatching = options?.useShiftMatching !== false;
-  const newMemberMode = options?.newMemberMode || 'less';
+  const newMemberMode = options?.newMemberMode || 'normal';
 
   if (newMemberMode === 'less' && participatingMembers.some((m) => m.isNew && !m.isLeader)) {
     return false;
@@ -2193,8 +2193,8 @@ export function autoDistributeCaps(
   const memberDirectivesById = options?.memberDirectivesById || {};
 
   const safeConfig = {
-    leaderPriority: config.leaderPriority || 'medium',
-    newMemberMode: config.newMemberMode || 'less',
+    leaderPriority: config.leaderPriority || 'normal',
+    newMemberMode: config.newMemberMode || 'normal',
     capBalanceLevel: config.capBalanceLevel || 'high',
     pointBalanceLevel: config.pointBalanceLevel || 'high',
     useShiftMatching: config.useShiftMatching !== false,

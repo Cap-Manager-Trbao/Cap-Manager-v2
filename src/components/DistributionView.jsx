@@ -610,7 +610,7 @@ export default function DistributionView({
                 options={[
                   { value: 'normal', label: 'Bình thường' },
                   { value: 'low', label: 'Thấp' },
-                  { value: 'medium', label: 'Vừa (Mặc định)' },
+                  { value: 'medium', label: 'Vừa' },
                   { value: 'high', label: 'Cao' },
                 ]}
               />

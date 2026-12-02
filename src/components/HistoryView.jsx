@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { Button, Empty, Modal, Popconfirm, Table } from 'antd';
 import {
   Eye,
-  FolderOpen,
   Copy,
   FileSpreadsheet,
   Trash2,
@@ -40,8 +39,6 @@ async function copyTextSafe(text) {
 export default function HistoryView({
   groupName = 'Nhóm',
   history,
-  onReopenHistory,
-  onCopyCampaignsFromHistory,
   onDeleteHistory,
   onNotify,
 }) {
@@ -159,7 +156,7 @@ export default function HistoryView({
       title: 'Thao tác',
       key: 'actions',
       align: 'right',
-      width: 340,
+      width: 220,
       render: (_, rec) => (
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <Button
@@ -168,22 +165,6 @@ export default function HistoryView({
             onClick={() => setInspectRecord(rec)}
           >
             Xem
-          </Button>
-          <Button
-            size="small"
-            type="primary"
-            ghost
-            icon={<FolderOpen className="w-3.5 h-3.5" />}
-            onClick={() => onReopenHistory(rec)}
-          >
-            Mở lại
-          </Button>
-          <Button
-            size="small"
-            icon={<Copy className="w-3.5 h-3.5" />}
-            onClick={() => onCopyCampaignsFromHistory(rec)}
-          >
-            Chép offer
           </Button>
           <Button
             size="small"
@@ -219,7 +200,7 @@ export default function HistoryView({
             Lịch sử phân chia CAP theo ngày
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
-            Xem lại các ngày đã chia, mở lại bảng phân chia để chỉnh sửa, sao chép danh sách offer sang hôm nay hoặc xuất Excel trực tiếp.
+            Xem lại chi tiết các ngày đã chia, sao chép tóm tắt hoặc xuất Excel trực tiếp.
           </p>
         </div>
 
@@ -261,21 +242,11 @@ export default function HistoryView({
                 </Button>,
                 <Button
                   key="excel"
+                  type="primary"
                   icon={<FileSpreadsheet className="w-4 h-4" />}
                   onClick={() => handleExportRecord(inspectRecord)}
                 >
                   Xuất Excel
-                </Button>,
-                <Button
-                  key="reopen"
-                  type="primary"
-                  icon={<FolderOpen className="w-4 h-4" />}
-                  onClick={() => {
-                    onReopenHistory(inspectRecord);
-                    setInspectRecord(null);
-                  }}
-                >
-                  Mở lại để chỉnh sửa
                 </Button>,
               ]
             : null

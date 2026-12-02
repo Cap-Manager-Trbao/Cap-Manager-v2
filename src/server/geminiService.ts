@@ -494,7 +494,7 @@ export async function parseDistributionCommandWithGemini({
   const userPrompt = [
     `Ngày chia: ${dateStr}`,
     `Bảng nháp hiện tại: đã chia ${currentStats?.assignedTotalCap ?? 0}/${currentStats?.expectedTotalCap ?? 0} CAP · lệch CAP=${currentStats?.capSpread ?? 0} · lệch điểm=${currentStats?.pointSpread ?? 0}`,
-    `Cài đặt hiện tại: leaderPriority=${String(settings.leaderPriority || 'medium')}, newMemberMode=${String(settings.newMemberMode || 'less')}, useShiftMatching=${String(settings.useShiftMatching !== false)}, useRolloverFairness=${String(Boolean(settings.useRolloverFairness))}`,
+    `Cài đặt hiện tại: leaderPriority=${String(settings.leaderPriority || 'normal')}, newMemberMode=${String(settings.newMemberMode || 'normal')}, useShiftMatching=${String(settings.useShiftMatching !== false)}, useRolloverFairness=${String(Boolean(settings.useRolloverFairness))}`,
     '\nThành viên & CAP hiện tại:\n' + membersDesc.join('\n'),
     '\nDanh sách Offer:\n' + offersDesc.join('\n'),
     `\nYêu cầu của Leader:\n"${cleanPrompt}"`,

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Input, InputNumber, Popconfirm, Select, Switch } from 'antd';
-import { RotateCcw, Download, KeyRound, Send, Bell, Save, Bot, Trash2, Link2, Clock, Eye, EyeOff } from 'lucide-react';
+import { RotateCcw, Download, KeyRound, Send, Bell, Save, Bot, Trash2, Link2, Clock } from 'lucide-react';
 import {
   DEFAULT_PUBLIC_APP_URL,
   formatShortDateVi,
@@ -63,7 +63,7 @@ export default function SettingsView({
     settings.publicAppUrl || DEFAULT_PUBLIC_APP_URL
   );
   const [botTokenDraft, setBotTokenDraft] = useState('');
-  const [showBotToken, setShowBotToken] = useState(false);
+  const [editingBotTokenField, setEditingBotTokenField] = useState(false);
   const [nudgeHourDraft, setNudgeHourDraft] = useState(
     () => splitTimeHHMM(settings.telegramDeadlineReminderTime).hour
   );
@@ -85,7 +85,7 @@ export default function SettingsView({
     setChatIdDraft(settings.telegramChatId || '');
     setPublicUrlDraft(settings.publicAppUrl || DEFAULT_PUBLIC_APP_URL);
     setBotTokenDraft('');
-    setShowBotToken(false);
+    setEditingBotTokenField(false);
   }, [activeGroup?.id, settings.telegramChatId, settings.publicAppUrl]);
 
   useEffect(() => {
@@ -178,6 +178,7 @@ export default function SettingsView({
       const res = await onSaveTelegramBotToken(activeGroup.id, trimmedBotToken);
       if (res?.ok) {
         setBotTokenDraft('');
+        setEditingBotTokenField(false);
       }
     } finally {
       setSavingBotToken(false);
@@ -455,57 +456,69 @@ export default function SettingsView({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  id="settings-telegram-bot-token"
-                  type="text"
-                  name="tg_bot_api_key_settings_draft"
-                  disabled={!canEdit}
-                  value={botTokenDraft}
-                  onChange={(e) => setBotTokenDraft(e.target.value)}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  data-lpignore="true"
-                  data-1p-ignore="true"
-                  data-bwignore="true"
-                  data-form-type="other"
-                  placeholder={
-                    telegramStatus.source === 'custom'
-                      ? `Đã lưu ${telegramStatus.tokenMasked || 'token riêng'} — nhập token mới nếu muốn đổi`
-                      : 'Dán token từ @BotFather (vd: 123456789:AAH...)'
-                  }
-                  status={!isBotTokenValid ? 'error' : ''}
-                  className={`flex-1 min-w-[200px] font-tabular ${!showBotToken ? 'cap-secret-masked' : ''}`}
-                  suffix={
-                    <button
-                      type="button"
-                      onClick={() => setShowBotToken((prev) => !prev)}
-                      aria-label={showBotToken ? 'Ẩn Bot Token' : 'Hiện Bot Token'}
-                      className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer flex items-center"
+              {!editingBotTokenField ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                  <span className="text-xs text-slate-600 dark:text-slate-300 font-tabular">
+                    {telegramStatus.source === 'custom'
+                      ? `Đã lưu ${telegramStatus.botUsername ? `@${telegramStatus.botUsername}` : 'Bot riêng'} (${telegramStatus.tokenMasked || '••••'})`
+                      : 'Chưa gắn Bot Token riêng cho nhóm này'}
+                  </span>
+                  {canEdit && (
+                    <Button
+                      size="small"
+                      onClick={() => {
+                        setBotTokenDraft('');
+                        setEditingBotTokenField(true);
+                      }}
                     >
-                      {showBotToken ? (
-                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                      ) : (
-                        <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                    </button>
-                  }
-                />
-                {canEdit && (
-                  <Button
-                    icon={<Save className="w-3.5 h-3.5" />}
-                    loading={savingBotToken}
-                    disabled={!trimmedBotToken || !isBotTokenValid}
-                    onClick={handleSaveBotToken}
-                  >
-                    Lưu Bot Token
-                  </Button>
-                )}
-              </div>
+                      {telegramStatus.source === 'custom' ? 'Đổi Bot Token' : 'Gắn Bot Token riêng'}
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-start gap-2">
+                  <Input.TextArea
+                    id="settings-telegram-bot-token"
+                    autoSize={{ minRows: 1, maxRows: 2 }}
+                    disabled={!canEdit}
+                    value={botTokenDraft}
+                    onChange={(e) =>
+                      setBotTokenDraft(String(e.target.value || '').replace(/[\r\n]+/g, ''))
+                    }
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={
+                      telegramStatus.source === 'custom'
+                        ? `Dán token mới từ @BotFather để thay ${telegramStatus.tokenMasked || 'token riêng'}`
+                        : 'Dán token từ @BotFather (vd: 123456789:AAH...)'
+                    }
+                    status={!isBotTokenValid ? 'error' : ''}
+                    className="flex-1 min-w-[200px] font-tabular"
+                  />
+                  {canEdit && (
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        icon={<Save className="w-3.5 h-3.5" />}
+                        loading={savingBotToken}
+                        disabled={!trimmedBotToken || !isBotTokenValid}
+                        onClick={handleSaveBotToken}
+                      >
+                        Lưu Bot Token
+                      </Button>
+                      <Button
+                        onClick={() => {
+                          setBotTokenDraft('');
+                          setEditingBotTokenField(false);
+                        }}
+                      >
+                        Hủy
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
 
-              {!isBotTokenValid ? (
+              {editingBotTokenField && !isBotTokenValid ? (
                 <span className="text-xs text-red-600 dark:text-red-400">
                   Bot Token chưa đúng định dạng @BotFather (gồm mã số bot, dấu hai chấm và chuỗi ký tự, vd: 123456789:AAH...).
                 </span>
@@ -890,21 +903,6 @@ export default function SettingsView({
           <div className="flex flex-col gap-4">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Theo ca &amp; giờ CAP chung</div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">Cả ngày / 10h chia cả 3 ca (ưu tiên Ca 1 mai); mở 20h – CAP 23h chia Ca 2 &amp; Ca 3; mở 20h khác 23h chia Ca 3 &amp; Ca 1 mai</div>
-              </div>
-              <Switch
-                disabled={!canEdit}
-                checked={settings.useShiftMatching !== false}
-                aria-label="Theo ca và giờ CAP chung"
-                onChange={(checked) =>
-                  onUpdateSettings({ ...settings, useShiftMatching: checked })
-                }
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-4">
-              <div>
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Ưu tiên nhóm trưởng</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Nếu tổng điểm chia đều tuyệt đối thì bỏ qua ưu tiên; khi có ưu tiên chỉ hơn nhẹ tối đa 5–10 điểm</div>
               </div>
@@ -917,7 +915,7 @@ export default function SettingsView({
                 options={[
                   { value: 'normal', label: 'Bình thường' },
                   { value: 'low', label: 'Thấp' },
-                  { value: 'medium', label: 'Vừa (Mặc định)' },
+                  { value: 'medium', label: 'Vừa' },
                   { value: 'high', label: 'Cao' },
                 ]}
               />
@@ -998,6 +996,21 @@ export default function SettingsView({
 
             <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
               <div>
+                <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Theo ca &amp; giờ CAP chung</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Cả ngày / 10h chia cả 3 ca (ưu tiên Ca 1 mai); mở 20h – CAP 23h chia Ca 2 &amp; Ca 3; mở 20h khác 23h chia Ca 3 &amp; Ca 1 mai</div>
+              </div>
+              <Switch
+                disabled={!canEdit}
+                checked={settings.useShiftMatching !== false}
+                aria-label="Theo ca và giờ CAP chung"
+                onChange={(checked) =>
+                  onUpdateSettings({ ...settings, useShiftMatching: checked })
+                }
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div>
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Bù lệch điểm ngày trước</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên bù nhẹ cho thành viên bị hụt điểm ở lần lưu lịch sử gần nhất</div>
               </div>
@@ -1009,18 +1022,6 @@ export default function SettingsView({
                   onUpdateSettings({ ...settings, useRolloverFairness: checked })
                 }
               />
-            </div>
-
-            <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <div>
-                <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Lưu &amp; hiển thị lên Dashboard</div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  Bảng chia chỉ được lưu vào Lịch sử và hiển thị bên Dashboard khi bạn bấm nút &quot;Lưu bảng chia CAP&quot;
-                </div>
-              </div>
-              <span className="text-xs font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
-                Chỉ lưu khi bấm
-              </span>
             </div>
           </div>
         </section>

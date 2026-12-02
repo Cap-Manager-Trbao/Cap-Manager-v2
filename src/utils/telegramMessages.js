@@ -402,8 +402,44 @@ export function computeDistributionDiff(
   return diffs;
 }
 
+export function stripLoneSurrogates(text) {
+  let out = '';
+  const str = String(text ?? '');
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < str.length ? str.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += str[i] + str[i + 1];
+        i++;
+      }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      // skip unpaired low surrogate
+    } else {
+      out += str[i];
+    }
+  }
+  return out;
+}
+
+export function safeSliceUtf16(text, maxLen) {
+  const str = stripLoneSurrogates(text);
+  const limit = Math.max(0, Math.floor(Number(maxLen) || 0));
+  if (str.length <= limit) return str;
+  let end = limit;
+  if (end > 0) {
+    const lastCode = str.charCodeAt(end - 1);
+    if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+      end--;
+    }
+  }
+  return str.slice(0, end);
+}
+
 function closeUnclosedTelegramHtmlTags(slice) {
-  let clean = String(slice || '').replace(/<[^>]*$/, '');
+  let clean = safeSliceUtf16(slice, String(slice || '').length)
+    .replace(/<[^>]*$/, '')
+    .replace(/&(?:amp|lt|gt|quot|#\d+|#x[0-9a-f]+)?$/i, '');
   const tagStack = [];
   const tagRegex = /<\/?(b|i|code|pre|a|u|s)(?:\s+[^>]*)?>/gi;
   let m;
@@ -423,11 +459,37 @@ function closeUnclosedTelegramHtmlTags(slice) {
   return clean;
 }
 
+/**
+ * Safely truncate any Telegram HTML caption/text strictly within maxLen UTF-16 code units
+ * without splitting surrogate pairs, HTML entities, or leaving unclosed HTML tags.
+ */
+export function safeTruncateTelegramCaption(htmlText, maxLen = 1020) {
+  const cleanText = stripLoneSurrogates(htmlText).trim();
+  const limit = Math.max(1, Math.floor(Number(maxLen) || 1020));
+  if (cleanText.length <= limit) return cleanText;
+
+  let lo = 0;
+  let hi = cleanText.length;
+  let best = '';
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const candidate = closeUnclosedTelegramHtmlTags(safeSliceUtf16(cleanText, mid));
+    if (candidate.length <= limit) {
+      best = candidate;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
 function truncateTelegramHtml(text, footerHtml, maxLen = 3950) {
-  if (text.length <= maxLen) return text;
+  const clean = stripLoneSurrogates(text);
+  if (clean.length <= maxLen) return clean;
   const suffix = `\n...\n${footerHtml || ''}`;
   const cutoff = Math.max(120, maxLen - suffix.length - 16);
-  const sliced = text.slice(0, cutoff);
+  const sliced = safeSliceUtf16(clean, cutoff);
   const lastNewline = sliced.lastIndexOf('\n');
   const candidate = lastNewline > 100 ? sliced.slice(0, lastNewline) : sliced;
   return `${closeUnclosedTelegramHtmlTags(candidate)}${suffix}`;
@@ -666,7 +728,7 @@ export function renderCustomTelegramTemplate(
   template,
   { plainVars = {}, htmlVars = {}, linkHtml = '', doubleNewlineBeforeLink = false } = {}
 ) {
-  const raw = String(template || '').replace(/\r\n/g, '\n').trim();
+  const raw = stripLoneSurrogates(template).replace(/\r\n/g, '\n').trim();
   if (!raw) return '';
 
   let rendered = escapeTelegramHtml(raw);
@@ -675,14 +737,14 @@ export function renderCustomTelegramTemplate(
   for (const [k, v] of Object.entries(plainVars)) {
     const token = `{${k}}`;
     if (rendered.includes(token)) {
-      rendered = rendered.split(token).join(escapeTelegramHtml(String(v ?? '')));
+      rendered = rendered.split(token).join(escapeTelegramHtml(stripLoneSurrogates(v)));
     }
   }
 
   for (const [k, v] of Object.entries(htmlVars)) {
     const token = `{${k}}`;
     if (rendered.includes(token)) {
-      rendered = rendered.split(token).join(String(v ?? ''));
+      rendered = rendered.split(token).join(stripLoneSurrogates(v));
     }
   }
 
@@ -858,6 +920,31 @@ export function formatTelegramPhotoCaption({
     : 'Xem bảng chi tiết &amp; tích hoàn thành CAP';
   const linkHtml = appLink ? `🔗 <a href="${escapeTelegramHtml(appLink)}">${linkLabel}</a>` : '';
 
+  const fitCaptionWithLink = (rawHtml) => {
+    const cleanHtml = stripLoneSurrogates(rawHtml).trim();
+    if (cleanHtml.length <= 1020) return cleanHtml;
+
+    const bodyWithoutLink = linkHtml
+      ? cleanHtml
+          .split(linkHtml)
+          .join('')
+          .replace(/<b>\s*<\/b>/g, '')
+          .trim()
+      : cleanHtml;
+
+    if (linkHtml && linkHtml.length <= 850) {
+      const suffix = `...\n${linkHtml}`;
+      const bodyMaxLen = Math.max(0, 1020 - suffix.length);
+      const truncatedBody = safeTruncateTelegramCaption(bodyWithoutLink, bodyMaxLen);
+      if (truncatedBody) {
+        return `${truncatedBody}${suffix}`;
+      }
+      return safeTruncateTelegramCaption(linkHtml, 1020);
+    }
+
+    return safeTruncateTelegramCaption(cleanHtml, 1020);
+  };
+
   const trimmedCustom = String(customTemplate || '').trim();
   if (trimmedCustom) {
     const rawCustom = renderCustomTelegramTemplate(trimmedCustom, {
@@ -872,11 +959,7 @@ export function formatTelegramPhotoCaption({
       },
       linkHtml,
     });
-    if (rawCustom.length <= 1020) return rawCustom;
-    const bodyWithoutLink = linkHtml ? rawCustom.split(linkHtml).join('').trim() : rawCustom;
-    const budget = Math.max(120, 1010 - linkHtml.length - 20);
-    const trimmedBody = closeUnclosedTelegramHtmlTags(bodyWithoutLink.slice(0, budget));
-    return linkHtml ? `${trimmedBody}...\n${linkHtml}` : `${trimmedBody}...`;
+    return fitCaptionWithLink(rawCustom);
   }
 
   const lines = [];
@@ -900,12 +983,7 @@ export function formatTelegramPhotoCaption({
     lines.push(linkHtml);
   }
 
-  const raw = lines.join('\n');
-  if (raw.length <= 1020) return raw;
-  const bodyWithoutLink = lines.slice(0, linkHtml ? -1 : undefined).join('\n');
-  const budget = Math.max(120, 1010 - linkHtml.length - 20);
-  const trimmedBody = closeUnclosedTelegramHtmlTags(bodyWithoutLink.slice(0, budget));
-  return linkHtml ? `${trimmedBody}...\n${linkHtml}` : `${trimmedBody}...`;
+  return fitCaptionWithLink(lines.join('\n'));
 }
 
 /**

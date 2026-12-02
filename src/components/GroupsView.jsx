@@ -17,8 +17,6 @@ import {
   ArrowRightLeft,
   Send,
   Bell,
-  Eye,
-  EyeOff,
 } from 'lucide-react';
 import { isValidTelegramChatId } from '../utils/telegramMessages.js';
 import { isValidTelegramBotToken } from '../utils/telegramBotConfig.js';
@@ -45,12 +43,12 @@ export default function GroupsView({
   const [saving, setSaving] = useState(false);
   const [testingTelegram, setTestingTelegram] = useState(false);
   const [deletingToken, setDeletingToken] = useState(false);
-  const [showBotToken, setShowBotToken] = useState(false);
+  const [editingBotTokenField, setEditingBotTokenField] = useState(false);
   const [form] = Form.useForm();
 
   const openCreateModal = () => {
     setEditingGroup(null);
-    setShowBotToken(false);
+    setEditingBotTokenField(false);
     form.resetFields();
     const nextIdx = groups.length + 1;
     form.setFieldsValue({
@@ -69,7 +67,7 @@ export default function GroupsView({
 
   const openEditModal = (group) => {
     setEditingGroup(group);
-    setShowBotToken(false);
+    setEditingBotTokenField(false);
     form.resetFields();
     form.setFieldsValue({
       name: group.name,
@@ -504,76 +502,91 @@ export default function GroupsView({
                       >
                         Bot Token riêng của nhóm (tuỳ chọn)
                       </label>
-                      {hasCustomBot && editingGroup && authSession?.groupId === editingGroup.id && (
-                        <Popconfirm
-                          title="Xóa Bot Token riêng của nhóm?"
-                          okText="Xóa"
-                          cancelText="Hủy"
-                          okButtonProps={{ danger: true }}
-                          onConfirm={handleDeleteCustomBotClick}
-                        >
+                      <div className="flex items-center gap-2">
+                        {editingBotTokenField && (
                           <Button
                             size="small"
                             type="text"
-                            danger
-                            loading={deletingToken}
                             style={{ paddingInline: 4, height: 'auto', fontSize: 11 }}
+                            onClick={() => {
+                              form.setFieldValue('telegramBotToken', '');
+                              setEditingBotTokenField(false);
+                            }}
                           >
-                            Xóa Bot riêng
+                            Hủy nhập
                           </Button>
-                        </Popconfirm>
-                      )}
-                    </div>
-                    <Form.Item
-                      name="telegramBotToken"
-                      style={{ marginBottom: 0 }}
-                      rules={[
-                        {
-                          validator: (_, val) => {
-                            if (isValidTelegramBotToken(val, { allowEmpty: true })) {
-                              return Promise.resolve();
-                            }
-                            return Promise.reject(
-                              new Error('Bot Token không hợp lệ (vd: 123456789:AAH...)')
-                            );
-                          },
-                        },
-                      ]}
-                    >
-                      <Input
-                        id="groups-telegram-bot-token"
-                        type="text"
-                        name="tg_bot_api_key_draft"
-                        autoComplete="off"
-                        autoCorrect="off"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        data-lpignore="true"
-                        data-1p-ignore="true"
-                        data-bwignore="true"
-                        data-form-type="other"
-                        placeholder={
-                          hasCustomBot
-                            ? `Đã lưu ${editingBotStatus?.tokenMasked || 'Bot riêng'} — nhập token mới để đổi`
-                            : 'Để trống nếu dùng Bot mặc định, hoặc dán token từ @BotFather'
-                        }
-                        className={`font-tabular ${!showBotToken ? 'cap-secret-masked' : ''}`}
-                        suffix={
-                          <button
-                            type="button"
-                            onClick={() => setShowBotToken((prev) => !prev)}
-                            aria-label={showBotToken ? 'Ẩn Bot Token' : 'Hiện Bot Token'}
-                            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer flex items-center"
+                        )}
+                        {hasCustomBot && editingGroup && authSession?.groupId === editingGroup.id && (
+                          <Popconfirm
+                            title="Xóa Bot Token riêng của nhóm?"
+                            okText="Xóa"
+                            cancelText="Hủy"
+                            okButtonProps={{ danger: true }}
+                            onConfirm={handleDeleteCustomBotClick}
                           >
-                            {showBotToken ? (
-                              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                            ) : (
-                              <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-                            )}
-                          </button>
-                        }
-                      />
-                    </Form.Item>
+                            <Button
+                              size="small"
+                              type="text"
+                              danger
+                              loading={deletingToken}
+                              style={{ paddingInline: 4, height: 'auto', fontSize: 11 }}
+                            >
+                              Xóa Bot riêng
+                            </Button>
+                          </Popconfirm>
+                        )}
+                      </div>
+                    </div>
+
+                    {!editingBotTokenField ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                        <span className="text-xs text-slate-600 dark:text-slate-300 font-tabular">
+                          {hasCustomBot
+                            ? `Đã gắn Bot riêng (${editingBotStatus?.tokenMasked || '••••'})`
+                            : 'Chưa gắn Bot riêng (đang dùng Bot mặc định máy chủ nếu có)'}
+                        </span>
+                        <Button
+                          size="small"
+                          onClick={() => {
+                            form.setFieldValue('telegramBotToken', '');
+                            setEditingBotTokenField(true);
+                          }}
+                        >
+                          {hasCustomBot ? 'Đổi Bot Token' : 'Gắn Bot Token riêng'}
+                        </Button>
+                      </div>
+                    ) : (
+                      <Form.Item
+                        name="telegramBotToken"
+                        style={{ marginBottom: 0 }}
+                        getValueFromEvent={(e) => String(e?.target?.value || '').replace(/[\r\n]+/g, '')}
+                        rules={[
+                          {
+                            validator: (_, val) => {
+                              if (isValidTelegramBotToken(val, { allowEmpty: true })) {
+                                return Promise.resolve();
+                              }
+                              return Promise.reject(
+                                new Error('Bot Token không hợp lệ (vd: 123456789:AAH...)')
+                              );
+                            },
+                          },
+                        ]}
+                      >
+                        <Input.TextArea
+                          id="groups-telegram-bot-token"
+                          autoSize={{ minRows: 1, maxRows: 2 }}
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder={
+                            hasCustomBot
+                              ? `Dán token mới từ @BotFather để thay thế ${editingBotStatus?.tokenMasked || 'Bot riêng'}`
+                              : 'Dán token từ @BotFather (vd: 123456789:AAH...)'
+                          }
+                          className="font-tabular"
+                        />
+                      </Form.Item>
+                    )}
                   </div>
 
                   <div>

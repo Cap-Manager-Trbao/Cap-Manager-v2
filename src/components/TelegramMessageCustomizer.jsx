@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Input } from 'antd';
-import { MessageSquareText, RotateCcw, Save, Sparkles } from 'lucide-react';
+import { Image as ImageIcon, MessageSquareText, RotateCcw, Save, Sparkles } from 'lucide-react';
 import {
   TELEGRAM_TEMPLATE_KEYS,
   TELEGRAM_TEMPLATE_META,
@@ -10,6 +10,7 @@ import {
   getDefaultTelegramTemplates,
   sanitizeTelegramTemplates,
 } from '../utils/telegramMessages.js';
+import { renderCapTablePngBase64 } from '../utils/capTableImage.js';
 import { getTodayDateString } from '../utils/storage.js';
 
 function decodeHtmlEntities(str) {
@@ -54,11 +55,27 @@ function renderInlineTelegramLine(line, lineKey) {
   });
 }
 
-function TelegramPreviewBubble({ botTitle, htmlText }) {
+function TelegramPreviewBubble({ botTitle, htmlText, previewImageBase64 = '', isPhotoEvent = false }) {
   const lines = String(htmlText || '').split('\n');
   return (
     <div className="rounded-lg bg-[#17212B] text-slate-100 p-3.5 border border-slate-700/80 shadow-xs text-[12.5px] leading-relaxed font-sans">
       <div className="text-[11px] font-semibold text-sky-300 mb-1.5">{botTitle}</div>
+      {isPhotoEvent && (
+        <div className="mb-2.5 rounded-md overflow-hidden border border-slate-600/80 bg-white">
+          {previewImageBase64 ? (
+            <img
+              src={`data:image/png;base64,${previewImageBase64}`}
+              alt="Ảnh bảng chia CAP gửi kèm Telegram"
+              className="w-full h-auto block max-h-44 object-contain bg-white"
+            />
+          ) : (
+            <div className="px-3 py-4 flex items-center justify-center gap-2 text-xs text-slate-600 bg-slate-100">
+              <ImageIcon className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
+              <span>Ảnh bảng chia CAP (PNG tự động đính kèm)</span>
+            </div>
+          )}
+        </div>
+      )}
       <div className="space-y-1 break-words">
         {lines.map((line, i) =>
           line.trim() === '' ? (
@@ -84,6 +101,7 @@ export default function TelegramMessageCustomizer({
   const [draftTemplates, setDraftTemplates] = useState(() =>
     sanitizeTelegramTemplates(settings?.telegramTemplates)
   );
+  const [clearedKeys, setClearedKeys] = useState({});
   const [saving, setSaving] = useState(false);
   const textAreaRef = useRef(null);
 
@@ -94,6 +112,7 @@ export default function TelegramMessageCustomizer({
 
   useEffect(() => {
     setDraftTemplates(sanitizeTelegramTemplates(settings?.telegramTemplates));
+    setClearedKeys({});
   }, [activeGroup?.id, settings?.telegramTemplates]);
 
   const groupId = activeGroup?.id || '';
@@ -104,15 +123,24 @@ export default function TelegramMessageCustomizer({
   const savedVal = savedTemplates[selectedType] || '';
   const draftVal = draftTemplates[selectedType] || '';
   const defaultTemplateText = defaultTemplates[selectedType] || '';
-  const editorValue = draftVal || defaultTemplateText;
+  const isExplicitlyCleared = Boolean(clearedKeys[selectedType]);
+  const editorValue = isExplicitlyCleared ? '' : draftVal || defaultTemplateText;
 
   const isSavedCustom = Boolean(savedVal);
   const normalizedDraftStorageVal =
-    editorValue.trim() === defaultTemplateText.trim() ? '' : editorValue.trim();
+    editorValue.trim() === '' || editorValue.trim() === defaultTemplateText.trim()
+      ? ''
+      : editorValue.trim();
   const isDirty = normalizedDraftStorageVal !== savedVal;
 
   const handleTextChange = (e) => {
     const nextRaw = String(e.target.value || '').slice(0, 800);
+    if (nextRaw === '') {
+      setClearedKeys((prev) => ({ ...prev, [selectedType]: true }));
+      setDraftTemplates((prev) => ({ ...prev, [selectedType]: '' }));
+      return;
+    }
+    setClearedKeys((prev) => ({ ...prev, [selectedType]: false }));
     const nextNormalized =
       nextRaw.trim() === defaultTemplateText.trim() ? '' : nextRaw;
     setDraftTemplates((prev) => ({
@@ -123,6 +151,7 @@ export default function TelegramMessageCustomizer({
 
   const handleInsertVariable = (token) => {
     if (!canEdit) return;
+    setClearedKeys((prev) => ({ ...prev, [selectedType]: false }));
     const current = editorValue;
     const nativeEl = textAreaRef.current?.resizableTextArea?.textArea;
     if (nativeEl && typeof nativeEl.selectionStart === 'number') {
@@ -171,6 +200,7 @@ export default function TelegramMessageCustomizer({
         telegramTemplates: sanitizedNext,
       });
       if (ok === false) return;
+      setClearedKeys((prev) => ({ ...prev, [selectedType]: false }));
       onNotify?.(
         'success',
         normalizedDraftStorageVal
@@ -184,6 +214,7 @@ export default function TelegramMessageCustomizer({
 
   const handleResetDefault = async () => {
     if (!canEdit || !onUpdateSettings) return;
+    setClearedKeys((prev) => ({ ...prev, [selectedType]: false }));
     const nextDrafts = sanitizeTelegramTemplates({
       ...draftTemplates,
       [selectedType]: '',
@@ -207,6 +238,77 @@ export default function TelegramMessageCustomizer({
       }
     }
   };
+
+  const isPhotoEvent = selectedType === 'capPublish' || selectedType === 'capUpdate';
+
+  const previewImageBase64 = useMemo(() => {
+    if (!isPhotoEvent) return '';
+    const todayStr = getTodayDateString();
+    const rawMembers = Array.isArray(activeGroup?.members) ? activeGroup.members : [];
+    const sampleMembers =
+      rawMembers.length > 0
+        ? rawMembers.slice(0, 6)
+        : [
+            { id: 'm1', name: 'Trung Bảo', active: true, shifts: ['ca2', 'ca3'] },
+            { id: 'm2', name: 'Uyên', active: true, shifts: ['ca2', 'ca3'] },
+            { id: 'm3', name: 'Long', active: true, shifts: ['ca2', 'ca3'] },
+          ];
+    const rawOffers = Array.isArray(activeGroup?.campaigns)
+      ? activeGroup.campaigns.filter((c) => c && !c.hidden)
+      : [];
+    const sampleOffers =
+      rawOffers.length > 0
+        ? rawOffers.slice(0, 4)
+        : [
+            {
+              id: 'o1',
+              code: '21997905',
+              name: '21997905 - EverydayHealth',
+              capHour: '10h',
+              pointsPerCap: 25,
+            },
+            {
+              id: 'o2',
+              code: '1769',
+              name: '1769 - Healthline',
+              capHour: '14h',
+              pointsPerCap: 30,
+            },
+          ];
+    const sampleMatrix = {};
+    let totalCap = 0;
+    let totalPoints = 0;
+    sampleOffers.forEach((offer, oIdx) => {
+      sampleMatrix[offer.id] = {};
+      sampleMembers.forEach((mem, mIdx) => {
+        const qty = activeGroup?.matrix?.[offer.id]?.[mem.id];
+        const val =
+          typeof qty === 'number'
+            ? Math.max(0, Math.floor(qty))
+            : (oIdx + mIdx) % 2 === 0
+            ? 2
+            : 1;
+        sampleMatrix[offer.id][mem.id] = val;
+        totalCap += val;
+        totalPoints += val * (Number(offer.pointsPerCap) || 0);
+      });
+    });
+
+    try {
+      return (
+        renderCapTablePngBase64({
+          groupName: activeGroup?.name || 'Nhóm 1',
+          dateStr: todayStr,
+          members: sampleMembers,
+          campaigns: sampleOffers,
+          matrix: sampleMatrix,
+          stats: { assignedTotalCap: totalCap, assignedTotalPoints: totalPoints },
+        }) || ''
+      );
+    } catch {
+      return '';
+    }
+  }, [activeGroup, isPhotoEvent]);
 
   const previewHtml = useMemo(() => {
     const groupName = activeGroup?.name || 'Nhóm 1';
@@ -406,7 +508,12 @@ export default function TelegramMessageCustomizer({
               </span>
             </div>
 
-            <TelegramPreviewBubble botTitle={botTitle} htmlText={previewHtml} />
+            <TelegramPreviewBubble
+              botTitle={botTitle}
+              htmlText={previewHtml}
+              previewImageBase64={previewImageBase64}
+              isPhotoEvent={isPhotoEvent}
+            />
           </div>
 
           <div className="text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-200/80 dark:border-slate-700/80 pt-2">

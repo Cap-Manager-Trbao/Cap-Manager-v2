@@ -27,8 +27,8 @@ export const SHIFTS = [
     id: 'ca3',
     label: 'Ca3',
     fullLabel: 'Ca 3',
-    timeRange: '19:00 – 22:00',
-    shortLabel: 'Ca 3 (19h–22h)',
+    timeRange: '19:00 – 23:00',
+    shortLabel: 'Ca 3 (19h–23h)',
   },
 ];
 
@@ -241,8 +241,8 @@ export const DEFAULT_OFFERS = [
 export const DEFAULT_CAMPAIGNS = DEFAULT_OFFERS;
 
 export const DEFAULT_SETTINGS = {
-  leaderPriority: 'medium', // 'normal' | 'low' | 'medium' | 'high'
-  newMemberMode: 'less', // 'less' | 'normal'
+  leaderPriority: 'normal', // 'normal' | 'low' | 'medium' | 'high'
+  newMemberMode: 'normal', // 'less' | 'normal'
   capBalanceLevel: 'high', // 'high' | 'medium'
   pointBalanceLevel: 'high', // 'high' | 'medium'
   useShiftMatching: true, // Ca 2,3 hôm nay + Ca 1 ngày mai

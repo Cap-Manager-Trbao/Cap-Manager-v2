@@ -32,6 +32,7 @@ const LEADER_MENU_ITEMS = [
 const VIEWER_MENU_ITEMS = [
   { key: 'dashboard', label: 'Xem chia CAP', icon: LayoutDashboard },
   { key: 'members', label: 'Quản lý ca làm', icon: Users },
+  { key: 'groups', label: 'Nhóm & Leader', icon: FolderKanban },
 ];
 
 export default function LayoutShell({

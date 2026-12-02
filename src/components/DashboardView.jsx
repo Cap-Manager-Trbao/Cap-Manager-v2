@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Input, InputNumber, Modal, Select, Table } from 'antd';
+import { Alert, Button, Input, Modal, Table } from 'antd';
 import {
   Users,
   Briefcase,
@@ -18,7 +18,6 @@ import {
   Table2,
   Check,
   CheckCircle2,
-  ArrowRightLeft,
   Bot,
   Send,
 } from 'lucide-react';
@@ -41,7 +40,6 @@ import {
   getTodayDateString,
 } from '../utils/storage.js';
 import { formatMemberCapScheduleText } from '../utils/shareText.js';
-import { extractOfferNameCode } from '../utils/telegramMessages.js';
 
 function formatCompactShifts(shiftIds) {
   if (!Array.isArray(shiftIds) || shiftIds.length === 0) return 'Nghỉ';
@@ -90,24 +88,12 @@ export default function DashboardView({
   onNavigate,
   onExportRecord,
   onNotify,
-  transfers = [],
-  onCreateTransfer,
-  onResolveTransfer,
   onRequestReauth,
 }) {
   const [focusedMemberId, setFocusedMemberId] = useState(null);
   const [onlyAssignedOffers, setOnlyAssignedOffers] = useState(false);
   const [mobileLayout, setMobileLayout] = useState('cards'); // 'cards' | 'table'
   const tableContainerRef = useRef(null);
-
-  const [transferModalOpen, setTransferModalOpen] = useState(false);
-  const [transferOfferId, setTransferOfferId] = useState('');
-  const [transferFromId, setTransferFromId] = useState('');
-  const [transferToId, setTransferToId] = useState('');
-  const [transferQty, setTransferQty] = useState(1);
-  const [transferNote, setTransferNote] = useState('');
-  const [transferSubmitting, setTransferSubmitting] = useState(false);
-  const [resolvingTransferId, setResolvingTransferId] = useState('');
 
   const [aiQaModalOpen, setAiQaModalOpen] = useState(false);
   const [aiQaQuestion, setAiQaQuestion] = useState('');
@@ -305,121 +291,6 @@ export default function DashboardView({
           : 'Trình duyệt chặn tự động sao chép. Vui lòng thử lại.'
       );
     }
-  };
-
-  const transferableOffers = useMemo(() => {
-    if (!savedRecord) return [];
-    return sortedOffers.filter((offer) =>
-      recordMembers.some((m) => (recordMatrix[offer.id]?.[m.id] ?? 0) > 0)
-    );
-  }, [savedRecord, sortedOffers, recordMembers, recordMatrix]);
-
-  const holdersForSelectedOffer = useMemo(() => {
-    if (!transferOfferId) return [];
-    return recordMembers.filter((m) => (recordMatrix[transferOfferId]?.[m.id] ?? 0) > 0);
-  }, [transferOfferId, recordMembers, recordMatrix]);
-
-  const maxTransferQty = useMemo(() => {
-    if (!transferOfferId || !transferFromId) return 1;
-    return Math.max(1, Number(recordMatrix[transferOfferId]?.[transferFromId] ?? 0));
-  }, [transferOfferId, transferFromId, recordMatrix]);
-
-  const pendingTransfers = useMemo(
-    () => (Array.isArray(transfers) ? transfers.filter((t) => t.status === 'pending') : []),
-    [transfers]
-  );
-
-  const resolvedTransfersForDate = useMemo(
-    () =>
-      (Array.isArray(transfers)
-        ? transfers.filter((t) => t.date === selectedDate && t.status !== 'pending')
-        : []
-      ).slice(0, 5),
-    [transfers, selectedDate]
-  );
-
-  const openTransferModal = () => {
-    if (!savedRecord || transferableOffers.length === 0) {
-      onNotify?.('warning', 'Chưa có CAP nào được chia trong ngày để nhượng.');
-      return;
-    }
-    let defaultOffer = transferableOffers[0];
-    if (focusedMember) {
-      const focusedOffer = transferableOffers.find(
-        (o) => (recordMatrix[o.id]?.[focusedMember.id] ?? 0) > 0
-      );
-      if (focusedOffer) defaultOffer = focusedOffer;
-    }
-    const holders = recordMembers.filter(
-      (m) => (recordMatrix[defaultOffer.id]?.[m.id] ?? 0) > 0
-    );
-    const defaultFrom =
-      focusedMember && holders.some((h) => h.id === focusedMember.id)
-        ? focusedMember.id
-        : holders[0]?.id || '';
-    const defaultTo = recordMembers.find((m) => m.id !== defaultFrom)?.id || '';
-
-    setTransferOfferId(defaultOffer.id);
-    setTransferFromId(defaultFrom);
-    setTransferToId(defaultTo);
-    setTransferQty(1);
-    setTransferNote('');
-    setTransferModalOpen(true);
-  };
-
-  const handleTransferOfferChange = (nextOfferId) => {
-    setTransferOfferId(nextOfferId);
-    const holders = recordMembers.filter((m) => (recordMatrix[nextOfferId]?.[m.id] ?? 0) > 0);
-    const nextFrom = holders.some((h) => h.id === transferFromId)
-      ? transferFromId
-      : holders[0]?.id || '';
-    setTransferFromId(nextFrom);
-    if (transferToId === nextFrom) {
-      setTransferToId(recordMembers.find((m) => m.id !== nextFrom)?.id || '');
-    }
-    setTransferQty(1);
-  };
-
-  const handleSubmitTransfer = async () => {
-    if (!onCreateTransfer || !savedRecord) return;
-    const offer = sortedOffers.find((o) => o.id === transferOfferId);
-    const fromMem = recordMembers.find((m) => m.id === transferFromId);
-    const toMem = recordMembers.find((m) => m.id === transferToId);
-    if (!offer || !fromMem || !toMem || fromMem.id === toMem.id) {
-      onNotify?.('warning', 'Vui lòng chọn đầy đủ Offer, người nhượng và người nhận khác nhau.');
-      return;
-    }
-    const holding = Number(recordMatrix[offer.id]?.[fromMem.id] ?? 0);
-    const cleanQty = Math.max(1, Math.min(holding, Math.floor(Number(transferQty) || 1)));
-    if (holding <= 0) {
-      onNotify?.('warning', `${fromMem.name} không còn CAP ở offer này.`);
-      return;
-    }
-    setTransferSubmitting(true);
-    const ok = await onCreateTransfer({
-      date: selectedDate,
-      offerId: offer.id,
-      offerCode: extractOfferNameCode(offer) || offer.code,
-      offerName: offer.name,
-      fromMemberId: fromMem.id,
-      fromMemberName: fromMem.name,
-      toMemberId: toMem.id,
-      toMemberName: toMem.name,
-      qty: cleanQty,
-      note: transferNote,
-      source: 'app',
-    });
-    setTransferSubmitting(false);
-    if (ok) {
-      setTransferModalOpen(false);
-    }
-  };
-
-  const handleResolveTransferClick = async (tr, action) => {
-    if (!onResolveTransfer || !tr?.id) return;
-    setResolvingTransferId(tr.id);
-    await onResolveTransfer(tr, action);
-    setResolvingTransferId('');
   };
 
   const handleRunAiQa = async (overrideQuestion) => {
@@ -794,102 +665,6 @@ export default function DashboardView({
         })}
       </section>
 
-      {/* Pending & Recent CAP Transfer Requests */}
-      {(pendingTransfers.length > 0 || resolvedTransfersForDate.length > 0) && (
-        <section
-          aria-label="Yêu cầu nhượng CAP"
-          className="cap-card p-4 sm:p-5 border-l-4 border-l-[#2563EB]"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
-              <ArrowRightLeft className="w-4 h-4 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
-              Yêu cầu nhượng CAP
-              {pendingTransfers.length > 0 && (
-                <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-xs font-semibold font-tabular">
-                  {pendingTransfers.length} chờ Leader duyệt
-                </span>
-              )}
-            </div>
-          </div>
-
-          {pendingTransfers.length > 0 && (
-            <div className="flex flex-col gap-2">
-              {pendingTransfers.map((tr) => (
-                <div
-                  key={tr.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50/60 dark:bg-amber-950/35 px-3.5 py-2.5"
-                >
-                  <div className="min-w-0 flex-1 text-xs sm:text-sm text-slate-800 dark:text-slate-200">
-                    <div className="flex flex-wrap items-center gap-1.5 font-semibold">
-                      <span className="font-tabular text-[#1D4ED8] dark:text-blue-400">{tr.offerCode}</span>
-                      <span>·</span>
-                      <span>{tr.fromMemberName}</span>
-                      <span className="text-slate-400 dark:text-slate-500">➔</span>
-                      <span>{tr.toMemberName}</span>
-                      <span className="font-tabular text-slate-900 dark:text-slate-100">({tr.qty} CAP)</span>
-                      <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 font-tabular">
-                        · Ngày {tr.date} · {tr.source === 'telegram' ? 'Telegram' : 'Web'}
-                      </span>
-                    </div>
-                    {tr.note && (
-                      <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">Ghi chú: {tr.note}</div>
-                    )}
-                  </div>
-                  {canEdit ? (
-                    <div className="flex items-center gap-2 shrink-0">
-                      <Button
-                        type="primary"
-                        size="small"
-                        loading={resolvingTransferId === tr.id}
-                        onClick={() => handleResolveTransferClick(tr, 'approved')}
-                      >
-                        Duyệt
-                      </Button>
-                      <Button
-                        danger
-                        size="small"
-                        loading={resolvingTransferId === tr.id}
-                        onClick={() => handleResolveTransferClick(tr, 'rejected')}
-                      >
-                        Từ chối
-                      </Button>
-                    </div>
-                  ) : (
-                    <span className="text-xs text-amber-700 dark:text-amber-400 font-medium shrink-0">
-                      Đang chờ Leader duyệt
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {resolvedTransfersForDate.length > 0 && (
-            <div className="mt-2.5 flex flex-col gap-1">
-              {resolvedTransfersForDate.map((tr) => (
-                <div
-                  key={tr.id}
-                  className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-1.5"
-                >
-                  <span
-                    className={`font-semibold ${
-                      tr.status === 'approved' ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
-                    }`}
-                  >
-                    {tr.status === 'approved' ? 'Đã duyệt' : 'Đã từ chối'}
-                  </span>
-                  <span>·</span>
-                  <span className="font-tabular">
-                    {tr.qty} CAP {tr.offerCode}: {tr.fromMemberName} ➔ {tr.toMemberName}
-                  </span>
-                  {tr.resolvedBy && <span>(bởi {tr.resolvedBy})</span>}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
       {/* Shift Conflict Alert when member shifts changed since saved distribution */}
       {canEdit && savedRecord && shiftConflicts.hasConflicts && (
         <Alert
@@ -992,13 +767,6 @@ export default function DashboardView({
                 Đăng ký ca làm
               </Button>
             )}
-            <Button
-              icon={<ArrowRightLeft className="w-4 h-4" />}
-              onClick={openTransferModal}
-              disabled={transferableOffers.length === 0}
-            >
-              Nhượng CAP
-            </Button>
             {canEdit && (
               <Button
                 icon={<Bot className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />}
@@ -1385,116 +1153,6 @@ export default function DashboardView({
         </div>
       </section>
       )}
-
-      {/* CAP Transfer Request Modal */}
-      <Modal
-        title={`Đề xuất nhượng CAP ngày ${dateHeaderInfo.shortDate}`}
-        open={transferModalOpen}
-        onCancel={() => setTransferModalOpen(false)}
-        footer={[
-          <Button key="cancel" onClick={() => setTransferModalOpen(false)}>
-            Hủy
-          </Button>,
-          <Button
-            key="submit"
-            type="primary"
-            icon={<ArrowRightLeft className="w-4 h-4" />}
-            loading={transferSubmitting}
-            onClick={handleSubmitTransfer}
-          >
-            {canEdit ? 'Gửi yêu cầu nhượng (Chờ duyệt)' : 'Gửi Leader phê duyệt'}
-          </Button>,
-        ]}
-      >
-        <div className="flex flex-col gap-3.5 py-2">
-          <div>
-            <label htmlFor="tr-offer" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-              Chọn Offer cần nhượng
-            </label>
-            <Select
-              id="tr-offer"
-              className="w-full"
-              value={transferOfferId || undefined}
-              onChange={handleTransferOfferChange}
-              options={transferableOffers.map((o) => ({
-                value: o.id,
-                label: `${extractOfferNameCode(o) || o.code} · ${o.name} (${o.capHour || '-'})`,
-              }))}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="tr-from" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                Người nhượng CAP
-              </label>
-              <Select
-                id="tr-from"
-                className="w-full"
-                value={transferFromId || undefined}
-                onChange={(val) => {
-                  setTransferFromId(val);
-                  if (transferToId === val) {
-                    setTransferToId(recordMembers.find((m) => m.id !== val)?.id || '');
-                  }
-                  setTransferQty(1);
-                }}
-                options={holdersForSelectedOffer.map((m) => ({
-                  value: m.id,
-                  label: `${m.name} (đang giữ ${recordMatrix[transferOfferId]?.[m.id] ?? 0} CAP)`,
-                }))}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="tr-to" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                Người nhận CAP
-              </label>
-              <Select
-                id="tr-to"
-                className="w-full"
-                value={transferToId || undefined}
-                onChange={setTransferToId}
-                options={recordMembers
-                  .filter((m) => m.id !== transferFromId)
-                  .map((m) => ({
-                    value: m.id,
-                    label: m.name,
-                  }))}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="tr-qty" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                Số lượng CAP nhượng (tối đa {maxTransferQty})
-              </label>
-              <InputNumber
-                id="tr-qty"
-                min={1}
-                max={maxTransferQty}
-                precision={0}
-                value={transferQty}
-                onChange={(val) => setTransferQty(val ?? 1)}
-                className="w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="tr-note" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                Lý do / Ghi chú (tuỳ chọn)
-              </label>
-              <Input
-                id="tr-note"
-                value={transferNote}
-                onChange={(e) => setTransferNote(e.target.value)}
-                placeholder="Ví dụ: Bận đột xuất ca tối"
-                maxLength={160}
-              />
-            </div>
-          </div>
-        </div>
-      </Modal>
 
       {/* AI Analytics Q&A Modal (Leader only) */}
       <Modal

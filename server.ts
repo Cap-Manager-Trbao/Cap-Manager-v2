@@ -36,6 +36,8 @@ import {
   isValidTelegramChatId,
   normalizeTimeHHMM,
   resolveAppBaseUrl,
+  safeSliceUtf16,
+  safeTruncateTelegramCaption,
   shouldRunScheduledJob,
   stripTelegramHtml,
 } from './src/utils/telegramMessages.js';
@@ -633,20 +635,27 @@ async function sendTelegramPhoto(
     return { ok: false, configured: true, error: 'Ảnh bảng chia CAP vượt quá kích thước hoặc sai định dạng PNG.' };
   }
 
-  const cleanCaption = String(caption || '').trim().slice(0, 1024);
+  const cleanCaption = safeTruncateTelegramCaption(String(caption || '').trim(), 1024);
   const safeMarkup = sanitizeReplyMarkup(replyMarkup);
 
-  const attemptPhoto = async (useHtml: boolean) => {
+  const attemptPhoto = async (mode: 'html' | 'plain' | 'short_plain' | 'no_caption') => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15_000);
     try {
       const formData = new FormData();
       formData.append('chat_id', cleanChatId);
       formData.append('photo', new Blob([imgBuffer], { type: 'image/png' }), 'bang-chia-cap.png');
-      const capText = useHtml ? cleanCaption : stripTelegramHtml(cleanCaption).slice(0, 1024);
+      let capText = '';
+      if (mode === 'html') {
+        capText = cleanCaption;
+      } else if (mode === 'plain') {
+        capText = safeSliceUtf16(stripTelegramHtml(cleanCaption), 1024);
+      } else if (mode === 'short_plain') {
+        capText = safeSliceUtf16(stripTelegramHtml(cleanCaption), 600);
+      }
       if (capText) {
         formData.append('caption', capText);
-        if (useHtml) {
+        if (mode === 'html') {
           formData.append('parse_mode', 'HTML');
         }
       }
@@ -672,15 +681,26 @@ async function sendTelegramPhoto(
   };
 
   try {
-    let { response, data } = await attemptPhoto(true);
-    if (
-      (!response.ok || !data?.ok) &&
-      cleanCaption &&
-      typeof data?.description === 'string' &&
-      /parse entities|find end of the entity|can't parse/i.test(data.description)
-    ) {
-      console.warn('[Telegram sendPhoto] HTML caption parse failed, retrying plain text:', data.description);
-      ({ response, data } = await attemptPhoto(false));
+    let { response, data } = await attemptPhoto(cleanCaption ? 'html' : 'no_caption');
+    const isCaptionError = (desc: unknown) =>
+      typeof desc === 'string' &&
+      /parse entities|find end of the entity|can't parse|caption|utf-8|wrong http url|button_url_invalid/i.test(
+        desc
+      );
+
+    if ((!response.ok || !data?.ok) && cleanCaption && isCaptionError(data?.description)) {
+      console.warn('[Telegram sendPhoto] HTML caption failed, retrying plain text:', data?.description);
+      ({ response, data } = await attemptPhoto('plain'));
+    }
+
+    if ((!response.ok || !data?.ok) && cleanCaption && isCaptionError(data?.description)) {
+      console.warn('[Telegram sendPhoto] Plain caption failed, retrying shortened plain text:', data?.description);
+      ({ response, data } = await attemptPhoto('short_plain'));
+    }
+
+    if ((!response.ok || !data?.ok) && cleanCaption && isCaptionError(data?.description)) {
+      console.warn('[Telegram sendPhoto] Short caption failed, retrying photo without caption:', data?.description);
+      ({ response, data } = await attemptPhoto('no_caption'));
     }
 
     if (!response.ok || !data?.ok) {
