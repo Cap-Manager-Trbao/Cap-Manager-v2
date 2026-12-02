@@ -6,7 +6,6 @@ import {
   FileSpreadsheet,
   Trash2,
 } from 'lucide-react';
-import { exportDistributionToExcel } from '../utils/excelService.js';
 import { computeDistributionStats, sortOffersByPointsDesc } from '../utils/capAlgorithm.js';
 import { formatGroupDistributionSummaryText } from '../utils/shareText.js';
 
@@ -73,22 +72,28 @@ export default function HistoryView({
     );
   };
 
-  const handleExportRecord = (record) => {
-    const res = exportDistributionToExcel({
-      matrix: record.matrix,
-      campaigns: record.campaigns,
-      members: record.members,
-      dateLabel: record.date,
-      fileName: `CAP_Manager_${record.date}.xlsx`,
-    });
-    if (!res.ok) {
-      onNotify('error', res.error);
-    } else {
-      onNotify('success', `Đã xuất file Excel lịch sử ngày ${record.date}`);
+  const handleExportRecord = async (record) => {
+    try {
+      const { exportDistributionToExcel } = await import('../utils/excelService.js');
+      const res = exportDistributionToExcel({
+        matrix: record.matrix,
+        campaigns: record.campaigns,
+        members: record.members,
+        dateLabel: record.date,
+        fileName: `CAP_Manager_${record.date}.xlsx`,
+      });
+      if (!res.ok) {
+        onNotify('error', res.error);
+      } else {
+        onNotify('success', `Đã xuất file Excel lịch sử ngày ${record.date}`);
+      }
+    } catch {
+      onNotify('error', 'Không thể tải module xuất Excel. Vui lòng thử lại.');
     }
   };
 
-  const columns = [
+  const columns = useMemo(
+    () => [
     {
       title: 'Ngày lưu',
       dataIndex: 'date',
@@ -190,7 +195,9 @@ export default function HistoryView({
         </div>
       ),
     },
-  ];
+  ],
+  [onDeleteHistory]
+  );
 
   return (
     <div className="flex flex-col gap-5">

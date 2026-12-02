@@ -8,7 +8,6 @@ import {
   query,
   runTransaction,
   serverTimestamp,
-  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -34,7 +33,6 @@ import {
   sanitizeTelegramTemplates,
 } from './telegramMessages.js';
 import { normalizeTelegramUsername } from './telegramCommands.js';
-import { applyCapTransferToState } from './aiHelpers.js';
 import { sanitizeDailyDraftsMap } from './dailyDrafts.js';
 
 const VALID_SHIFT_CODES = new Set(['ca1', 'ca2', 'ca3']);
@@ -817,17 +815,27 @@ export async function deleteGroupInFirestore(groupId) {
   const cleanId = sanitizeId(groupId, 'group');
   const path = `groups/${cleanId}`;
   try {
-    const historySnap = await getDocs(
-      query(collection(db, 'groups', cleanId, 'history'), where('groupId', '==', cleanId))
-    );
-    const batch = writeBatch(db);
-    for (const hDoc of historySnap.docs) {
-      batch.delete(hDoc.ref);
+    const [historySnap, transfersSnap] = await Promise.all([
+      getDocs(query(collection(db, 'groups', cleanId, 'history'), where('groupId', '==', cleanId))),
+      getDocs(query(collection(db, 'groups', cleanId, 'transfers'), where('groupId', '==', cleanId))),
+    ]);
+
+    const subDocRefs = [...historySnap.docs, ...transfersSnap.docs].map((d) => d.ref);
+    const BATCH_LIMIT = 400;
+    for (let i = 0; i < subDocRefs.length; i += BATCH_LIMIT) {
+      const subBatch = writeBatch(db);
+      for (const ref of subDocRefs.slice(i, i + BATCH_LIMIT)) {
+        subBatch.delete(ref);
+      }
+      await subBatch.commit();
     }
-    batch.delete(doc(db, 'groups', cleanId));
-    batch.delete(doc(db, 'groupCredentials', cleanId));
-    batch.delete(doc(db, 'groupTelegramBots', cleanId));
-    await batch.commit();
+
+    const finalBatch = writeBatch(db);
+    finalBatch.delete(doc(db, 'groups', cleanId));
+    finalBatch.delete(doc(db, 'groupCredentials', cleanId));
+    finalBatch.delete(doc(db, 'groupTelegramBots', cleanId));
+    finalBatch.delete(doc(db, 'groupSchedulerState', cleanId));
+    await finalBatch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -887,214 +895,5 @@ export async function deleteHistoryRecordInFirestore(groupId, historyId) {
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-export function subscribeGroupTransfers(groupId, onTransfers, onError) {
-  if (!groupId) {
-    onTransfers([]);
-    return () => {};
-  }
-  const path = `groups/${groupId}/transfers`;
-  const q = query(collection(db, 'groups', groupId, 'transfers'), where('groupId', '==', groupId));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const items = snapshot.docs.map((d) => {
-        const data = d.data();
-        return {
-          ...data,
-          id: data.id || d.id,
-          createdAtMs: data.createdAt?.toMillis?.() || 0,
-        };
-      });
-      items.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
-      onTransfers(items);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        if (onError) onError(wrapped);
-      }
-    }
-  );
-}
-
-export async function createCapTransferInFirestore(groupId, transferObj) {
-  const cleanGroupId = sanitizeId(groupId, 'group');
-  const cleanId = sanitizeId(
-    transferObj?.id || `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    'tr'
-  );
-  const path = `groups/${cleanGroupId}/transfers/${cleanId}`;
-  try {
-    const offerId = String(transferObj?.offerId || '').trim().slice(0, 128);
-    const fromMemberId = String(transferObj?.fromMemberId || '').trim().slice(0, 128);
-    const toMemberId = String(transferObj?.toMemberId || '').trim().slice(0, 128);
-    const fromMemberName = String(transferObj?.fromMemberName || 'Thành viên').trim().slice(0, 100) || 'Thành viên';
-    const toMemberName = String(transferObj?.toMemberName || 'Thành viên').trim().slice(0, 100) || 'Thành viên';
-    if (!offerId || !fromMemberId || !toMemberId) {
-      throw new Error('Thiếu thông tin Offer hoặc thành viên nhượng CAP.');
-    }
-    if (fromMemberId === toMemberId) {
-      throw new Error('Người nhượng và người nhận CAP không được trùng nhau.');
-    }
-
-    const qty = Math.max(1, Math.min(100, Math.floor(Number(transferObj?.qty) || 1)));
-    const payload = {
-      id: cleanId,
-      groupId: cleanGroupId,
-      date: sanitizeDateString(transferObj?.date),
-      offerId,
-      offerCode: String(transferObj?.offerCode || 'OFFER').trim().slice(0, 50) || 'OFFER',
-      offerName: String(transferObj?.offerName || '').trim().slice(0, 200),
-      fromMemberId,
-      fromMemberName,
-      toMemberId,
-      toMemberName,
-      qty,
-      note: String(transferObj?.note || '').trim().slice(0, 200),
-      source: transferObj?.source === 'telegram' ? 'telegram' : 'app',
-      status: 'pending',
-      resolvedBy: '',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'groups', cleanGroupId, 'transfers', cleanId), payload);
-    await batch.commit();
-    return { ...payload, id: cleanId };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function resolveCapTransferInFirestore({
-  groupId,
-  transfer,
-  action,
-  resolvedBy = 'Leader',
-  savedRecord = null,
-}) {
-  const cleanGroupId = sanitizeId(groupId, 'group');
-  const cleanTransferId = sanitizeId(transfer?.id, 'tr');
-  const cleanResolver = String(resolvedBy || 'Leader').trim().slice(0, 100) || 'Leader';
-  const transferRef = doc(db, 'groups', cleanGroupId, 'transfers', cleanTransferId);
-
-  if (!transfer || transfer.status !== 'pending') {
-    return { ok: false, error: 'Yêu cầu nhượng CAP này đã được xử lý trước đó.' };
-  }
-
-  try {
-    if (action === 'rejected') {
-      await updateDoc(transferRef, {
-        status: 'rejected',
-        resolvedBy: cleanResolver,
-        updatedAt: serverTimestamp(),
-      });
-      return { ok: true, status: 'rejected' };
-    }
-
-    return await enqueueGroupWrite(cleanGroupId, () =>
-      withFirestoreRetry(async () => {
-        const groupRef = doc(db, 'groups', cleanGroupId);
-        const groupSnap = await getDoc(groupRef);
-        if (!groupSnap.exists()) {
-          return { ok: false, error: 'Không tìm thấy dữ liệu nhóm.' };
-        }
-        const groupData = groupSnap.data();
-        const members = sanitizeMembers(groupData.members);
-        const campaigns = sanitizeCampaigns(groupData.campaigns);
-
-        const currentDailyDrafts = sanitizeDailyDraftsMap(groupData.dailyDrafts, members);
-        const draftForTransferDate = currentDailyDrafts[transfer.date] || null;
-        const effectiveDraftMatrix = draftForTransferDate?.matrix || groupData.matrix || null;
-        const effectiveDraftOffers = draftForTransferDate?.campaigns || campaigns;
-
-        const applied = applyCapTransferToState({
-          matrix: effectiveDraftMatrix,
-          record: savedRecord || null,
-          completions: sanitizeCompletions(groupData.completions),
-          dateStr: transfer.date,
-          offerId: transfer.offerId,
-          fromMemberId: transfer.fromMemberId,
-          toMemberId: transfer.toMemberId,
-          qty: transfer.qty,
-          members,
-          campaigns: effectiveDraftOffers,
-        });
-
-        if (!applied.ok) {
-          return { ok: false, error: applied.error };
-        }
-
-        const batch = writeBatch(db);
-
-        if (savedRecord && applied.nextRecord) {
-          const recMembers = sanitizeMembers(applied.nextRecord.members || members);
-          const recOffers = sanitizeCampaigns(applied.nextRecord.campaigns || campaigns);
-          const recMatrix = sanitizeMatrix(applied.nextRecord.matrix, recOffers, recMembers);
-          const oldHistId = sanitizeId(savedRecord.id, 'hist');
-          const updatedHistId = sanitizeId(
-            `hist-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-            'hist'
-          );
-
-          batch.delete(doc(db, 'groups', cleanGroupId, 'history', oldHistId));
-          batch.set(doc(db, 'groups', cleanGroupId, 'history', updatedHistId), {
-            id: updatedHistId,
-            groupId: cleanGroupId,
-            date: sanitizeDateString(savedRecord.date || transfer.date),
-            note: String(
-              savedRecord.note || `Nhượng ${transfer.qty} CAP (${transfer.offerCode})`
-            )
-              .trim()
-              .slice(0, 300),
-            savedAt: new Date().toISOString().slice(0, 40),
-            members: recMembers,
-            campaigns: recOffers,
-            matrix: recMatrix,
-            stats: {
-              assignedTotalCap: Math.max(0, Number(applied.nextRecord.stats?.assignedTotalCap) || 0),
-              expectedTotalCap: Math.max(0, Number(applied.nextRecord.stats?.expectedTotalCap) || 0),
-              assignedTotalPoints: Math.max(0, Number(applied.nextRecord.stats?.assignedTotalPoints) || 0),
-              capSpread: Math.max(0, Number(applied.nextRecord.stats?.capSpread) || 0),
-              pointSpread: Math.max(0, Number(applied.nextRecord.stats?.pointSpread) || 0),
-            },
-            createdAt: serverTimestamp(),
-          });
-        }
-
-        const groupUpdates = {
-          completions: sanitizeCompletions(applied.nextCompletions),
-          updatedAt: serverTimestamp(),
-        };
-        if (draftForTransferDate && applied.nextGroupMatrix) {
-          const updatedDrafts = {
-            ...currentDailyDrafts,
-            [transfer.date]: {
-              ...draftForTransferDate,
-              matrix: sanitizeMatrix(applied.nextGroupMatrix, effectiveDraftOffers, members),
-              updatedAt: new Date().toISOString().slice(0, 40),
-            },
-          };
-          groupUpdates.dailyDrafts = sanitizeDailyDraftsMap(updatedDrafts, members);
-        } else if (applied.nextGroupMatrix) {
-          groupUpdates.matrix = sanitizeMatrix(applied.nextGroupMatrix, campaigns, members);
-        }
-        batch.update(groupRef, groupUpdates);
-        batch.update(transferRef, {
-          status: 'approved',
-          resolvedBy: cleanResolver,
-          updatedAt: serverTimestamp(),
-        });
-
-        await batch.commit();
-        return { ok: true, status: 'approved' };
-      })
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `groups/${cleanGroupId}/transfers/${cleanTransferId}`);
   }
 }

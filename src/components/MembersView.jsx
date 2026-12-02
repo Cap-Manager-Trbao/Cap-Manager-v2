@@ -52,11 +52,13 @@ export default function MembersView({
   onBatchImportShiftSchedule,
   onDeleteMember,
   onNotify,
+  onRequestReauth,
 }) {
   const todayStr = getTodayDateString();
   const [leaderSubView, setLeaderSubView] = useState('schedule');
   const [scheduleStartDate, setScheduleStartDate] = useState(todayStr);
   const [modalOpen, setModalOpen] = useState(false);
+  const [savingMember, setSavingMember] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
   const [form] = Form.useForm();
@@ -115,6 +117,7 @@ export default function MembersView({
   };
 
   const handleSave = async () => {
+    if (savingMember) return;
     try {
       const values = await form.validateFields();
       const defaultShifts = Array.isArray(values.shifts) && values.shifts.length > 0 ? values.shifts : ['ca1'];
@@ -130,20 +133,25 @@ export default function MembersView({
         ...(editingMember?.telegramUserId ? { telegramUserId: editingMember.telegramUserId } : {}),
       };
 
+      setSavingMember(true);
       if (editingMember) {
-        onUpdateMember({ ...editingMember, ...payload });
+        const ok = await onUpdateMember({ ...editingMember, ...payload });
+        if (ok === false) return;
         onNotify('success', `Đã cập nhật thành viên ${payload.name}`);
       } else {
         const schedule = {};
         for (let offset = 0; offset <= 10; offset++) {
           schedule[addDaysToIso(todayStr, offset)] = [...defaultShifts];
         }
-        onAddMember({ id: createId('mem'), ...payload, shiftSchedule: schedule });
+        const ok = await onAddMember({ id: createId('mem'), ...payload, shiftSchedule: schedule });
+        if (ok === false) return;
         onNotify('success', `Đã thêm thành viên ${payload.name} vào ${activeGroup?.name}`);
       }
       setModalOpen(false);
     } catch {
       // inline validation
+    } finally {
+      setSavingMember(false);
     }
   };
 
@@ -744,7 +752,10 @@ export default function MembersView({
       <Modal
         title={editingMember ? `Chỉnh sửa thành viên: ${editingMember.name}` : `Thêm thành viên mới vào ${activeGroup?.name}`}
         open={modalOpen}
-        onCancel={() => setModalOpen(false)}
+        confirmLoading={savingMember}
+        onCancel={() => {
+          if (!savingMember) setModalOpen(false);
+        }}
         onOk={handleSave}
         okText={editingMember ? 'Lưu thay đổi' : 'Thêm thành viên'}
         cancelText="Hủy"
@@ -815,6 +826,7 @@ export default function MembersView({
               if (isoDate) setScheduleStartDate(isoDate);
             }}
             onNotify={onNotify}
+            onRequestReauth={onRequestReauth}
           />
         </Suspense>
       )}

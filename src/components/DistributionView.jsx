@@ -99,6 +99,8 @@ export default function DistributionView({
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveDate, setSaveDate] = useState(distributionDate || getTodayDateString());
   const [saveNote, setSaveNote] = useState('');
+  const [savingHistory, setSavingHistory] = useState(false);
+  const [sendTelegramOnSave, setSendTelegramOnSave] = useState(true);
   const [dailyOffersModalOpen, setDailyOffersModalOpen] = useState(false);
   const [dailyOfferItems, setDailyOfferItems] = useState([]);
   const [dailyOfferSearch, setDailyOfferSearch] = useState('');
@@ -129,7 +131,7 @@ export default function DistributionView({
     return count;
   }, [lockedCells, campaigns, members]);
 
-  const sortedOffers = sortOffersByPointsDesc(campaigns);
+  const sortedOffers = useMemo(() => sortOffersByPointsDesc(campaigns), [campaigns]);
   const targetDate = distributionDate || getTodayDateString();
   const nextDate = addDaysToIso(targetDate, 1);
   const todayLabel = formatCalendarDateHeader(targetDate).shortDate;
@@ -163,11 +165,29 @@ export default function DistributionView({
     [savedForTargetDate, matrix, campaigns, members]
   );
 
-  const handleConfirmSave = (overwriteHistoryId = null) => {
-    if (!saveDate) return;
-    onSaveHistory(saveDate, saveNote, null, overwriteHistoryId);
-    setSaveModalOpen(false);
-    setSaveNote('');
+  const handleConfirmSave = async (overwriteHistoryId = null) => {
+    if (!saveDate || savingHistory) return;
+    setSavingHistory(true);
+    try {
+      const shouldSendTelegram = Boolean(settings.telegramEnabled && sendTelegramOnSave);
+      const ok = await onSaveHistory(
+        saveDate,
+        saveNote,
+        matrix,
+        overwriteHistoryId,
+        null,
+        {
+          sendTelegram: shouldSendTelegram,
+          overrideCampaigns: campaigns,
+        }
+      );
+      if (ok !== false) {
+        setSaveModalOpen(false);
+        setSaveNote('');
+      }
+    } finally {
+      setSavingHistory(false);
+    }
   };
 
   const handleOpenDailyOffersModal = () => {
@@ -346,219 +366,302 @@ export default function DistributionView({
     );
   }, [aiAuditResult]);
 
-  const validationByCampId = {};
-  for (const row of stats.campaignValidation) {
-    validationByCampId[row.campaignId] = row;
-  }
+  const validationByCampId = useMemo(() => {
+    const map = {};
+    for (const row of stats.campaignValidation) {
+      map[row.campaignId] = row;
+    }
+    return map;
+  }, [stats.campaignValidation]);
 
-  const columns = [
-    {
-      title: 'ID',
-      dataIndex: 'code',
-      key: 'code',
-      fixed: 'left',
-      width: 64,
-      render: (code) => <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100 text-xs sm:text-sm">{code}</span>,
-    },
-    {
-      title: 'Name',
-      dataIndex: 'name',
-      key: 'name',
-      fixed: 'left',
-      width: 175,
-      render: (name, offer) => (
-        <div className="min-w-0">
-          <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate max-w-[158px]" title={name}>
-            {name}
-          </div>
-          {offer.eligibilityType && offer.eligibilityType !== 'all' && (
-            <div className="text-[11px] text-amber-700 dark:text-amber-400 mt-0.5">Có điều kiện riêng</div>
-          )}
-        </div>
-      ),
-    },
-    {
-      title: 'Giờ CAP chung',
-      dataIndex: 'capHour',
-      key: 'capHour',
-      align: 'center',
-      width: 112,
-      render: (capHour, offer) => {
-        const openHour = getOfferOpenHour(offer);
-        return (
-          <div className="leading-tight">
-            <span className="inline-flex items-center gap-1 font-tabular font-semibold text-slate-800 dark:text-slate-200 text-xs">
-              <Clock className="w-3 h-3 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
-              {capHour || '-'}
-            </span>
-            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-tabular mt-0.5">
-              Mở: {openHour}
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      title: 'Tổng CAP',
-      dataIndex: 'totalCap',
-      key: 'totalCap',
-      align: 'right',
-      width: 96,
-      render: (targetCap, offer) => {
-        const val = validationByCampId[offer.id];
-        const isOk = val && val.status === 'valid';
-        return (
-          <div className="font-tabular text-right whitespace-nowrap text-xs">
-            <span className={`font-semibold ${isOk ? 'text-slate-900 dark:text-slate-100' : 'text-red-600 dark:text-red-400'}`}>
-              {val ? val.assignedCap : 0}
-            </span>
-            <span className="text-slate-400 dark:text-slate-500"> / {targetCap}</span>
-            {!isOk && val && (
-              <div className="text-[11px] font-medium text-red-600 dark:text-red-400">
-                {val.diff > 0 ? `Vượt +${val.diff}` : `Thiếu ${val.diff}`}
-              </div>
-            )}
-          </div>
-        );
-      },
-    },
-    {
-      title: 'Điểm/CAP',
-      dataIndex: 'pointsPerCap',
-      key: 'pointsPerCap',
-      align: 'right',
-      width: 82,
-      render: (pts) => (
-        <span className="font-tabular font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap text-xs">
-          {pts} point
-        </span>
-      ),
-    },
-    ...members.map((mem) => {
+  const memberShiftMap = useMemo(() => {
+    const map = new Map();
+    for (const mem of members) {
       const eff = getMemberEffectiveShiftsForDay(mem, targetDate);
-      const hasNextCa1 = eff.nextDayShifts.includes('ca1');
-      const isAvailableForCycle = isMemberAvailableForCapCycle(mem, targetDate);
-      return {
-        title: (
-          <div className="text-center leading-tight">
-            <div className="font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap text-xs">
-              {mem.name}
-              {mem.isNew ? <span className="text-[10px] font-normal text-amber-600 dark:text-amber-400 ml-0.5">(Mới)</span> : null}
+      map.set(mem.id, {
+        eff,
+        hasNextCa1: eff.nextDayShifts.includes('ca1'),
+        isAvailableForCycle: isMemberAvailableForCapCycle(mem, targetDate),
+      });
+    }
+    return map;
+  }, [members, targetDate]);
+
+  const offerEligibilityMap = useMemo(() => {
+    const map = new Map();
+    const useShift = settings.useShiftMatching !== false;
+    for (const offer of sortedOffers) {
+      const baseEligibleList = getEligibleMembersForCampaign(offer, members, targetDate, {
+        useShiftMatching: false,
+      });
+      const baseEligibleIds = new Set(baseEligibleList.map((m) => m.id));
+      const eveningOnly = useShift && isEveningOnlyOffer(offer);
+      const anyEligibleHasEveningShift = eveningOnly
+        ? baseEligibleList.some((m) => isMemberEligibleForOfferByShift(m, offer, targetDate))
+        : false;
+      const autoExcludedMemberIds = new Set();
+      if (eveningOnly && anyEligibleHasEveningShift) {
+        for (const mem of baseEligibleList) {
+          if (!isMemberEligibleForOfferByShift(mem, offer, targetDate)) {
+            autoExcludedMemberIds.add(mem.id);
+          }
+        }
+      }
+      map.set(offer.id, {
+        baseEligibleIds,
+        autoExcludedMemberIds,
+      });
+    }
+    return map;
+  }, [sortedOffers, members, targetDate, settings.useShiftMatching]);
+
+  const columns = useMemo(
+    () => [
+      {
+        title: 'ID',
+        dataIndex: 'code',
+        key: 'code',
+        fixed: 'left',
+        width: 64,
+        render: (code) => (
+          <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100 text-xs sm:text-sm">
+            {code}
+          </span>
+        ),
+      },
+      {
+        title: 'Name',
+        dataIndex: 'name',
+        key: 'name',
+        fixed: 'left',
+        width: 175,
+        render: (name, offer) => (
+          <div className="min-w-0">
+            <div
+              className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate max-w-[158px]"
+              title={name}
+            >
+              {name}
             </div>
-            <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400 whitespace-nowrap mt-0.5">
-              {todayLabel}: {formatShiftShort(eff.todayShifts)}
-            </div>
-            <div className={`text-[10px] font-normal whitespace-nowrap ${hasNextCa1 ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'}`}>
-              {nextDayLabel}: {hasNextCa1 ? 'Ca1' : formatShiftShort(eff.nextDayShifts)}
-            </div>
-            {!isAvailableForCycle && mem.active !== false && (
-              <div className="text-[10px] font-semibold text-red-500 dark:text-red-400 whitespace-nowrap">
-                Không chia CAP
+            {offer.eligibilityType && offer.eligibilityType !== 'all' && (
+              <div className="text-[11px] text-amber-700 dark:text-amber-400 mt-0.5">
+                Có điều kiện riêng
               </div>
             )}
           </div>
         ),
-        key: mem.id,
+      },
+      {
+        title: 'Giờ CAP chung',
+        dataIndex: 'capHour',
+        key: 'capHour',
         align: 'center',
-        width: 108,
-        render: (_, offer) => {
-          const baseEligibleList = getEligibleMembersForCampaign(offer, members, targetDate, {
-            useShiftMatching: false,
-          });
-          const isBaseEligible = mem.active !== false && baseEligibleList.some((m) => m.id === mem.id);
-          const cellVal = matrix[offer.id]?.[mem.id] ?? 0;
-          const isLocked = Boolean(lockedCells?.[offer.id]?.[mem.id]);
-          const isShiftAutoExcluded =
-            isBaseEligible &&
-            settings.useShiftMatching !== false &&
-            isEveningOnlyOffer(offer) &&
-            !isMemberEligibleForOfferByShift(mem, offer, targetDate) &&
-            baseEligibleList.some((m) => isMemberEligibleForOfferByShift(m, offer, targetDate));
-
-          if (!isBaseEligible && cellVal === 0 && !isLocked) {
-            const reason = !mem.active
-              ? 'Thành viên tạm nghỉ'
-              : !isAvailableForCycle
-                ? 'Nghỉ Ca 2, 3 hôm nay & Ca 1 sáng mai (không chia CAP)'
-                : 'Không thuộc điều kiện offer';
-            return (
-              <Tooltip title={reason}>
-                <span className="text-xs text-slate-300 dark:text-slate-600 font-tabular select-none">—</span>
-              </Tooltip>
-            );
-          }
-
-          if (!canEdit) {
-            return (
-              <span className={`font-tabular ${cellVal > 0 ? 'font-semibold text-slate-900 dark:text-slate-100' : 'text-slate-300 dark:text-slate-600'}`}>
-                {cellVal}
+        width: 112,
+        render: (capHour, offer) => {
+          const openHour = getOfferOpenHour(offer);
+          return (
+            <div className="leading-tight">
+              <span className="inline-flex items-center gap-1 font-tabular font-semibold text-slate-800 dark:text-slate-200 text-xs">
+                <Clock className="w-3 h-3 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
+                {capHour || '-'}
               </span>
-            );
-          }
-
-          const cellEditor = (
-            <div
-              className={`inline-flex items-center justify-center gap-1 rounded-md px-1 py-0.5 transition-colors ${
-                isLocked
-                  ? 'bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/80'
-                  : isShiftAutoExcluded && cellVal === 0
-                    ? 'bg-slate-50/70 dark:bg-slate-800/60 border border-dashed border-slate-200 dark:border-slate-700'
-                    : ''
-              }`}
-            >
-              <InputNumber
-                min={0}
-                max={999}
-                precision={0}
-                value={cellVal}
-                aria-label={`CAP của ${mem.name} cho offer ${offer.code}`}
-                onChange={(nextVal) => onCellChange(offer.id, mem.id, nextVal ?? 0)}
-                className="w-12 cap-matrix-cell-input"
-                size="small"
-              />
-              <button
-                type="button"
-                onClick={() => onToggleLockCell && onToggleLockCell(offer.id, mem.id)}
-                aria-pressed={isLocked}
-                aria-label={`${isLocked ? 'Mở khóa' : 'Ghim'} CAP của ${mem.name} cho offer ${offer.code}`}
-                title={
-                  isLocked
-                    ? 'Đang ghim ô này (giữ nguyên khi chia tự động / xác nhận tăng ca). Bấm để mở khóa.'
-                    : 'Ghim cố định số CAP ô này trước khi tự động chia'
-                }
-                className={`p-1 rounded transition-colors cursor-pointer shrink-0 ${
-                  isLocked
-                    ? 'text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/60'
-                    : 'text-slate-400 dark:text-slate-500 hover:text-[#2563EB] dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                {isLocked ? (
-                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                ) : (
-                  <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
-                )}
-              </button>
+              <div className="text-[10px] text-slate-400 dark:text-slate-500 font-tabular mt-0.5">
+                Mở: {openHour}
+              </div>
             </div>
           );
-
-          if (isShiftAutoExcluded && !isLocked && cellVal === 0) {
-            const excludedCategory = getOfferRuleCategory(offer);
-            const excludedTooltip =
-              excludedCategory === 'evening_20h_cap23h'
-                ? 'Chỉ làm Ca 1 mai (không có Ca 2, Ca 3 hôm nay — máy tự chia 0 CAP offer 23h; vẫn mở ô để chỉnh tay nếu tăng ca)'
-                : 'Không có Ca 3 hôm nay hoặc Ca 1 mai (máy tự chia 0 CAP offer mở 20h khác 23h; vẫn mở ô để chỉnh tay nếu tăng ca)';
-            return (
-              <Tooltip title={excludedTooltip}>
-                {cellEditor}
-              </Tooltip>
-            );
-          }
-
-          return cellEditor;
         },
-      };
-    }),
-  ];
+      },
+      {
+        title: 'Tổng CAP',
+        dataIndex: 'totalCap',
+        key: 'totalCap',
+        align: 'right',
+        width: 96,
+        render: (targetCap, offer) => {
+          const val = validationByCampId[offer.id];
+          const isOk = val && val.status === 'valid';
+          return (
+            <div className="font-tabular text-right whitespace-nowrap text-xs">
+              <span
+                className={`font-semibold ${
+                  isOk ? 'text-slate-900 dark:text-slate-100' : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                {val ? val.assignedCap : 0}
+              </span>
+              <span className="text-slate-400 dark:text-slate-500"> / {targetCap}</span>
+              {!isOk && val && (
+                <div className="text-[11px] font-medium text-red-600 dark:text-red-400">
+                  {val.diff > 0 ? `Vượt +${val.diff}` : `Thiếu ${val.diff}`}
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        title: 'Điểm/CAP',
+        dataIndex: 'pointsPerCap',
+        key: 'pointsPerCap',
+        align: 'right',
+        width: 82,
+        render: (pts) => (
+          <span className="font-tabular font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap text-xs">
+            {pts} point
+          </span>
+        ),
+      },
+      ...members.map((mem) => {
+        const shiftMeta = memberShiftMap.get(mem.id) || {
+          eff: getMemberEffectiveShiftsForDay(mem, targetDate),
+          hasNextCa1: false,
+          isAvailableForCycle: isMemberAvailableForCapCycle(mem, targetDate),
+        };
+        const { eff, hasNextCa1, isAvailableForCycle } = shiftMeta;
+        return {
+          title: (
+            <div className="text-center leading-tight">
+              <div className="font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap text-xs">
+                {mem.name}
+                {mem.isNew ? (
+                  <span className="text-[10px] font-normal text-amber-600 dark:text-amber-400 ml-0.5">
+                    (Mới)
+                  </span>
+                ) : null}
+              </div>
+              <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400 whitespace-nowrap mt-0.5">
+                {todayLabel}: {formatShiftShort(eff.todayShifts)}
+              </div>
+              <div
+                className={`text-[10px] font-normal whitespace-nowrap ${
+                  hasNextCa1 ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'
+                }`}
+              >
+                {nextDayLabel}: {hasNextCa1 ? 'Ca1' : formatShiftShort(eff.nextDayShifts)}
+              </div>
+              {!isAvailableForCycle && mem.active !== false && (
+                <div className="text-[10px] font-semibold text-red-500 dark:text-red-400 whitespace-nowrap">
+                  Không chia CAP
+                </div>
+              )}
+            </div>
+          ),
+          key: mem.id,
+          align: 'center',
+          width: 108,
+          render: (_, offer) => {
+            const eligMeta = offerEligibilityMap.get(offer.id);
+            const isBaseEligible =
+              mem.active !== false && Boolean(eligMeta?.baseEligibleIds.has(mem.id));
+            const cellVal = matrix[offer.id]?.[mem.id] ?? 0;
+            const isLocked = Boolean(lockedCells?.[offer.id]?.[mem.id]);
+            const isShiftAutoExcluded =
+              isBaseEligible && Boolean(eligMeta?.autoExcludedMemberIds.has(mem.id));
+
+            if (!isBaseEligible && cellVal === 0 && !isLocked) {
+              const reason = !mem.active
+                ? 'Thành viên tạm nghỉ'
+                : !isAvailableForCycle
+                  ? 'Nghỉ Ca 2, 3 hôm nay & Ca 1 sáng mai (không chia CAP)'
+                  : 'Không thuộc điều kiện offer';
+              return (
+                <Tooltip title={reason}>
+                  <span className="text-xs text-slate-300 dark:text-slate-600 font-tabular select-none">
+                    —
+                  </span>
+                </Tooltip>
+              );
+            }
+
+            if (!canEdit) {
+              return (
+                <span
+                  className={`font-tabular ${
+                    cellVal > 0
+                      ? 'font-semibold text-slate-900 dark:text-slate-100'
+                      : 'text-slate-300 dark:text-slate-600'
+                  }`}
+                >
+                  {cellVal}
+                </span>
+              );
+            }
+
+            const cellEditor = (
+              <div
+                className={`inline-flex items-center justify-center gap-1 rounded-md px-1 py-0.5 transition-colors ${
+                  isLocked
+                    ? 'bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/80'
+                    : isShiftAutoExcluded && cellVal === 0
+                      ? 'bg-slate-50/70 dark:bg-slate-800/60 border border-dashed border-slate-200 dark:border-slate-700'
+                      : ''
+                }`}
+              >
+                <InputNumber
+                  min={0}
+                  max={999}
+                  precision={0}
+                  value={cellVal}
+                  aria-label={`CAP của ${mem.name} cho offer ${offer.code}`}
+                  onChange={(nextVal) => onCellChange(offer.id, mem.id, nextVal ?? 0)}
+                  className="w-12 cap-matrix-cell-input"
+                  size="small"
+                />
+                <button
+                  type="button"
+                  onClick={() => onToggleLockCell && onToggleLockCell(offer.id, mem.id)}
+                  aria-pressed={isLocked}
+                  aria-label={`${isLocked ? 'Mở khóa' : 'Ghim'} CAP của ${mem.name} cho offer ${offer.code}`}
+                  title={
+                    isLocked
+                      ? 'Đang ghim ô này (giữ nguyên khi chia tự động / xác nhận tăng ca). Bấm để mở khóa.'
+                      : 'Ghim cố định số CAP ô này trước khi tự động chia'
+                  }
+                  className={`p-1 rounded transition-colors cursor-pointer shrink-0 ${
+                    isLocked
+                      ? 'text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+                      : 'text-slate-400 dark:text-slate-500 hover:text-[#2563EB] dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {isLocked ? (
+                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            );
+
+            if (isShiftAutoExcluded && !isLocked && cellVal === 0) {
+              const excludedCategory = getOfferRuleCategory(offer);
+              const excludedTooltip =
+                excludedCategory === 'evening_20h_cap23h'
+                  ? 'Chỉ làm Ca 1 mai (không có Ca 2, Ca 3 hôm nay — máy tự chia 0 CAP offer 23h; vẫn mở ô để chỉnh tay nếu tăng ca)'
+                  : 'Không có Ca 3 hôm nay hoặc Ca 1 mai (máy tự chia 0 CAP offer mở 20h khác 23h; vẫn mở ô để chỉnh tay nếu tăng ca)';
+              return <Tooltip title={excludedTooltip}>{cellEditor}</Tooltip>;
+            }
+
+            return cellEditor;
+          },
+        };
+      }),
+    ],
+    [
+      validationByCampId,
+      members,
+      memberShiftMap,
+      targetDate,
+      todayLabel,
+      nextDayLabel,
+      offerEligibilityMap,
+      matrix,
+      lockedCells,
+      canEdit,
+      onCellChange,
+      onToggleLockCell,
+    ]
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -1061,6 +1164,7 @@ export default function DistributionView({
                   disabled={isPublishing}
                   onClick={() => {
                     setSaveDate(targetDate);
+                    setSendTelegramOnSave(Boolean(settings.telegramEnabled));
                     setSaveModalOpen(true);
                   }}
                   className="whitespace-nowrap"
@@ -1151,29 +1255,49 @@ export default function DistributionView({
       <Modal
         title="Lưu kết quả chia CAP vào lịch sử"
         open={saveModalOpen}
-        onCancel={() => setSaveModalOpen(false)}
+        onCancel={() => {
+          if (!savingHistory) setSaveModalOpen(false);
+        }}
         footer={
           existingSameDay
             ? [
-                <Button key="cancel" onClick={() => setSaveModalOpen(false)}>
+                <Button
+                  key="cancel"
+                  disabled={savingHistory}
+                  onClick={() => setSaveModalOpen(false)}
+                >
                   Hủy
                 </Button>,
-                <Button key="new" onClick={() => handleConfirmSave(null)}>
+                <Button
+                  key="new"
+                  disabled={savingHistory}
+                  onClick={() => handleConfirmSave(null)}
+                >
                   Lưu thêm bản mới
                 </Button>,
                 <Button
                   key="overwrite"
                   type="primary"
+                  loading={savingHistory}
                   onClick={() => handleConfirmSave(existingSameDay.id)}
                 >
                   Ghi đè bản ngày này
                 </Button>,
               ]
             : [
-                <Button key="cancel" onClick={() => setSaveModalOpen(false)}>
+                <Button
+                  key="cancel"
+                  disabled={savingHistory}
+                  onClick={() => setSaveModalOpen(false)}
+                >
                   Hủy
                 </Button>,
-                <Button key="save" type="primary" onClick={() => handleConfirmSave(null)}>
+                <Button
+                  key="save"
+                  type="primary"
+                  loading={savingHistory}
+                  onClick={() => handleConfirmSave(null)}
+                >
                   Lưu kết quả
                 </Button>,
               ]
@@ -1227,6 +1351,25 @@ export default function DistributionView({
           <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 font-tabular">
             Tổng offer: {sortedOffers.length} · Tổng CAP: {stats.assignedTotalCap}/{stats.expectedTotalCap} · Tổng điểm: {stats.assignedTotalPoints.toLocaleString('vi-VN')} point
           </div>
+          {settings.telegramEnabled && (
+            <div className="p-3 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60">
+              <Checkbox
+                checked={sendTelegramOnSave}
+                onChange={(e) => setSendTelegramOnSave(e.target.checked)}
+              >
+                <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                  Gửi ảnh bảng chia CAP về Group Telegram
+                </span>
+              </Checkbox>
+              <div className="text-xs text-slate-500 dark:text-slate-400 pl-6 mt-1">
+                {!telegramConfigured
+                  ? 'Nhóm chưa cấu hình đủ Bot/Chat ID trong Cài đặt.'
+                  : existingSameDay
+                  ? 'Sẽ gửi kèm ảnh bảng mới cùng thông báo Cập nhật CAP vào Group Telegram.'
+                  : 'Sẽ gửi kèm ảnh bảng chia CAP mới vào Group Telegram.'}
+              </div>
+            </div>
+          )}
         </div>
       </Modal>
 

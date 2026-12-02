@@ -307,6 +307,79 @@ export function computeDistributionMatrixHash(campaigns = [], members = [], matr
   return `m-${h1.toString(36)}-${h2.toString(36)}-${parts.length}`;
 }
 
+/**
+ * Compute deterministic hash covering all fields rendered in the CAP distribution PNG table
+ * (date, offer metadata/order, member names/status/shifts for date & next day, and non-zero matrix cells).
+ */
+export function computeDistributionVisualHash({
+  dateStr = '',
+  campaigns = [],
+  members = [],
+  matrix = {},
+} = {}) {
+  const cleanDate = String(dateStr || '').trim();
+  const visibleCampaigns = (Array.isArray(campaigns) ? campaigns : []).filter(
+    (c) => c && c.id && !c.hidden
+  );
+  const validMembers = (Array.isArray(members) ? members : []).filter((m) => m && m.id);
+
+  const parts = [`d:${cleanDate}`];
+  for (const c of visibleCampaigns) {
+    parts.push(
+      `c:${String(c.id)}|${String(c.name || c.code || '').trim()}|${String(c.capHour || '').trim()}|${Math.round(Number(c.pointsPerCap) || 0)}|${Math.max(0, Math.floor(Number(c.totalCap) || 0))}`
+    );
+  }
+  for (const m of validMembers) {
+    const { todayShifts = [], nextDayShifts = [] } = cleanDate
+      ? getMemberEffectiveShiftsForDay(m, cleanDate)
+      : { todayShifts: [], nextDayShifts: [] };
+    parts.push(
+      `m:${String(m.id)}|${String(m.name || '').trim()}|${m.active !== false ? 1 : 0}|${m.isNew ? 1 : 0}|${todayShifts.join(',')}|${nextDayShifts.join(',')}`
+    );
+  }
+
+  const campIds = visibleCampaigns.map((c) => String(c.id)).sort();
+  const memIds = validMembers.map((m) => String(m.id)).sort();
+  for (const cId of campIds) {
+    for (const mId of memIds) {
+      const qty = Math.max(0, Math.floor(Number(matrix?.[cId]?.[mId]) || 0));
+      if (qty > 0) {
+        parts.push(`x:${cId}:${mId}=${qty}`);
+      }
+    }
+  }
+
+  const canonical = parts.join('\n');
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < canonical.length; i++) {
+    const ch = canonical.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= ch + ((i + 1) & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  return `v-${h1.toString(36)}-${h2.toString(36)}-${parts.length}`;
+}
+
+export function hasDistributionVisualChanges(prevRecord, nextSnapshot, dateStr = '') {
+  if (!prevRecord || !nextSnapshot) return false;
+  const effDate = String(dateStr || prevRecord.date || '').trim();
+  const prevHash = computeDistributionVisualHash({
+    dateStr: effDate,
+    campaigns: prevRecord.campaigns || [],
+    members: prevRecord.members || [],
+    matrix: prevRecord.matrix || {},
+  });
+  const nextHash = computeDistributionVisualHash({
+    dateStr: effDate,
+    campaigns: nextSnapshot.campaigns || [],
+    members: nextSnapshot.members || [],
+    matrix: nextSnapshot.matrix || {},
+  });
+  return prevHash !== nextHash;
+}
+
 export function stripTelegramHtml(html) {
   return String(html || '')
     .replace(/<a\s+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, '$2 ($1)')
@@ -712,6 +785,26 @@ export function sanitizeTelegramTemplates(raw) {
   return out;
 }
 
+function flattenSameNameTelegramTags(html) {
+  const depth = { b: 0, i: 0, code: 0, pre: 0, a: 0, u: 0, s: 0 };
+  const cleaned = String(html || '').replace(
+    /<\/?(b|i|code|pre|a|u|s)(?:\s+[^>]*)?>/gi,
+    (full, rawTag) => {
+      const tag = rawTag.toLowerCase();
+      if (full.startsWith('</')) {
+        if (depth[tag] > 0) {
+          depth[tag] -= 1;
+          return depth[tag] === 0 ? `</${tag}>` : '';
+        }
+        return '';
+      }
+      depth[tag] += 1;
+      return depth[tag] === 1 ? full : '';
+    }
+  );
+  return cleaned.replace(/<(b|i|code|u|s)>\s*<\/\1>/gi, '');
+}
+
 /**
  * Safely render a user-customized message template to Telegram HTML.
  * Escapes raw user HTML first, supports **bold**, then substitutes safe system placeholders.
@@ -754,7 +847,7 @@ export function renderCustomTelegramTemplate(
     rendered = `${rendered}${doubleNewlineBeforeLink ? '\n\n' : '\n'}${linkHtml}`;
   }
 
-  return rendered.replace(/\n{3,}/g, '\n\n').trim();
+  return flattenSameNameTelegramTags(rendered).replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /**

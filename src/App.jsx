@@ -41,12 +41,13 @@ import {
 import {
   buildDashboardShareLink,
   computeDistributionDiff,
-  computeDistributionMatrixHash,
+  computeDistributionVisualHash,
   DEFAULT_PUBLIC_APP_URL,
   formatTelegramDiffMessage,
   formatTelegramDistributionMessage,
   formatTelegramPhotoCaption,
   getDefaultBotLabel,
+  hasDistributionVisualChanges,
   isValidTelegramChatId,
   resolveAppBaseUrl,
 } from './utils/telegramMessages.js';
@@ -458,8 +459,14 @@ export default function App() {
   }, [activeGroup?.id, telegramStatus]);
 
   const currentDistributionMatrixHash = useMemo(
-    () => computeDistributionMatrixHash(campaigns, members, matrix),
-    [campaigns, members, matrix]
+    () =>
+      computeDistributionVisualHash({
+        dateStr: currentDistributionDate,
+        campaigns,
+        members,
+        matrix,
+      }),
+    [currentDistributionDate, campaigns, members, matrix]
   );
 
   const deliveredEntryForCurrentDate = useMemo(() => {
@@ -939,7 +946,7 @@ export default function App() {
           allowReauthPrompt: true,
         });
         if (!botRes?.ok) {
-          return false;
+          return botRes?.status === 401;
         }
       } else {
         void refreshTelegramStatus(groupId);
@@ -951,6 +958,37 @@ export default function App() {
     }
   };
 
+  const pruneGroupScopedCaches = (groupId) => {
+    if (!groupId) return;
+    const prefix = `${groupId}:`;
+    setLockedCellsByGroup((prev) => {
+      const next = {};
+      for (const [k, v] of Object.entries(prev || {})) {
+        if (!k.startsWith(prefix)) next[k] = v;
+      }
+      return next;
+    });
+    setAlternativesByGroup((prev) => {
+      const next = {};
+      for (const [k, v] of Object.entries(prev || {})) {
+        if (!k.startsWith(prefix) && k !== groupId) next[k] = v;
+      }
+      return next;
+    });
+    setDeliveredMatrixHashes((prev) => {
+      const next = {};
+      for (const [k, v] of Object.entries(prev || {})) {
+        if (!k.startsWith(prefix)) next[k] = v;
+      }
+      return next;
+    });
+  };
+
+  const handleSelectGroup = (nextGroupId) => {
+    void flushPendingCellEdits();
+    setActiveGroupId(nextGroupId);
+  };
+
   const handleDeleteGroup = async (groupId) => {
     if (groups.length <= 1 || groupId === 'group-1') {
       messageApi.warning('Không thể xóa nhóm mặc định.');
@@ -958,12 +996,26 @@ export default function App() {
     }
     try {
       await deleteGroupInFirestore(groupId);
+      pruneGroupScopedCaches(groupId);
+      setTelegramStatus((prev) => {
+        if (!prev?.byGroup?.[groupId]) return prev;
+        const nextByGroup = { ...prev.byGroup };
+        delete nextByGroup[groupId];
+        return { ...prev, byGroup: nextByGroup };
+      });
       const remaining = groupsRef.current.filter((g) => g.id !== groupId);
       if (activeGroupId === groupId && remaining[0]) {
         setActiveGroupId(remaining[0].id);
       }
-      if (authSession?.groupId === groupId) {
-        setAuthSession(null);
+      if (authSession?.groupId === groupId || serverAuthGroupId === groupId) {
+        if (serverAuthGroupId === groupId) {
+          void logoutLeaderOnServer();
+          setServerAuthGroupId(null);
+        }
+        if (authSession?.groupId === groupId) {
+          setAuthSession(null);
+        }
+        pendingTelegramActionRef.current = null;
       }
       messageApi.success('Đã xóa nhóm.');
     } catch (err) {
@@ -1004,7 +1056,8 @@ export default function App() {
     noteStr = '',
     overrideMatrix = null,
     overwriteHistoryId = null,
-    customSuccessMessage = null
+    customSuccessMessage = null,
+    options = {}
   ) => {
     if (!requireLeaderPermission()) return false;
     await flushPendingCellEdits();
@@ -1013,6 +1066,11 @@ export default function App() {
       groupsRef.current.find((g) => g.id === activeGroup?.id) || activeGroup;
     if (!latestGroup) return false;
     const targetDate = dateStr || distributionDate || getTodayDateString();
+    const shouldSendTelegram = Boolean(options?.sendTelegram);
+    const existingForDateBeforeSave = shouldSendTelegram
+      ? getSavedDistributionForDate(history, targetDate)
+      : null;
+
     const latestMembers = latestGroup.members || [];
     const latestMaster = sortOffersByPointsDesc(latestGroup.campaigns || []);
     const latestDateState = resolveDateDistributionState({
@@ -1024,7 +1082,9 @@ export default function App() {
       members: latestMembers,
       legacyMatrix: latestGroup.matrix,
     });
-    const latestCampaigns = latestDateState.campaigns;
+    const latestCampaigns = Array.isArray(options?.overrideCampaigns)
+      ? sortOffersByPointsDesc(options.overrideCampaigns)
+      : latestDateState.campaigns;
     const targetMatrix = overrideMatrix || latestDateState.matrix;
     const snapStats = computeDistributionStats(
       targetMatrix,
@@ -1070,6 +1130,33 @@ export default function App() {
             ? `Đã lưu cập nhật bảng chia CAP ngày ${record.date} vào lịch sử và Dashboard ${latestGroup.name}.`
             : `Đã lưu bảng chia CAP ngày ${record.date} vào lịch sử và hiển thị lên Dashboard ${latestGroup.name}.`)
       );
+
+      if (shouldSendTelegram) {
+        const managePublishLoading = !publishingRef.current;
+        if (managePublishLoading) {
+          publishingRef.current = true;
+          setIsPublishingDistribution(true);
+        }
+        try {
+          const updatedGroup =
+            groupsRef.current.find((g) => g.id === latestGroup.id) || latestGroup;
+          setDashboardDate(targetDate);
+          await dispatchDistributionTelegram({
+            targetGroup: updatedGroup,
+            targetDate,
+            nextStats: snapStats,
+            existingForDate: existingForDateBeforeSave,
+            isForceResend: false,
+            membersList: latestMembers,
+            campaignsList: latestCampaigns,
+          });
+        } finally {
+          if (managePublishLoading) {
+            publishingRef.current = false;
+            setIsPublishingDistribution(false);
+          }
+        }
+      }
       return true;
     } catch (err) {
       messageApi.error(formatSyncErrorMessage(err, 'Không thể lưu lịch sử lên máy chủ.'));
@@ -1115,19 +1202,24 @@ export default function App() {
       return false;
     }
 
-    const matrixHash = computeDistributionMatrixHash(
-      resolvedCampaigns,
-      resolvedMembers,
-      nextStats.matrix
-    );
+    const matrixHash = computeDistributionVisualHash({
+      dateStr: targetDate,
+      campaigns: resolvedCampaigns,
+      members: resolvedMembers,
+      matrix: nextStats.matrix,
+    });
     const sched = telegramStatus.byGroup?.[targetGroup.id]?.schedulerState;
     const localDelivered = deliveredMatrixHashes[`${targetGroup.id}:${targetDate}`];
+    const hasPriorTelegramForDate = Boolean(
+      localDelivered || sched?.lastDistributionSentDate === targetDate
+    );
     const alreadyDeliveredThisHash =
       localDelivered?.matrixHash === matrixHash ||
       (sched?.lastDistributionSentDate === targetDate &&
         sched?.lastDistributionMatrixHash === matrixHash);
 
     let diffs = [];
+    let hasVisualDiff = false;
     if (existingForDate) {
       diffs = computeDistributionDiff(
         existingForDate,
@@ -1139,9 +1231,18 @@ export default function App() {
         resolvedCampaigns,
         resolvedMembers
       );
+      hasVisualDiff = hasDistributionVisualChanges(
+        existingForDate,
+        {
+          members: resolvedMembers,
+          campaigns: resolvedCampaigns,
+          matrix: nextStats.matrix,
+        },
+        targetDate
+      );
     }
 
-    if (!isForceResend && alreadyDeliveredThisHash && diffs.length === 0) {
+    if (!isForceResend && alreadyDeliveredThisHash && diffs.length === 0 && !hasVisualDiff) {
       messageApi.info(
         'Bảng chia CAP này đã được lưu và gửi lên Telegram trước đó. Bấm "Gửi lại Telegram" nếu bạn muốn gửi lại.'
       );
@@ -1154,7 +1255,11 @@ export default function App() {
       env: telegramStatus.publicBaseUrl ? { APP_URL: telegramStatus.publicBaseUrl } : {},
     });
     const appLink = buildDashboardShareLink(shareBaseUrl, targetGroup.id, targetDate);
-    const isUpdate = Boolean(existingForDate) && diffs.length > 0;
+    const isUpdate =
+      Boolean(existingForDate) &&
+      (diffs.length > 0 ||
+        hasVisualDiff ||
+        (hasPriorTelegramForDate && !alreadyDeliveredThisHash));
     const customTemplates = groupSettings?.telegramTemplates || {};
     const activeTemplate = isUpdate
       ? customTemplates.capUpdate || ''
@@ -1187,14 +1292,20 @@ export default function App() {
             customTemplate: activeTemplate,
           });
 
-    const imageBase64 = renderCapTablePngBase64({
-      groupName: targetGroup.name,
-      dateStr: targetDate,
-      members: resolvedMembers,
-      campaigns: resolvedCampaigns,
-      matrix: nextStats.matrix,
-      stats: nextStats,
-    });
+    let imageBase64 = null;
+    try {
+      imageBase64 = renderCapTablePngBase64({
+        groupName: targetGroup.name,
+        dateStr: targetDate,
+        members: resolvedMembers,
+        campaigns: resolvedCampaigns,
+        matrix: nextStats.matrix,
+        stats: nextStats,
+      });
+    } catch (renderErr) {
+      console.warn('[CAP Image] renderCapTablePngBase64 failed:', renderErr);
+      imageBase64 = null;
+    }
 
     const meta = { distributionDate: targetDate, matrixHash };
 
@@ -1324,51 +1435,16 @@ export default function App() {
     try {
       await flushPendingCellEdits();
       const targetDate = dateStr || distributionDate || getTodayDateString();
-      const latestGroup =
-        groupsRef.current.find((g) => g.id === activeGroup?.id) || activeGroup;
       const existingForDate = getSavedDistributionForDate(history, targetDate);
 
-      const saved = await handleSaveHistory(
+      return await handleSaveHistory(
         targetDate,
         existingForDate?.note || 'Bảng chia CAP chính thức',
         null,
         existingForDate?.id || null,
-        `Đã lưu bảng chia CAP ngày ${targetDate} vào lịch sử và hiển thị bên Dashboard.`
+        `Đã lưu bảng chia CAP ngày ${targetDate} vào lịch sử và hiển thị bên Dashboard.`,
+        { sendTelegram: true }
       );
-      if (!saved) return false;
-
-      const updatedGroup =
-        groupsRef.current.find((g) => g.id === latestGroup?.id) || latestGroup;
-      const latestMembers = updatedGroup?.members || members;
-      const latestState = resolveDateDistributionState({
-        dateStr: targetDate,
-        todayStr: getTodayDateString(),
-        dailyDrafts: updatedGroup?.dailyDrafts || {},
-        history,
-        masterCampaigns: sortOffersByPointsDesc(updatedGroup?.campaigns || []),
-        members: latestMembers,
-        legacyMatrix: updatedGroup?.matrix,
-      });
-      const nextStats = computeDistributionStats(
-        latestState.matrix,
-        latestState.campaigns,
-        latestMembers,
-        targetDate
-      );
-
-      setDashboardDate(targetDate);
-
-      await dispatchDistributionTelegram({
-        targetGroup: updatedGroup,
-        targetDate,
-        nextStats,
-        existingForDate,
-        isForceResend: false,
-        membersList: latestMembers,
-        campaignsList: latestState.campaigns,
-      });
-
-      return true;
     } finally {
       publishingRef.current = false;
       setIsPublishingDistribution(false);
@@ -1420,7 +1496,10 @@ export default function App() {
           configured: groupId === activeGroup?.id ? res.groupStatus.configured : prev.configured,
           byGroup: {
             ...(prev.byGroup || {}),
-            [groupId]: res.groupStatus,
+            [groupId]: {
+              ...(prev.byGroup?.[groupId] || {}),
+              ...res.groupStatus,
+            },
           },
         }));
       } else {
@@ -1454,7 +1533,10 @@ export default function App() {
           configured: groupId === activeGroup?.id ? res.groupStatus.configured : prev.configured,
           byGroup: {
             ...(prev.byGroup || {}),
-            [groupId]: res.groupStatus,
+            [groupId]: {
+              ...(prev.byGroup?.[groupId] || {}),
+              ...res.groupStatus,
+            },
           },
         }));
       } else {
@@ -2239,21 +2321,27 @@ export default function App() {
   const handleResetDefaults = async () => {
     if (!requireLeaderPermission()) return;
     await flushPendingCellEdits();
+    const targetGroupId = activeGroup?.id;
     const nextMatrix = createEmptyMatrix([], DEFAULT_MEMBERS);
-    const synced = await updateActiveGroup((g) => ({
-      ...g,
-      members: structuredClone(DEFAULT_MEMBERS),
-      campaigns: [],
-      customFolders: [],
-      settings: { ...DEFAULT_SETTINGS },
-      matrix: nextMatrix,
-      autoBackup: nextMatrix,
-    }));
+    const synced = await updateActiveGroup(
+      (g) => ({
+        ...g,
+        members: structuredClone(DEFAULT_MEMBERS),
+        campaigns: [],
+        customFolders: [],
+        settings: { ...DEFAULT_SETTINGS },
+        matrix: nextMatrix,
+        autoBackup: nextMatrix,
+        dailyDrafts: {},
+        completions: {},
+      }),
+      '',
+      { preserveLatestCompletions: false }
+    );
     if (!synced) return;
-    setAlternativesByGroup((prev) => ({
-      ...prev,
-      [activeGroup.id]: [],
-    }));
+    if (targetGroupId) {
+      pruneGroupScopedCaches(targetGroupId);
+    }
     messageApi.success(`Đã khôi phục cài đặt mặc định cho ${activeGroup.name}.`);
   };
 
@@ -2297,7 +2385,7 @@ export default function App() {
         onTabChange={setActiveTab}
         groups={groups}
         activeGroup={activeGroup}
-        onSelectGroup={setActiveGroupId}
+        onSelectGroup={handleSelectGroup}
         authSession={authSession}
         canEditActiveGroup={canEditActiveGroup}
         onOpenLogin={() => {
@@ -2425,6 +2513,7 @@ export default function App() {
               onBatchImportShiftSchedule={handleBatchImportShiftSchedule}
               onDeleteMember={handleDeleteMember}
               onNotify={notify}
+              onRequestReauth={() => requestTelegramReauth(null)}
             />
           )}
 
@@ -2436,7 +2525,7 @@ export default function App() {
               serverAuthGroupId={serverAuthGroupId}
               telegramConfigured={telegramStatus.defaultConfigured}
               telegramStatusByGroup={telegramStatus.byGroup}
-              onSelectGroup={setActiveGroupId}
+              onSelectGroup={handleSelectGroup}
               onCreateGroup={handleCreateGroup}
               onUpdateGroup={handleUpdateGroup}
               onDeleteGroup={handleDeleteGroup}

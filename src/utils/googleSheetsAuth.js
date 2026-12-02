@@ -1,5 +1,6 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup } from 'firebase/auth';
 import { auth } from '../firebase.js';
+import { getAuthRequestHeaders } from './telegramClient.js';
 
 export const SCOPES = ['https://www.googleapis.com/auth/spreadsheets.readonly'];
 
@@ -43,6 +44,82 @@ export async function signInWithGoogleSheets() {
     };
   } finally {
     isSigningIn = false;
+  }
+}
+
+export function classifyGoogleSignInError(err) {
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+
+  if (code.includes('popup-closed-by-user') || msg.includes('popup-closed-by-user')) {
+    return {
+      isPopupClosed: true,
+      message:
+        'Nếu Google báo lỗi 403 (chưa xác minh / chỉ người kiểm thử được phê duyệt): (1) Chủ app (hbkx22kx3@gmail.com) hãy thêm Gmail này vào Google Cloud Console → OAuth consent screen → Audience → Test users để đăng nhập trực tiếp; hoặc (2) Từ Google Sheets của sếp, bấm Tệp → Tải xuống → Microsoft Excel (.xlsx) rồi nạp ở tab "Tải file Excel (.xlsx / .csv)" (không cần sửa quyền file).',
+    };
+  }
+
+  if (
+    msg.includes('access_denied') ||
+    code.includes('access_denied') ||
+    msg.includes('unauthorized-domain') ||
+    code.includes('unauthorized-domain')
+  ) {
+    return {
+      isPopupClosed: false,
+      message:
+        'Tài khoản Google này chưa nằm trong danh sách Test users trên Google Cloud Console (lỗi 403 access_denied). Hãy nhờ chủ app (hbkx22kx3@gmail.com) thêm email này vào Google Cloud Console → OAuth consent screen → Audience → Test users, hoặc tải file dạng Excel (.xlsx) rồi chọn tab "Tải file Excel (.xlsx / .csv)" để nhập đủ các tab tháng.',
+    };
+  }
+
+  if (code.includes('popup-blocked') || msg.includes('popup-blocked')) {
+    return {
+      isPopupClosed: false,
+      message:
+        'Trình duyệt đang chặn cửa sổ đăng nhập Google. Hãy cho phép popup hoặc dán trực tiếp link Google Sheets đã bật "Bất kỳ ai có đường liên kết đều xem được".',
+    };
+  }
+
+  return {
+    isPopupClosed: false,
+    message: err instanceof Error ? err.message : 'Đăng nhập Google thất bại.',
+  };
+}
+
+export async function fetchPublicGoogleSpreadsheetFromServer(groupId, spreadsheetId, gid = null) {
+  try {
+    const res = await fetch('/api/sheets/fetch-public', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: getAuthRequestHeaders(),
+      body: JSON.stringify({
+        groupId,
+        spreadsheetId,
+        gid,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      format: data?.format || '',
+      base64: data?.base64 || '',
+      csvText: data?.csvText || '',
+      gid: data?.gid || '',
+      needsAccess: Boolean(data?.needsAccess),
+      error: data?.error || '',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      format: '',
+      base64: '',
+      csvText: '',
+      gid: '',
+      needsAccess: false,
+      error: 'Không thể kết nối máy chủ để tải link Google Sheets.',
+    };
   }
 }
 

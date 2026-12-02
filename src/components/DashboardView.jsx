@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Input, Modal, Table } from 'antd';
 import {
   Users,
@@ -166,13 +166,13 @@ export default function DashboardView({
     [recordMembers, focusedMemberId]
   );
 
-  const toggleFocusMember = (memberId) => {
+  const toggleFocusMember = useCallback((memberId) => {
     setFocusedMemberId((prev) => {
       const next = prev === memberId ? null : memberId;
       if (!next) setOnlyAssignedOffers(false);
       return next;
     });
-  };
+  }, []);
 
   const clearFocus = () => {
     setFocusedMemberId(null);
@@ -370,7 +370,8 @@ export default function DashboardView({
     },
   ];
 
-  const columns = [
+  const columns = useMemo(
+    () => [
     {
       title: 'ID',
       dataIndex: 'code',
@@ -561,7 +562,17 @@ export default function DashboardView({
         },
       };
     }),
-  ];
+  ],
+  [
+    focusedMember,
+    recordMatrix,
+    recordMembers,
+    selectedDate,
+    dateCompletions,
+    onToggleCompletion,
+    toggleFocusMember,
+  ]
+  );
 
   return (
     <div className="flex flex-col gap-5">

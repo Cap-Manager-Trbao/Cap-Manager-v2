@@ -7,7 +7,6 @@ import {
   shiftYearMonth,
   summarizeGroupMonth,
 } from '../utils/monthlyShiftSummary.js';
-import { exportMonthlyShiftSummaryToExcel } from '../utils/excelService.js';
 import { getTodayDateString } from '../utils/storage.js';
 
 export default function MonthlyShiftSummaryPanel({
@@ -34,15 +33,20 @@ export default function MonthlyShiftSummaryPanel({
     [members, selectedMonth, todayStr]
   );
 
-  const handleExportExcel = () => {
-    const res = exportMonthlyShiftSummaryToExcel({
-      summary,
-      groupName: activeGroup?.name || 'Nhóm',
-    });
-    if (!res.ok) {
-      onNotify?.('error', res.error || 'Không thể xuất file Excel.');
-    } else {
-      onNotify?.('success', `Đã xuất file Excel tổng kết tháng ${summary.monthLabel}.`);
+  const handleExportExcel = async () => {
+    try {
+      const { exportMonthlyShiftSummaryToExcel } = await import('../utils/excelService.js');
+      const res = exportMonthlyShiftSummaryToExcel({
+        summary,
+        groupName: activeGroup?.name || 'Nhóm',
+      });
+      if (!res.ok) {
+        onNotify?.('error', res.error || 'Không thể xuất file Excel.');
+      } else {
+        onNotify?.('success', `Đã xuất file Excel tổng kết tháng ${summary.monthLabel}.`);
+      }
+    } catch {
+      onNotify?.('error', 'Không thể tải module xuất Excel. Vui lòng thử lại.');
     }
   };
 
@@ -53,7 +57,8 @@ export default function MonthlyShiftSummaryPanel({
 
   const SHIFT_SHORT_MAP = { ca1: 'Ca1', ca2: 'Ca2', ca3: 'Ca3' };
 
-  const columns = [
+  const columns = useMemo(
+    () => [
     {
       title: 'STT',
       key: 'stt',
@@ -221,7 +226,9 @@ export default function MonthlyShiftSummaryPanel({
         </div>
       ),
     },
-  ];
+  ],
+  []
+  );
 
   return (
     <div className="flex flex-col gap-4">

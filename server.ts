@@ -18,7 +18,6 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  updateDoc,
   where,
 } from 'firebase/firestore';
 import { verifyPassword } from './src/utils/passwordCrypto.js';
@@ -45,9 +44,14 @@ import {
   formatTelegramCutoffNudgeMessage,
   formatTelegramDailySummaryMessage,
 } from './src/utils/telegramCommands.js';
-import { addDaysToIso } from './src/utils/storage.js';
 import { getSavedDistributionForDate } from './src/utils/dashboardSchedule.js';
 import { normalizeMatrix, sortOffersByPointsDesc } from './src/utils/capAlgorithm.js';
+import {
+  findDueScheduledJobsForGroup,
+  markScheduledJobCompletedInMemory,
+  pruneSchedulerMemoryForDate,
+  type SchedulerMemoryRecord,
+} from './src/server/schedulerHelpers.ts';
 import {
   answerAnalyticsWithGemini,
   auditDistributionWithGemini,
@@ -55,6 +59,11 @@ import {
   parseDistributionCommandWithGemini,
   parseOffersWithGemini,
 } from './src/server/geminiService.ts';
+import {
+  fetchPublicGoogleSpreadsheet,
+  isValidGoogleSheetGid,
+  isValidGoogleSpreadsheetId,
+} from './src/server/publicSheets.ts';
 
 function resolveCliPortAndHost(): { port: number; host: string } {
   const args = process.argv.slice(2);
@@ -619,7 +628,9 @@ async function sendTelegramPhoto(
     };
   }
 
-  const cleanBase64 = String(imageBase64 || '').replace(/^data:image\/png;base64,/, '').trim();
+  const cleanBase64 = String(imageBase64 || '')
+    .replace(/^data:image\/png;base64,/, '')
+    .replace(/\s+/g, '');
   if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
     return { ok: false, configured: true, error: 'Dữ liệu ảnh PNG không hợp lệ.' };
   }
@@ -680,27 +691,57 @@ async function sendTelegramPhoto(
     }
   };
 
+  const isFatalRecipientOrTokenError = (status: number, desc: unknown) => {
+    if (status === 401 || status === 403 || status === 404) return true;
+    if (typeof desc !== 'string') return false;
+    return /chat not found|bot was kicked|bot was blocked|user is deactivated|unauthorized|forbidden|group chat was upgraded|not enough rights|have no rights|CHAT_WRITE_FORBIDDEN/i.test(
+      desc
+    );
+  };
+
+  const attemptWithTransientRetry = async (mode: 'html' | 'plain' | 'short_plain' | 'no_caption') => {
+    try {
+      const first = await attemptPhoto(mode);
+      if (first.response.status >= 500) {
+        return await attemptPhoto(mode);
+      }
+      return first;
+    } catch {
+      return await attemptPhoto(mode);
+    }
+  };
+
   try {
-    let { response, data } = await attemptPhoto(cleanCaption ? 'html' : 'no_caption');
-    const isCaptionError = (desc: unknown) =>
-      typeof desc === 'string' &&
-      /parse entities|find end of the entity|can't parse|caption|utf-8|wrong http url|button_url_invalid/i.test(
-        desc
-      );
+    let { response, data } = await attemptWithTransientRetry(cleanCaption ? 'html' : 'no_caption');
 
-    if ((!response.ok || !data?.ok) && cleanCaption && isCaptionError(data?.description)) {
+    if (
+      (!response.ok || !data?.ok) &&
+      cleanCaption &&
+      response.status === 400 &&
+      !isFatalRecipientOrTokenError(response.status, data?.description)
+    ) {
       console.warn('[Telegram sendPhoto] HTML caption failed, retrying plain text:', data?.description);
-      ({ response, data } = await attemptPhoto('plain'));
+      ({ response, data } = await attemptWithTransientRetry('plain'));
     }
 
-    if ((!response.ok || !data?.ok) && cleanCaption && isCaptionError(data?.description)) {
+    if (
+      (!response.ok || !data?.ok) &&
+      cleanCaption &&
+      response.status === 400 &&
+      !isFatalRecipientOrTokenError(response.status, data?.description)
+    ) {
       console.warn('[Telegram sendPhoto] Plain caption failed, retrying shortened plain text:', data?.description);
-      ({ response, data } = await attemptPhoto('short_plain'));
+      ({ response, data } = await attemptWithTransientRetry('short_plain'));
     }
 
-    if ((!response.ok || !data?.ok) && cleanCaption && isCaptionError(data?.description)) {
+    if (
+      (!response.ok || !data?.ok) &&
+      cleanCaption &&
+      response.status === 400 &&
+      !isFatalRecipientOrTokenError(response.status, data?.description)
+    ) {
       console.warn('[Telegram sendPhoto] Short caption failed, retrying photo without caption:', data?.description);
-      ({ response, data } = await attemptPhoto('no_caption'));
+      ({ response, data } = await attemptWithTransientRetry('no_caption'));
     }
 
     if (!response.ok || !data?.ok) {
@@ -875,14 +916,37 @@ async function upsertGroupSchedulerState(
       updatedAt: serverTimestamp(),
     };
     await setDoc(doc(db, 'groupSchedulerState', cleanId), merged);
+    invalidateTelegramStatusCache();
   } catch (err) {
     console.warn(`[Telegram Scheduler] Không lưu được trạng thái scheduler cho ${cleanId}:`, err);
   }
 }
 
 const schedulerFailureCooldown = new Map<string, number>();
+const schedulerMemorySentMap = new Map<string, SchedulerMemoryRecord>();
 let schedulerRunInFlight = false;
 let lastThrottledSchedulerTriggerMs = 0;
+
+const TELEGRAM_STATUS_CACHE_TTL_MS = 15_000;
+let telegramStatusCache: {
+  fetchedAtMs: number;
+  byGroup: Record<
+    string,
+    {
+      configured: boolean;
+      source: string;
+      botUsername: string;
+      tokenMasked: string;
+      encryptedAtRest: boolean;
+      decryptError: boolean;
+      schedulerState: GroupSchedulerStateData;
+    }
+  >;
+} | null = null;
+
+function invalidateTelegramStatusCache(): void {
+  telegramStatusCache = null;
+}
 
 async function runScheduledTelegramJobs(): Promise<{
   checkedGroups: number;
@@ -893,7 +957,7 @@ async function runScheduledTelegramJobs(): Promise<{
   }
   schedulerRunInFlight = true;
   const { dateStr, hour, minute } = getVietnamDateTimeParts(new Date());
-  const nextDateStr = addDaysToIso(dateStr, 1);
+  pruneSchedulerMemoryForDate(schedulerMemorySentMap, dateStr);
   let checkedGroups = 0;
   let triggeredCount = 0;
 
@@ -917,111 +981,168 @@ async function runScheduledTelegramJobs(): Promise<{
       }
 
       checkedGroups += 1;
-      const schedState = await getGroupSchedulerState(groupId);
-      const botCfg = await resolveGroupTelegramConfig(groupId, groupName);
+
+      const due = findDueScheduledJobsForGroup({
+        groupId,
+        settings,
+        curHour: hour,
+        curMinute: minute,
+        dateStr,
+        catchUpMinutes: 5,
+        memorySentMap: schedulerMemorySentMap,
+      });
+
+      if (!due.runCutoffNudge && !due.runDailySummary) {
+        continue;
+      }
+
+      const [schedState, botCfg] = await Promise.all([
+        getGroupSchedulerState(groupId),
+        resolveGroupTelegramConfig(groupId, groupName),
+      ]);
 
       if (!botCfg.token) {
         continue;
       }
 
       const sentTimeLabel = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} VN`;
+      let cachedSavedRecord: Record<string, any> | null | undefined;
+      const loadEffectiveRecord = async () => {
+        if (cachedSavedRecord === undefined) {
+          cachedSavedRecord = await fetchGroupSavedDistributionForDate(groupId, dateStr);
+        }
+        return getEffectiveRecordForDate(groupData, cachedSavedRecord ?? null);
+      };
 
       // Job 2: Scheduled Pre-Cutoff Unfinished CAP Nudge
-      const nudgeTime = normalizeTimeHHMM(settings.telegramDeadlineReminderTime);
-      if (
-        nudgeTime &&
-        shouldRunScheduledJob({
-          targetHHMM: nudgeTime,
+      if (due.runCutoffNudge) {
+        const shouldSendNudge = shouldRunScheduledJob({
+          targetHHMM: due.nudgeTime,
           curHour: hour,
           curMinute: minute,
           dateStr,
           lastSentDate: schedState.lastCutoffNudgeDate,
           lastSentTargetTime: schedState.lastCutoffNudgeTargetTime,
           catchUpMinutes: 5,
-        })
-      ) {
-        const cooldownKey = `nudge:${groupId}:${dateStr}:${nudgeTime}`;
-        if (Date.now() >= (schedulerFailureCooldown.get(cooldownKey) || 0)) {
-          const saved = await fetchGroupSavedDistributionForDate(groupId, dateStr);
-          const eff = getEffectiveRecordForDate(groupData, saved);
-          if (eff.hasSavedRecord && eff.matrix) {
-            const nudgeText = formatTelegramCutoffNudgeMessage({
-              groupId,
-              groupName,
-              dateStr,
-              members: eff.members,
-              campaigns: eff.campaigns,
-              matrix: eff.matrix,
-              completionsForDate: (groupData.completions || {})[dateStr] || {},
-              appLink: buildDashboardShareLink(groupBaseUrl, groupId, dateStr),
-            });
-            if (nudgeText) {
-              const sendRes = await sendTelegramMessage(chatId, nudgeText, botCfg.token);
-              if (sendRes.ok) {
-                triggeredCount += 1;
+        });
+        if (!shouldSendNudge) {
+          markScheduledJobCompletedInMemory(
+            schedulerMemorySentMap,
+            groupId,
+            'cutoff',
+            dateStr,
+            due.nudgeTime
+          );
+        } else {
+          const cooldownKey = `nudge:${groupId}:${dateStr}:${due.nudgeTime}`;
+          if (Date.now() >= (schedulerFailureCooldown.get(cooldownKey) || 0)) {
+            const eff = await loadEffectiveRecord();
+            if (eff.hasSavedRecord && eff.matrix) {
+              const nudgeText = formatTelegramCutoffNudgeMessage({
+                groupId,
+                groupName,
+                dateStr,
+                members: eff.members,
+                campaigns: eff.campaigns,
+                matrix: eff.matrix,
+                completionsForDate: (groupData.completions || {})[dateStr] || {},
+                appLink: buildDashboardShareLink(groupBaseUrl, groupId, dateStr),
+              });
+              if (nudgeText) {
+                const sendRes = await sendTelegramMessage(chatId, nudgeText, botCfg.token);
+                if (sendRes.ok) {
+                  triggeredCount += 1;
+                  markScheduledJobCompletedInMemory(
+                    schedulerMemorySentMap,
+                    groupId,
+                    'cutoff',
+                    dateStr,
+                    due.nudgeTime
+                  );
+                  await upsertGroupSchedulerState(groupId, {
+                    lastCutoffNudgeDate: dateStr,
+                    lastCutoffNudgeTargetTime: due.nudgeTime,
+                    lastCutoffNudgeSentAt: sentTimeLabel,
+                  });
+                  console.info(
+                    `[Telegram Scheduler] Đã gửi nhắc CAP chưa xong (hẹn ${due.nudgeTime}, gửi lúc ${sentTimeLabel}) cho ${groupId}.`
+                  );
+                } else {
+                  schedulerFailureCooldown.set(cooldownKey, Date.now() + 5 * 60_000);
+                }
+              } else {
+                markScheduledJobCompletedInMemory(
+                  schedulerMemorySentMap,
+                  groupId,
+                  'cutoff',
+                  dateStr,
+                  due.nudgeTime
+                );
                 await upsertGroupSchedulerState(groupId, {
                   lastCutoffNudgeDate: dateStr,
-                  lastCutoffNudgeTargetTime: nudgeTime,
-                  lastCutoffNudgeSentAt: sentTimeLabel,
+                  lastCutoffNudgeTargetTime: due.nudgeTime,
+                  lastCutoffNudgeSentAt: `${sentTimeLabel} (đã xong 100%)`,
                 });
-                console.info(
-                  `[Telegram Scheduler] Đã gửi nhắc CAP chưa xong (hẹn ${nudgeTime}, gửi lúc ${sentTimeLabel}) cho ${groupId}.`
-                );
-              } else {
-                schedulerFailureCooldown.set(cooldownKey, Date.now() + 5 * 60_000);
               }
-            } else {
-              await upsertGroupSchedulerState(groupId, {
-                lastCutoffNudgeDate: dateStr,
-                lastCutoffNudgeTargetTime: nudgeTime,
-                lastCutoffNudgeSentAt: `${sentTimeLabel} (đã xong 100%)`,
-              });
             }
           }
         }
       }
 
       // Job 3: Scheduled End-of-Day Summary
-      const summaryTime = normalizeTimeHHMM(settings.telegramDailySummaryTime);
-      if (
-        summaryTime &&
-        shouldRunScheduledJob({
-          targetHHMM: summaryTime,
+      if (due.runDailySummary) {
+        const shouldSendSummary = shouldRunScheduledJob({
+          targetHHMM: due.summaryTime,
           curHour: hour,
           curMinute: minute,
           dateStr,
           lastSentDate: schedState.lastDailySummaryDate,
           lastSentTargetTime: schedState.lastDailySummaryTargetTime,
           catchUpMinutes: 5,
-        })
-      ) {
-        const cooldownKey = `summary:${groupId}:${dateStr}:${summaryTime}`;
-        if (Date.now() >= (schedulerFailureCooldown.get(cooldownKey) || 0)) {
-          const saved = await fetchGroupSavedDistributionForDate(groupId, dateStr);
-          const eff = getEffectiveRecordForDate(groupData, saved);
-          if (eff.hasSavedRecord && eff.matrix) {
-            const summaryText = formatTelegramDailySummaryMessage({
-              groupName,
-              dateStr,
-              members: eff.members,
-              campaigns: eff.campaigns,
-              matrix: eff.matrix,
-              completionsForDate: (groupData.completions || {})[dateStr] || {},
-            });
-            if (summaryText) {
-              const sendRes = await sendTelegramMessage(chatId, summaryText, botCfg.token);
-              if (sendRes.ok) {
-                triggeredCount += 1;
-                await upsertGroupSchedulerState(groupId, {
-                  lastDailySummaryDate: dateStr,
-                  lastDailySummaryTargetTime: summaryTime,
-                  lastDailySummarySentAt: sentTimeLabel,
-                });
-                console.info(
-                  `[Telegram Scheduler] Đã gửi tổng kết cuối ngày (hẹn ${summaryTime}, gửi lúc ${sentTimeLabel}) cho ${groupId}.`
-                );
-              } else {
-                schedulerFailureCooldown.set(cooldownKey, Date.now() + 5 * 60_000);
+        });
+        if (!shouldSendSummary) {
+          markScheduledJobCompletedInMemory(
+            schedulerMemorySentMap,
+            groupId,
+            'summary',
+            dateStr,
+            due.summaryTime
+          );
+        } else {
+          const cooldownKey = `summary:${groupId}:${dateStr}:${due.summaryTime}`;
+          if (Date.now() >= (schedulerFailureCooldown.get(cooldownKey) || 0)) {
+            const eff = await loadEffectiveRecord();
+            if (eff.hasSavedRecord && eff.matrix) {
+              const summaryText = formatTelegramDailySummaryMessage({
+                groupName,
+                dateStr,
+                members: eff.members,
+                campaigns: eff.campaigns,
+                matrix: eff.matrix,
+                completionsForDate: (groupData.completions || {})[dateStr] || {},
+              });
+              if (summaryText) {
+                const sendRes = await sendTelegramMessage(chatId, summaryText, botCfg.token);
+                if (sendRes.ok) {
+                  triggeredCount += 1;
+                  markScheduledJobCompletedInMemory(
+                    schedulerMemorySentMap,
+                    groupId,
+                    'summary',
+                    dateStr,
+                    due.summaryTime
+                  );
+                  await upsertGroupSchedulerState(groupId, {
+                    lastDailySummaryDate: dateStr,
+                    lastDailySummaryTargetTime: due.summaryTime,
+                    lastDailySummarySentAt: sentTimeLabel,
+                  });
+                  console.info(
+                    `[Telegram Scheduler] Đã gửi tổng kết cuối ngày (hẹn ${due.summaryTime}, gửi lúc ${sentTimeLabel}) cho ${groupId}.`
+                  );
+                } else {
+                  schedulerFailureCooldown.set(cooldownKey, Date.now() + 5 * 60_000);
+                }
               }
             }
           }
@@ -1118,7 +1239,7 @@ async function startServer(): Promise<void> {
     const defaultConfigured = Boolean(getGlobalTelegramBotToken());
     const encryptionEnvConfigured = Boolean(getTelegramEncryptionKey());
 
-    const byGroup: Record<
+    let byGroup: Record<
       string,
       {
         configured: boolean;
@@ -1131,32 +1252,38 @@ async function startServer(): Promise<void> {
       }
     > = {};
 
-    try {
-      const groupsSnap = await getDocs(
-        query(collection(db, 'groups'), where('visibility', '==', 'shared'))
-      );
-      await Promise.all(
-        groupsSnap.docs.map(async (gDoc) => {
-          const data = gDoc.data();
-          const gid = String(data.id || gDoc.id);
-          const gName = String(data.name || gid);
-          const [resolved, schedState] = await Promise.all([
-            resolveGroupTelegramConfig(gid, gName),
-            getGroupSchedulerState(gid),
-          ]);
-          byGroup[gid] = {
-            configured: resolved.configured,
-            source: String(resolved.source || 'none'),
-            botUsername: resolved.botUsername || '',
-            tokenMasked: resolved.tokenMasked,
-            encryptedAtRest: resolved.encryptedAtRest,
-            decryptError: resolved.decryptError,
-            schedulerState: schedState,
-          };
-        })
-      );
-    } catch {
-      // ignore transient status lookup errors
+    const nowMs = Date.now();
+    if (telegramStatusCache && nowMs - telegramStatusCache.fetchedAtMs < TELEGRAM_STATUS_CACHE_TTL_MS) {
+      byGroup = telegramStatusCache.byGroup;
+    } else {
+      try {
+        const groupsSnap = await getDocs(
+          query(collection(db, 'groups'), where('visibility', '==', 'shared'))
+        );
+        await Promise.all(
+          groupsSnap.docs.map(async (gDoc) => {
+            const data = gDoc.data();
+            const gid = String(data.id || gDoc.id);
+            const gName = String(data.name || gid);
+            const [resolved, schedState] = await Promise.all([
+              resolveGroupTelegramConfig(gid, gName),
+              getGroupSchedulerState(gid),
+            ]);
+            byGroup[gid] = {
+              configured: resolved.configured,
+              source: String(resolved.source || 'none'),
+              botUsername: resolved.botUsername || '',
+              tokenMasked: resolved.tokenMasked,
+              encryptedAtRest: resolved.encryptedAtRest,
+              decryptError: resolved.decryptError,
+              schedulerState: schedState,
+            };
+          })
+        );
+        telegramStatusCache = { fetchedAtMs: nowMs, byGroup };
+      } catch {
+        // ignore transient status lookup errors
+      }
     }
 
     const activeStatus = requestedGroupId ? byGroup[requestedGroupId] : null;
@@ -1254,6 +1381,8 @@ async function startServer(): Promise<void> {
         encrypted: stored.encrypted,
         updatedAt: serverTimestamp(),
       });
+      invalidateTelegramStatusCache();
+      const schedulerState = await getGroupSchedulerState(groupId);
 
       res.json({
         ok: true,
@@ -1267,6 +1396,7 @@ async function startServer(): Promise<void> {
           tokenMasked,
           encryptedAtRest: stored.encrypted,
           decryptError: false,
+          schedulerState,
         },
       });
     } catch (err) {
@@ -1314,7 +1444,11 @@ async function startServer(): Promise<void> {
 
     try {
       await deleteDoc(doc(db, 'groupTelegramBots', groupId));
-      const fallbackStatus = await resolveGroupTelegramConfig(groupId, groupDoc.name || groupId);
+      invalidateTelegramStatusCache();
+      const [fallbackStatus, schedulerState] = await Promise.all([
+        resolveGroupTelegramConfig(groupId, groupDoc.name || groupId),
+        getGroupSchedulerState(groupId),
+      ]);
       res.json({
         ok: true,
         groupStatus: {
@@ -1324,6 +1458,7 @@ async function startServer(): Promise<void> {
           tokenMasked: fallbackStatus.tokenMasked,
           encryptedAtRest: fallbackStatus.encryptedAtRest,
           decryptError: fallbackStatus.decryptError,
+          schedulerState,
         },
       });
     } catch (err) {
@@ -1550,6 +1685,49 @@ async function startServer(): Promise<void> {
       });
     }
     res.status(result.ok || !result.configured ? 200 : 400).json(result);
+  });
+
+  app.post('/api/sheets/fetch-public', async (req: Request, res: Response) => {
+    const session = getAuthenticatedSession(req);
+    const groupId = String(req.body?.groupId || '').trim();
+    const spreadsheetId = String(req.body?.spreadsheetId || '').trim();
+    const gid = req.body?.gid ?? null;
+
+    if (!session) {
+      res.status(401).json({
+        ok: false,
+        error: 'Phiên đăng nhập Leader trên máy chủ đã hết hạn. Vui lòng xác nhận lại mật khẩu Leader.',
+      });
+      return;
+    }
+    if (!groupId || session.groupId !== groupId) {
+      res.status(403).json({
+        ok: false,
+        error: 'Chỉ Leader của nhóm này mới được tải lịch từ Google Sheets.',
+      });
+      return;
+    }
+    if (!checkRateLimit(`sheets-public:${groupId}`, 20, 60_000)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Tải Google Sheets quá nhanh. Vui lòng đợi ít giây rồi thử lại.',
+      });
+      return;
+    }
+    if (!isValidGoogleSpreadsheetId(spreadsheetId) || !isValidGoogleSheetGid(gid)) {
+      res.status(400).json({
+        ok: false,
+        error: 'Link hoặc ID Google Sheets không hợp lệ.',
+      });
+      return;
+    }
+
+    const result = await fetchPublicGoogleSpreadsheet(spreadsheetId, gid);
+    if (!result.ok) {
+      res.status(result.needsAccess ? 403 : 400).json(result);
+      return;
+    }
+    res.json(result);
   });
 
   // Protected Server-Side AI Proxy Endpoints (/api/ai/*)

@@ -4,6 +4,7 @@ import {
   buildDashboardShareLink,
   computeDistributionDiff,
   computeDistributionMatrixHash,
+  computeDistributionVisualHash,
   DEFAULT_PUBLIC_APP_URL,
   extractOfferNameCode,
   formatTelegramDiffMessage,
@@ -15,6 +16,7 @@ import {
   getDefaultBotLabel,
   getDefaultTelegramTemplates,
   getVietnamDateTimeParts,
+  hasDistributionVisualChanges,
   isPrivateAiStudioUrl,
   isValidTelegramChatId,
   normalizeTimeHHMM,
@@ -765,5 +767,91 @@ test('formatTelegramPhotoCaption preserves valid UTF-16 surrogates, HTML tags, a
   assert.ok(truncated.length <= 16);
   assert.equal(hasLoneSurrogate(truncated), false);
   assert.equal((truncated.match(/<b>/g) || []).length, (truncated.match(/<\/b>/g) || []).length);
+});
+
+test('computeDistributionVisualHash & hasDistributionVisualChanges detect offer metadata and member shift edits even without cell count changes', () => {
+  const members = [
+    { id: 'm1', name: 'An', active: true, shifts: ['ca2'], shiftSchedule: { '2026-12-02': ['ca2'] } },
+    { id: 'm2', name: 'Bình', active: true, shifts: ['ca3'], shiftSchedule: { '2026-12-02': ['ca3'] } },
+  ];
+  const campaigns = [
+    { id: 'c1', name: '21997905 - Offer A', capHour: '14:00', pointsPerCap: 25, totalCap: 4 },
+  ];
+  const matrix = { c1: { m1: 2, m2: 2 } };
+
+  const baseHash = computeDistributionVisualHash({
+    dateStr: '2026-12-02',
+    campaigns,
+    members,
+    matrix,
+  });
+
+  // Changing offer capHour or pointsPerCap alters visual hash
+  const capHourChangedHash = computeDistributionVisualHash({
+    dateStr: '2026-12-02',
+    campaigns: [{ ...campaigns[0], capHour: '19:00' }],
+    members,
+    matrix,
+  });
+  assert.notEqual(capHourChangedHash, baseHash);
+
+  // Changing member shiftSchedule alters visual hash
+  const shiftChangedMembers = [
+    { ...members[0], shiftSchedule: { '2026-12-02': ['ca2', 'ca3'] } },
+    members[1],
+  ];
+  assert.equal(
+    hasDistributionVisualChanges(
+      { date: '2026-12-02', campaigns, members, matrix },
+      { campaigns, members: shiftChangedMembers, matrix },
+      '2026-12-02'
+    ),
+    true
+  );
+
+  // Identical state keeps visual hash & hasDistributionVisualChanges=false
+  assert.equal(
+    hasDistributionVisualChanges(
+      { date: '2026-12-02', campaigns, members, matrix },
+      { campaigns, members, matrix },
+      '2026-12-02'
+    ),
+    false
+  );
+});
+
+test('renderCustomTelegramTemplate & formatTelegramPhotoCaption flatten nested bold tags around {changes} and handle metadata-only updates', () => {
+  const captionWithBoldChanges = formatTelegramPhotoCaption({
+    groupId: 'group-2',
+    groupName: 'Nhóm 2',
+    dateStr: '2026-12-02',
+    stats: { assignedTotalCap: 10, assignedTotalPoints: 300 },
+    diffs: [{ memberName: 'An', delta: 1, offerCode: '2199' }],
+    isUpdate: true,
+    appLink: 'https://cap-manager-v2.onrender.com/?groupId=group-2&date=2026-12-02',
+    customTemplate: '**Cập nhật CAP**\n**{changes}**',
+  });
+
+  assert.ok(captionWithBoldChanges.length <= 1020);
+  // Must have balanced <b> tags and ZERO nested <b><b>
+  assert.doesNotMatch(captionWithBoldChanges, /<b>(?:(?!<\/b>).)*<b>/);
+  assert.equal(
+    (captionWithBoldChanges.match(/<b>/g) || []).length,
+    (captionWithBoldChanges.match(/<\/b>/g) || []).length
+  );
+  assert.match(captionWithBoldChanges, /<code>2199<\/code>/);
+
+  // Metadata-only update (isUpdate=true, diffs=[]) falls back to clear summary caption
+  const metadataUpdateCaption = formatTelegramPhotoCaption({
+    groupId: 'group-1',
+    groupName: 'Nhóm 1',
+    dateStr: '2026-12-02',
+    stats: { assignedTotalCap: 12, assignedTotalPoints: 400 },
+    diffs: [],
+    isUpdate: true,
+    appLink: 'https://cap-manager-v2.onrender.com/?groupId=group-1&date=2026-12-02',
+  });
+  assert.match(metadataUpdateCaption, /cập nhật lại bảng chia mới/);
+  assert.ok(metadataUpdateCaption.length <= 1020);
 });
 

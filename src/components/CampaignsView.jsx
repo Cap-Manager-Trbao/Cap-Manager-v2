@@ -595,7 +595,8 @@ export default function CampaignsView({
     onNotify('success', `AI đã cập nhật ${updatedCount} offer và thêm mới ${addedCount} offer.`);
   };
 
-  const columns = [
+  const columns = useMemo(
+    () => [
     {
       title: 'ID',
       dataIndex: 'code',
@@ -758,7 +759,9 @@ export default function CampaignsView({
           <span className="text-xs text-slate-400 dark:text-slate-500">Chỉ xem</span>
         ),
     },
-  ];
+  ],
+  [canEdit, onDeleteCampaign]
+  );
 
   const flatColumns = useMemo(
     () => [
