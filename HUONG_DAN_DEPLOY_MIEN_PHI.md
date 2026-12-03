@@ -1,6 +1,6 @@
 # Hướng dẫn Deploy CAP Manager 100% Miễn phí (Không cần thẻ / Cloud Billing)
 
-Ứng dụng giữ nguyên **toàn bộ tính năng** (Bot Telegram + Lịch nhắc tự động + Gemini AI + Firebase Firestore + Đăng nhập Google Sheets) và đã cấu hình sẵn để chạy trên **Render Free** hoặc **Koyeb Free**.
+Ứng dụng giữ nguyên **toàn bộ tính năng** (Bot Telegram + Lịch nhắc tự động + Firebase Firestore + Đăng nhập Google Sheets) và đã cấu hình sẵn để chạy trên **Render Free** hoặc **Koyeb Free**.
 
 ---
 
@@ -12,15 +12,14 @@
 
 2. **Tạo Web Service trên Render**
    - Đăng nhập https://render.com bằng GitHub.
-   - Chọn **New +** → **Blueprint** (tự động đọc file `render.yaml` đã cấu hình sẵn `plan: free`, `region: oregon`, `Node 22`, `build`, `start`, `/healthz`), hoặc chọn **New +** → **Web Service** với thông số:
-     - **Region:** Chọn **Oregon (US West)** hoặc **Ohio (US East)** *(tránh Singapore/Frankfurt nếu dùng tính năng AI vì Google Gemini API có thể báo lỗi `User location is not supported`)*
-     - **Build Command:** `npm install --legacy-peer-deps && npm run build`
-     - **Start Command:** `npm start`
-     - **Instance Type:** `Free`
-     - **Health Check Path:** `/healthz`
+   - Chọn **New +** → **Blueprint** (tự động đọc file `render.yaml` đã cấu hình sẵn `plan: free`, `region: singapore`, `Node 22`, `build`, `start`, `/healthz`), hoặc chọn **New +** → **Web Service** với thông số:
+     - **Region:** Chọn **Singapore (Southeast Asia)** (hoặc gần Việt Nam để tốc độ nhanh)
+    - **Build Command:** `npm install --legacy-peer-deps && npm run build`
+    - **Start Command:** `npm start`
+    - **Instance Type:** `Free`
+    - **Health Check Path:** `/healthz`
 
 3. **Điền biến môi trường (Environment Variables) trên Render**
-   - `GEMINI_API_KEY`: API key lấy miễn phí tại Google AI Studio (https://aistudio.google.com/apikey) — dùng cho tính năng AI.
    - `TELEGRAM_BOT_TOKEN` *(tuỳ chọn)*: Token bot từ `@BotFather` (hoặc có thể nhập trực tiếp Bot Token riêng từng nhóm trong giao diện Leader).
    - `SESSION_SECRET`: Đã tự tạo nếu dùng `render.yaml` (nếu tạo tay hãy điền 1 chuỗi ngẫu nhiên dài >= 32 ký tự để không bị đăng xuất khi server khởi động lại).
    - `CRON_SECRET` *(tuỳ chọn)*: Chuỗi bảo vệ nếu dùng dịch vụ cron miễn phí đánh thức bot.
@@ -35,7 +34,7 @@
    - **Run command:** `npm start`
    - **Port:** `3000` (hoặc biến `PORT` mặc định của Koyeb)
    - **Health check path:** `/healthz`
-3. Thêm các biến môi trường `NODE_ENV=production`, `GEMINI_API_KEY`, `SESSION_SECRET` (và `TELEGRAM_BOT_TOKEN` nếu dùng).
+3. Thêm các biến môi trường `NODE_ENV=production`, `SESSION_SECRET` (và `TELEGRAM_BOT_TOKEN` nếu dùng).
 
 ---
 

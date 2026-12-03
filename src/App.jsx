@@ -52,7 +52,6 @@ import {
   isValidTelegramChatId,
   resolveAppBaseUrl,
 } from './utils/telegramMessages.js';
-import { applyAiDistributionDirectives } from './utils/aiHelpers.js';
 import {
   renderCapTableCompactFallbackBase64,
   renderCapTablePngBase64,
@@ -174,7 +173,6 @@ export default function App() {
     configured: false,
     defaultConfigured: false,
     encryptionEnvConfigured: false,
-    aiConfigured: false,
     publicBaseUrl: '',
     byGroup: {},
     serverDateVN: '',
@@ -269,7 +267,6 @@ export default function App() {
         configured: status.configured,
         defaultConfigured: status.defaultConfigured,
         encryptionEnvConfigured: status.encryptionEnvConfigured,
-        aiConfigured: Boolean(status.aiConfigured),
         publicBaseUrl: status.publicBaseUrl || '',
         byGroup: status.byGroup || {},
         serverDateVN: status.serverDateVN || '',
@@ -511,7 +508,6 @@ export default function App() {
       configured: status.configured,
       defaultConfigured: status.defaultConfigured,
       encryptionEnvConfigured: status.encryptionEnvConfigured,
-      aiConfigured: Boolean(status.aiConfigured),
       publicBaseUrl: status.publicBaseUrl || '',
       byGroup: status.byGroup || {},
       serverDateVN: status.serverDateVN || '',
@@ -1273,7 +1269,8 @@ export default function App() {
     }
 
     const shareBaseUrl = resolveAppBaseUrl({
-      configuredPublicUrl: groupSettings.publicAppUrl || DEFAULT_PUBLIC_APP_URL,
+      configuredPublicUrl:
+        groupSettings.publicAppUrl || telegramStatus.publicBaseUrl || DEFAULT_PUBLIC_APP_URL,
       clientOrigin: typeof window !== 'undefined' ? window.location.origin : '',
       env: telegramStatus.publicBaseUrl ? { APP_URL: telegramStatus.publicBaseUrl } : {},
     });
@@ -1902,60 +1899,6 @@ export default function App() {
     messageApi.info('Đã mở khóa tất cả ô CAP đã ghim.');
   };
 
-  const handleApplyAiDirectives = async (directives) => {
-    if (!requireLeaderPermission()) {
-      return { ok: false, error: 'Cần đăng nhập Leader để điều chỉnh bảng chia CAP.' };
-    }
-    await flushPendingCellEdits();
-    const targetDate = distributionDate || getTodayDateString();
-    const groupLocked = lockedCellsByGroup[currentLockKey] || {};
-    const nextSeed = seedCounter + 313;
-    setSeedCounter(nextSeed);
-
-    const res = applyAiDistributionDirectives(directives, {
-      members,
-      campaigns,
-      baseMatrix: matrix,
-      lockedCells: groupLocked,
-      settings,
-      dateStr: targetDate,
-      rolloverOffsets: rolloverInfo.offsetsByMemberId,
-      seed: nextSeed,
-    });
-
-    if (!res.ok) {
-      messageApi.error(res.error || 'Không thể áp dụng điều chỉnh AI.');
-      return { ok: false, error: res.error };
-    }
-
-    setLockedCellsByGroup((prev) => ({
-      ...prev,
-      [currentLockKey]: res.lockedCells || groupLocked,
-    }));
-
-    const synced = await updateActiveGroup(
-      (g) => applyDateDraftUpdate(g, targetDate, campaigns, res.matrix),
-      '',
-      { preserveLatestMembers: true }
-    );
-    if (!synced) {
-      return { ok: false, error: 'Không thể đồng bộ bảng chia CAP sau khi AI điều chỉnh.' };
-    }
-
-    setAlternativesByGroup((prev) => ({
-      ...prev,
-      [currentAlternativesKey]: res.alternatives || [],
-    }));
-
-    messageApi.success(`AI đã điều chỉnh: ${res.appliedSummary}`);
-    return {
-      ok: true,
-      appliedSummary: res.appliedSummary,
-      memberDiffs: res.memberDiffs || [],
-      stats: res.stats,
-    };
-  };
-
   const handleExportRecordToExcel = async (record) => {
     if (!record) {
       messageApi.warning('Chưa có bảng chia CAP được lưu cho ngày này để xuất Excel.');
@@ -2509,7 +2452,6 @@ export default function App() {
             onNavigate={setActiveTab}
             onExportRecord={handleExportRecordToExcel}
             onNotify={notify}
-            onRequestReauth={() => requestTelegramReauth(null)}
           />
         )}
 
@@ -2556,8 +2498,6 @@ export default function App() {
               onToggleLockCell={handleToggleLockCell}
               onUnlockAllCells={handleUnlockAllCells}
               rolloverInfo={rolloverInfo}
-              onApplyAiDirectives={handleApplyAiDirectives}
-              onRequestReauth={() => requestTelegramReauth(null)}
               onNavigateMembers={() => setActiveTab('members')}
               onNotify={notify}
             />
@@ -2583,7 +2523,6 @@ export default function App() {
               onMoveOffersToFolder={handleMoveOffersToFolder}
               onDeleteFolder={handleDeleteOfferFolder}
               onNotify={notify}
-              onRequestReauth={() => requestTelegramReauth(null)}
             />
           )}
 

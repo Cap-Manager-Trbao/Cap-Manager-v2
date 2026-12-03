@@ -3,7 +3,7 @@ services:
     name: cap-manager
     runtime: node
     plan: free
-    region: oregon
+    region: singapore
     buildCommand: npm install --legacy-peer-deps && npm run build
     startCommand: npm start
     healthCheckPath: /healthz
@@ -14,8 +14,6 @@ services:
         value: 22.20.0
       - key: SESSION_SECRET
         generateValue: true
-      - key: GEMINI_API_KEY
-        sync: false
       - key: TELEGRAM_BOT_TOKEN
         sync: false
       - key: TELEGRAM_ENCRYPTION_KEY

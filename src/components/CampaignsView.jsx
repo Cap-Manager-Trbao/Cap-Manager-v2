@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Button,
@@ -18,9 +18,6 @@ import {
   Search,
   Clock,
   KeyRound,
-  Sparkles,
-  ImagePlus,
-  X,
   Eye,
   EyeOff,
   Folder,
@@ -43,15 +40,12 @@ import {
   sanitizeCustomFolders,
   sanitizeFolderGroupName,
 } from '../utils/offerGrouping.js';
-import { normalizeAiParsedOffers } from '../utils/aiHelpers.js';
-import { aiParseOffers } from '../utils/aiClient.js';
 import { createId } from '../utils/storage.js';
 
 export default function CampaignsView({
   activeGroup,
   canEdit,
   onOpenLogin,
-  onRequestReauth,
   campaigns,
   customFolders = [],
   members,
@@ -78,21 +72,11 @@ export default function CampaignsView({
   const [folderSaving, setFolderSaving] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingOffer, setEditingOffer] = useState(null);
-  const [aiModalOpen, setAiModalOpen] = useState(false);
-  const [aiInputText, setAiInputText] = useState('');
-  const [aiImageDataUrl, setAiImageDataUrl] = useState('');
-  const [aiImageMime, setAiImageMime] = useState('image/png');
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState('');
-  const [aiSummary, setAiSummary] = useState('');
-  const [aiExtractedOffers, setAiExtractedOffers] = useState([]);
-  const [aiSelectedRowIds, setAiSelectedRowIds] = useState([]);
   const [selectedRowKeys, setSelectedRowKeys] = useState([]);
   const [bulkHourModalOpen, setBulkHourModalOpen] = useState(false);
   const [bulkOpenHour, setBulkOpenHour] = useState('');
   const [bulkCapHour, setBulkCapHour] = useState('10h');
   const [form] = Form.useForm();
-  const aiImageInputRef = useRef(null);
 
   useEffect(() => {
     setExpandedFolders({});
@@ -490,111 +474,6 @@ export default function CampaignsView({
     );
   };
 
-  const readImageFileToDataUrl = (file) => {
-    if (!file || !file.type?.startsWith('image/')) {
-      onNotify('warning', 'Vui lòng chọn tệp hình ảnh (PNG, JPG, WebP).');
-      return;
-    }
-    if (file.size > 3.5 * 1024 * 1024) {
-      onNotify('warning', 'Ảnh vượt quá giới hạn 3.5MB. Vui lòng cắt nhỏ hoặc nén nhẹ trước.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setAiImageDataUrl(String(reader.result || ''));
-      setAiImageMime(file.type || 'image/png');
-      setAiError('');
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleAiPasteEvent = (e) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    for (const item of items) {
-      if (item.type && item.type.startsWith('image/')) {
-        const blob = item.getAsFile();
-        if (blob) {
-          e.preventDefault();
-          readImageFileToDataUrl(blob);
-          return;
-        }
-      }
-    }
-  };
-
-  const handleRunAiExtract = async () => {
-    if (!activeGroup?.id) return;
-    if (!aiInputText.trim() && !aiImageDataUrl) {
-      setAiError('Vui lòng dán tin nhắn giao kèo hoặc tải/dán ảnh bảng Offer trước khi phân tích.');
-      return;
-    }
-    setAiLoading(true);
-    setAiError('');
-    setAiSummary('');
-    try {
-      const res = await aiParseOffers({
-        groupId: activeGroup.id,
-        text: aiInputText,
-        imageBase64: aiImageDataUrl,
-        mimeType: aiImageMime,
-        existingOffers: campaigns.map((c) => ({
-          code: c.code,
-          name: c.name,
-          openHour: c.openHour || getOfferOpenHour(c),
-          capHour: c.capHour,
-          pointsPerCap: c.pointsPerCap,
-        })),
-      });
-      if (!res.ok) {
-        if (res.status === 401) {
-          onRequestReauth?.();
-        }
-        setAiError(res.error || 'AI không thể phân tích dữ liệu Offer.');
-        return;
-      }
-
-      const normalized = normalizeAiParsedOffers(res.data?.offers || [], campaigns);
-      if (normalized.offers.length === 0) {
-        setAiError('AI chưa trích xuất được Offer nào từ nội dung trên. Hãy bổ sung rõ hơn mã Offer và số CAP.');
-        setAiExtractedOffers([]);
-        setAiSelectedRowIds([]);
-        return;
-      }
-
-      setAiSummary(String(res.data?.summary || ''));
-      setAiExtractedOffers(normalized.offers);
-      setAiSelectedRowIds(normalized.offers.map((o) => o.id));
-    } finally {
-      setAiLoading(false);
-    }
-  };
-
-  const handleApplyAiExtracted = async (mode) => {
-    const picked = aiExtractedOffers
-      .filter((o) => aiSelectedRowIds.includes(o.id))
-      .map(({ isExistingMatch, ...rest }) => rest);
-    if (picked.length === 0) {
-      onNotify('warning', 'Vui lòng tích chọn ít nhất 1 Offer để lưu.');
-      return;
-    }
-
-    if (mode === 'replace') {
-      const { merged } = mergeOffersByCode([], picked);
-      const ok = await onReplaceCampaigns(sortOffersByPointsDesc(merged));
-      if (!ok) return;
-      setAiModalOpen(false);
-      onNotify('success', `Đã thay thế toàn bộ bằng ${merged.length} offer từ AI.`);
-      return;
-    }
-
-    const { merged, updatedCount, addedCount } = mergeOffersByCode(campaigns, picked);
-    const ok = await onReplaceCampaigns(sortOffersByPointsDesc(merged));
-    if (!ok) return;
-    setAiModalOpen(false);
-    onNotify('success', `AI đã cập nhật ${updatedCount} offer và thêm mới ${addedCount} offer.`);
-  };
-
   const columns = useMemo(
     () => [
     {
@@ -822,19 +701,6 @@ export default function CampaignsView({
                 className="whitespace-nowrap shrink-0"
               >
                 Tạo thư mục
-              </Button>
-              <Button
-                icon={<Sparkles className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />}
-                onClick={() => {
-                  setAiError('');
-                  setAiSummary('');
-                  setAiExtractedOffers([]);
-                  setAiSelectedRowIds([]);
-                  setAiModalOpen(true);
-                }}
-                className="whitespace-nowrap shrink-0"
-              >
-                AI Nhập từ Ảnh / Tin nhắn
               </Button>
               <Button
                 type="primary"
@@ -1588,262 +1454,6 @@ export default function CampaignsView({
               ))}
             </div>
           </div>
-        </div>
-      </Modal>
-
-      {/* AI Offer Extraction Modal */}
-      <Modal
-        title="AI Trích xuất Offer từ Ảnh & Tin nhắn tiếng Việt"
-        open={aiModalOpen}
-        onCancel={() => setAiModalOpen(false)}
-        width={860}
-        footer={[
-          <Button key="cancel" onClick={() => setAiModalOpen(false)}>
-            Đóng
-          </Button>,
-          <Button
-            key="replace"
-            danger
-            disabled={aiSelectedRowIds.length === 0 || aiLoading}
-            onClick={() => handleApplyAiExtracted('replace')}
-          >
-            Thay thế toàn bộ ({aiSelectedRowIds.length})
-          </Button>,
-          <Button
-            key="merge"
-            type="primary"
-            disabled={aiSelectedRowIds.length === 0 || aiLoading}
-            onClick={() => handleApplyAiExtracted('merge')}
-          >
-            Cập nhật &amp; Thêm mới ({aiSelectedRowIds.length})
-          </Button>,
-        ]}
-      >
-        <div className="flex flex-col gap-3.5 py-1" onPaste={handleAiPasteEvent}>
-          <input
-            ref={aiImageInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (f) readImageFileToDataUrl(f);
-            }}
-          />
-
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 m-0">
-            Dán trực tiếp tin nhắn giao kèo bằng tiếng Việt và/hoặc dán ảnh (<kbd className="px-1 py-0.5 bg-slate-100 dark:bg-slate-800 rounded border border-slate-300 dark:border-slate-600 text-[11px]">Ctrl+V</kbd>) hoặc chọn ảnh chụp bảng Offer để AI tự tách mã, số CAP, điểm và điều kiện cho bạn kiểm tra trước khi lưu.
-          </p>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="md:col-span-2 flex flex-col gap-1.5">
-              <label htmlFor="ai-offer-text-input" className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                Tin nhắn / mô tả Offer (không bắt buộc nếu có ảnh)
-              </label>
-              <Input.TextArea
-                id="ai-offer-text-input"
-                rows={5}
-                value={aiInputText}
-                onChange={(e) => setAiInputText(e.target.value)}
-                placeholder="Ví dụ: Nay chạy 1769 8 cap 35p giờ 10h; thêm con 936 6 cap 25p chốt 23h, không cho newbie..."
-                className="text-xs"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-200">Ảnh chụp bảng Offer</span>
-              {aiImageDataUrl ? (
-                <div className="relative rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-1.5 flex flex-col items-center gap-1.5">
-                  <img
-                    src={aiImageDataUrl}
-                    alt="Ảnh bảng Offer"
-                    className="max-h-28 w-auto rounded object-contain"
-                  />
-                  <Button
-                    size="small"
-                    danger
-                    type="text"
-                    icon={<X className="w-3.5 h-3.5" />}
-                    onClick={() => setAiImageDataUrl('')}
-                  >
-                    Bỏ ảnh
-                  </Button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => aiImageInputRef.current?.click()}
-                  className="h-full min-h-[112px] rounded-lg border border-dashed border-slate-300 dark:border-slate-600 hover:border-[#2563EB] dark:hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-950/40 bg-slate-50 dark:bg-slate-800/60 flex flex-col items-center justify-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer transition-colors p-3 text-center"
-                >
-                  <ImagePlus className="w-5 h-5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
-                  <span className="font-medium">Chọn ảnh hoặc Ctrl+V</span>
-                  <span className="text-[11px] text-slate-400 dark:text-slate-500">PNG / JPG / WebP (&le; 3.5MB)</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
-            <Button
-              type="primary"
-              icon={<Sparkles className="w-4 h-4" />}
-              loading={aiLoading}
-              onClick={handleRunAiExtract}
-            >
-              Phân tích bằng AI
-            </Button>
-            {aiSummary && (
-              <span className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">{aiSummary}</span>
-            )}
-          </div>
-
-          {aiError && <Alert type="error" showIcon title={aiError} />}
-
-          {aiExtractedOffers.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <div className="text-xs text-slate-600 dark:text-slate-300 font-tabular">
-                AI nhận diện <strong className="text-slate-900 dark:text-slate-100">{aiExtractedOffers.length}</strong> offer — kiểm tra và chỉnh lại nhanh nếu cần trước khi lưu:
-              </div>
-              <Table
-                dataSource={aiExtractedOffers}
-                rowKey="id"
-                size="small"
-                pagination={false}
-                rowSelection={{
-                  selectedRowKeys: aiSelectedRowIds,
-                  onChange: (keys) => setAiSelectedRowIds(keys),
-                }}
-                scroll={{ y: 230, x: 720 }}
-                columns={[
-                  {
-                    title: 'Mã',
-                    dataIndex: 'code',
-                    width: 90,
-                    render: (val, row, idx) => (
-                      <Input
-                        size="small"
-                        value={val}
-                        className="font-tabular font-semibold"
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          setAiExtractedOffers((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, code: v } : item))
-                          );
-                        }}
-                      />
-                    ),
-                  },
-                  {
-                    title: 'Tên Offer',
-                    dataIndex: 'name',
-                    render: (val, _row, idx) => (
-                      <Input
-                        size="small"
-                        value={val}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          setAiExtractedOffers((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, name: v } : item))
-                          );
-                        }}
-                      />
-                    ),
-                  },
-                  {
-                    title: 'Giờ mở',
-                    dataIndex: 'openHour',
-                    width: 90,
-                    render: (val, _row, idx) => (
-                      <Input
-                        size="small"
-                        value={val}
-                        className="font-tabular"
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          setAiExtractedOffers((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, openHour: v } : item))
-                          );
-                        }}
-                      />
-                    ),
-                  },
-                  {
-                    title: 'Giờ CAP chung',
-                    dataIndex: 'capHour',
-                    width: 108,
-                    render: (val, _row, idx) => (
-                      <Input
-                        size="small"
-                        value={val}
-                        className="font-tabular"
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          setAiExtractedOffers((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, capHour: v } : item))
-                          );
-                        }}
-                      />
-                    ),
-                  },
-                  {
-                    title: 'CAP',
-                    dataIndex: 'totalCap',
-                    width: 78,
-                    render: (val, _row, idx) => (
-                      <InputNumber
-                        size="small"
-                        min={0}
-                        max={1000}
-                        value={val}
-                        className="w-full font-tabular"
-                        onChange={(v) => {
-                          const parsed = Number(v);
-                          const safeCap = Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : 0;
-                          setAiExtractedOffers((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, totalCap: safeCap } : item))
-                          );
-                        }}
-                      />
-                    ),
-                  },
-                  {
-                    title: 'Điểm/CAP',
-                    dataIndex: 'pointsPerCap',
-                    width: 88,
-                    render: (val, _row, idx) => (
-                      <InputNumber
-                        size="small"
-                        min={1}
-                        max={10000}
-                        value={val}
-                        className="w-full font-tabular"
-                        onChange={(v) => {
-                          setAiExtractedOffers((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, pointsPerCap: Number(v) || 1 } : item))
-                          );
-                        }}
-                      />
-                    ),
-                  },
-                  {
-                    title: 'Trạng thái',
-                    key: 'mode',
-                    width: 96,
-                    render: (_, row) => (
-                      <span
-                        className={`text-xs font-semibold ${
-                          row.isExistingMatch ? 'text-[#2563EB] dark:text-blue-400' : 'text-emerald-700 dark:text-emerald-400'
-                        }`}
-                      >
-                        {row.isExistingMatch ? 'Cập nhật' : 'Thêm mới'}
-                      </span>
-                    ),
-                  },
-                ]}
-              />
-            </div>
-          )}
         </div>
       </Modal>
     </div>

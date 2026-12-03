@@ -21,9 +21,6 @@ import {
   Calendar,
   Lock,
   Unlock,
-  Bot,
-  ShieldCheck,
-  Wand2,
   Send,
   ListChecks,
   RefreshCw,
@@ -50,8 +47,6 @@ import {
   applyQuickDailyOfferSelection,
   buildQuickDailyOfferList,
 } from '../utils/dailyDrafts.js';
-import { aiAuditDistribution, aiDistributionCommand } from '../utils/aiClient.js';
-import { computeAnalyticsDataset } from '../utils/aiHelpers.js';
 import { addDaysToIso, formatCalendarDateHeader, getTodayDateString } from '../utils/storage.js';
 
 function formatShiftShort(shifts) {
@@ -91,8 +86,6 @@ export default function DistributionView({
   onToggleLockCell,
   onUnlockAllCells,
   rolloverInfo = null,
-  onApplyAiDirectives,
-  onRequestReauth,
   onNavigateMembers,
   onNotify,
 }) {
@@ -105,14 +98,6 @@ export default function DistributionView({
   const [dailyOfferItems, setDailyOfferItems] = useState([]);
   const [dailyOfferSearch, setDailyOfferSearch] = useState('');
   const [dailyOfferSaving, setDailyOfferSaving] = useState(false);
-  const [aiPrompt, setAiPrompt] = useState('');
-  const [aiCommandLoading, setAiCommandLoading] = useState(false);
-  const [aiCommandError, setAiCommandError] = useState('');
-  const [aiCommandSummary, setAiCommandSummary] = useState('');
-  const [aiMemberDiffs, setAiMemberDiffs] = useState([]);
-  const [aiAuditLoading, setAiAuditLoading] = useState(false);
-  const [aiAuditError, setAiAuditError] = useState('');
-  const [aiAuditResult, setAiAuditResult] = useState(null);
 
   const existingSameDay = useMemo(
     () => history.find((h) => h.date === saveDate) || null,
@@ -246,130 +231,6 @@ export default function DistributionView({
       setDailyOfferSaving(false);
     }
   };
-
-  const handleRunAiCommand = async (overridePrompt) => {
-    if (aiCommandLoading) return;
-    const promptText = String(overridePrompt ?? aiPrompt).trim();
-    if (!promptText) {
-      setAiCommandError('Vui lòng nhập yêu cầu điều chỉnh bảng chia CAP bằng tiếng Việt.');
-      return;
-    }
-    if (!activeGroup?.id) return;
-
-    setAiCommandLoading(true);
-    setAiCommandError('');
-    setAiCommandSummary('');
-    setAiMemberDiffs([]);
-
-    const res = await aiDistributionCommand({
-      groupId: activeGroup.id,
-      prompt: promptText,
-      members,
-      campaigns,
-      matrix,
-      lockedCells,
-      dateStr: targetDate,
-      settings,
-    });
-    setAiCommandLoading(false);
-
-    if (!res.ok) {
-      if (res.status === 401) {
-        setAiCommandError('Phiên Leader trên máy chủ đã hết hạn. Vui lòng đăng nhập lại.');
-        onRequestReauth?.();
-        return;
-      }
-      setAiCommandError(res.error || 'Không thể phân tích yêu cầu AI.');
-      return;
-    }
-
-    const directives = res.data?.directives;
-    if (!directives) {
-      setAiCommandError('AI chưa trả về chỉ thị điều chỉnh hợp lệ.');
-      return;
-    }
-
-    const applied = await onApplyAiDirectives?.(directives);
-    if (applied?.ok) {
-      setAiCommandSummary(
-        applied.appliedSummary || directives.summary || 'Đã áp dụng điều chỉnh theo yêu cầu AI.'
-      );
-      setAiMemberDiffs(Array.isArray(applied.memberDiffs) ? applied.memberDiffs : []);
-      setAiAuditResult(null);
-    } else if (applied?.error) {
-      setAiCommandError(applied.error);
-    }
-  };
-
-  const handleRunAiAudit = async () => {
-    if (aiAuditLoading || !activeGroup?.id) return;
-    setAiAuditLoading(true);
-    setAiAuditError('');
-
-    const analyticsDataset = computeAnalyticsDataset(
-      history,
-      activeGroup?.completions || {},
-      members,
-      campaigns
-    );
-
-    const res = await aiAuditDistribution({
-      groupId: activeGroup.id,
-      members,
-      campaigns,
-      matrix,
-      analyticsDataset,
-      dateStr: targetDate,
-    });
-    setAiAuditLoading(false);
-
-    if (!res.ok) {
-      if (res.status === 401) {
-        setAiAuditError('Phiên Leader trên máy chủ đã hết hạn. Vui lòng đăng nhập lại.');
-        onRequestReauth?.();
-        return;
-      }
-      setAiAuditError(res.error || 'Không thể kiểm tra bảng chia bằng AI.');
-      return;
-    }
-
-    setAiAuditResult(res.data?.audit || null);
-  };
-
-  const handleApplyAuditSuggestion = async () => {
-    const suggested = aiAuditResult?.suggestedDirectives;
-    if (!suggested) return;
-    const applied = await onApplyAiDirectives?.(suggested);
-    if (applied?.ok) {
-      setAiCommandSummary(
-        applied.appliedSummary || suggested.summary || 'Đã áp dụng đề xuất cân bằng từ AI.'
-      );
-      setAiMemberDiffs(Array.isArray(applied.memberDiffs) ? applied.memberDiffs : []);
-      setAiAuditResult(null);
-      onNotify?.('success', 'Đã áp dụng đề xuất cân bằng bảng chia CAP từ AI.');
-    } else if (applied?.error) {
-      setAiAuditError(applied.error);
-    }
-  };
-
-  const hasSuggestedAction = useMemo(() => {
-    const sd = aiAuditResult?.suggestedDirectives;
-    if (!aiAuditResult?.hasSuggestion || !sd) return false;
-    return Boolean(
-      (sd.boostMemberIds && sd.boostMemberIds.length > 0) ||
-        (sd.reduceMemberIds && sd.reduceMemberIds.length > 0) ||
-        (sd.excludeMemberFromHourBuckets && sd.excludeMemberFromHourBuckets.length > 0) ||
-        (sd.excludeCells && sd.excludeCells.length > 0) ||
-        (sd.pinCells && sd.pinCells.length > 0) ||
-        (sd.transfers && sd.transfers.length > 0) ||
-        (sd.lockMemberIds && sd.lockMemberIds.length > 0) ||
-        (sd.lockOfferIds && sd.lockOfferIds.length > 0) ||
-        (sd.excludeMemberIds && sd.excludeMemberIds.length > 0) ||
-        (sd.onlyIncludeMemberIds && sd.onlyIncludeMemberIds.length > 0) ||
-        (sd.overrideMemberShifts && sd.overrideMemberShifts.length > 0) ||
-        (sd.memberTargetAdjustments && sd.memberTargetAdjustments.length > 0)
-    );
-  }, [aiAuditResult]);
 
   const validationByCampId = useMemo(() => {
     const map = {};
@@ -780,194 +641,6 @@ export default function DistributionView({
                 Phương án {idx + 1} · Lệch CAP: {alt.stats.capSpread} · Lệch điểm: {alt.stats.pointSpread} point
               </button>
             ))}
-          </div>
-        )}
-
-        {/* AI Assistant Bar (Natural-Language Adjustment & 7-Day Fairness Audit) */}
-        {canEdit && (
-          <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
-                <Bot className="w-4 h-4 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
-                Trợ lý AI Chia CAP (Giữ nguyên các ô đã ghim)
-              </div>
-              <Button
-                size="small"
-                icon={<ShieldCheck className="w-3.5 h-3.5" />}
-                loading={aiAuditLoading}
-                onClick={handleRunAiAudit}
-              >
-                AI Kiểm tra bảng chia
-              </Button>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              <Input
-                value={aiPrompt}
-                onChange={(e) => setAiPrompt(e.target.value)}
-                onPressEnter={() => handleRunAiCommand()}
-                placeholder='Nhập yêu cầu tiếng Việt, vd: "Không chia offer 23h cho Huy Bảo, ưu tiên bù thêm điểm cho Trọng"'
-                aria-label="Yêu cầu AI điều chỉnh bảng chia CAP"
-                disabled={aiCommandLoading}
-              />
-              <Button
-                type="primary"
-                icon={<Wand2 className="w-4 h-4" />}
-                loading={aiCommandLoading}
-                onClick={() => handleRunAiCommand()}
-                className="shrink-0 whitespace-nowrap"
-              >
-                AI Áp dụng
-              </Button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-slate-400 dark:text-slate-500 mr-1">Gợi ý nhanh:</span>
-              {[
-                'Chuyển 1 CAP từ người nhiều nhất sang người ít nhất',
-                'Không chia 23h cho thành viên nghỉ Ca 3',
-                'Bù thêm CAP cho thành viên ít điểm nhất rồi chia đều lại',
-              ].map((sample) => (
-                <button
-                  key={sample}
-                  type="button"
-                  onClick={() => setAiPrompt(sample)}
-                  className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:border-blue-300 dark:hover:border-blue-700 text-[11px] text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
-                >
-                  {sample}
-                </button>
-              ))}
-            </div>
-
-            {aiCommandError && (
-              <Alert
-                type="error"
-                showIcon
-                closable
-                onClose={() => setAiCommandError('')}
-                title={aiCommandError}
-              />
-            )}
-
-            {aiCommandSummary && (
-              <Alert
-                type="success"
-                showIcon
-                closable
-                onClose={() => {
-                  setAiCommandSummary('');
-                  setAiMemberDiffs([]);
-                }}
-                title={`AI đã điều chỉnh: ${aiCommandSummary}`}
-                description={
-                  aiMemberDiffs.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {aiMemberDiffs.map((d) => (
-                        <span
-                          key={d.memberId}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-tabular ${
-                            d.deltaCap > 0
-                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-                              : d.deltaCap < 0
-                              ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
-                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                          }`}
-                        >
-                          <strong>{d.name}:</strong>
-                          <span>
-                            {d.prevCap}→{d.nextCap} CAP ({d.deltaCap >= 0 ? `+${d.deltaCap}` : d.deltaCap})
-                          </span>
-                          {d.deltaPoints !== 0 && (
-                            <span className="text-slate-500 dark:text-slate-400">
-                              · {d.deltaPoints >= 0 ? `+${d.deltaPoints}` : d.deltaPoints}đ
-                            </span>
-                          )}
-                        </span>
-                      ))}
-                    </div>
-                  ) : undefined
-                }
-              />
-            )}
-
-            {aiAuditError && (
-              <Alert
-                type="error"
-                showIcon
-                closable
-                onClose={() => setAiAuditError('')}
-                title={aiAuditError}
-              />
-            )}
-
-            {aiAuditResult && (
-              <div className="rounded-xl border border-blue-200 dark:border-blue-800/80 bg-[#EFF6FF]/60 dark:bg-blue-950/35 p-3.5 sm:p-4 flex flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold font-tabular bg-[#2563EB] text-white">
-                      Điểm công bằng: {aiAuditResult.overallScore}/100
-                    </span>
-                    <span className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {aiAuditResult.headline}
-                    </span>
-                  </div>
-                  <Button size="small" type="text" onClick={() => setAiAuditResult(null)}>
-                    Đóng
-                  </Button>
-                </div>
-
-                {Array.isArray(aiAuditResult.findings) && aiAuditResult.findings.length > 0 && (
-                  <div className="flex flex-col gap-1.5">
-                    {aiAuditResult.findings.map((f, idx) => {
-                      const badgeCls =
-                        f.severity === 'high'
-                          ? 'bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
-                          : f.severity === 'medium'
-                          ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700';
-                      return (
-                        <div
-                          key={idx}
-                          className="flex flex-wrap items-start gap-2 text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2"
-                        >
-                          <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold uppercase shrink-0 ${badgeCls}`}>
-                            {f.severity === 'high' ? 'Cao' : f.severity === 'medium' ? 'Lưu ý' : 'Nhẹ'}
-                          </span>
-                          {f.memberName && (
-                            <strong className="text-slate-900 dark:text-slate-100 shrink-0">{f.memberName}:</strong>
-                          )}
-                          <span className="flex-1 min-w-[180px]">{f.detail}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {Array.isArray(aiAuditResult.recommendations) && aiAuditResult.recommendations.length > 0 && (
-                  <ul className="m-0 pl-4 text-xs text-slate-600 dark:text-slate-300 flex flex-col gap-1">
-                    {aiAuditResult.recommendations.map((rec, idx) => (
-                      <li key={idx}>{rec}</li>
-                    ))}
-                  </ul>
-                )}
-
-                {hasSuggestedAction && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-blue-200 dark:border-blue-800/80">
-                    <span className="text-xs text-slate-700 dark:text-slate-300">
-                      <strong>Đề xuất áp dụng:</strong> {aiAuditResult.suggestedDirectives?.summary}
-                    </span>
-                    <Button
-                      type="primary"
-                      size="small"
-                      icon={<Wand2 className="w-3.5 h-3.5" />}
-                      onClick={handleApplyAuditSuggestion}
-                    >
-                      Áp dụng đề xuất AI (1 lần bấm)
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         )}
       </section>

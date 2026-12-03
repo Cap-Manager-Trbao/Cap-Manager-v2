@@ -57,13 +57,6 @@ import {
   type SchedulerMemoryRecord,
 } from './src/server/schedulerHelpers.ts';
 import {
-  answerAnalyticsWithGemini,
-  auditDistributionWithGemini,
-  isGeminiConfigured,
-  parseDistributionCommandWithGemini,
-  parseOffersWithGemini,
-} from './src/server/geminiService.ts';
-import {
   fetchPublicGoogleSpreadsheet,
   isValidGoogleSheetGid,
   isValidGoogleSpreadsheetId,
@@ -1517,7 +1510,6 @@ async function startServer(): Promise<void> {
       configured: activeStatus ? activeStatus.configured : defaultConfigured,
       defaultConfigured,
       encryptionEnvConfigured,
-      aiConfigured: isGeminiConfigured(),
       publicBaseUrl: getAppBaseUrl(req),
       byGroup,
       serverDateVN: dateStr,
@@ -1953,151 +1945,6 @@ async function startServer(): Promise<void> {
       return;
     }
     res.json(result);
-  });
-
-  // Protected Server-Side AI Proxy Endpoints (/api/ai/*)
-  app.post('/api/ai/parse-offers', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
-    const groupId = String(req.body?.groupId || '').trim();
-    if (!session) {
-      res.status(401).json({ ok: false, error: 'Phiên đăng nhập Leader đã hết hạn. Vui lòng đăng nhập lại.' });
-      return;
-    }
-    if (!groupId || session.groupId !== groupId) {
-      res.status(403).json({ ok: false, error: 'Bạn không có quyền sử dụng AI cho nhóm này.' });
-      return;
-    }
-    if (!checkRateLimit(`ai-offers:${groupId}`, 12, 60_000)) {
-      res.status(429).json({ ok: false, error: 'Gọi AI quá nhanh. Vui lòng đợi ít giây.' });
-      return;
-    }
-
-    const imageBase64 = String(req.body?.imageBase64 || '');
-    if (imageBase64) {
-      const rawB64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
-      if (Buffer.byteLength(rawB64, 'base64') > 3.5 * 1024 * 1024) {
-        res.status(400).json({ ok: false, error: 'Ảnh vượt quá giới hạn 3.5MB.' });
-        return;
-      }
-    }
-
-    const result = await parseOffersWithGemini({
-      text: String(req.body?.text || ''),
-      imageBase64,
-      mimeType: String(req.body?.mimeType || 'image/png'),
-      existingOffers: Array.isArray(req.body?.existingOffers) ? req.body.existingOffers : [],
-    });
-
-    if (!result.ok) {
-      console.warn(`[API /api/ai/parse-offers] group=${groupId} failed:`, result.error);
-      const status = result.quotaExceeded ? 429 : result.missingKey || result.transient ? 503 : 400;
-      res.status(status).json({ ok: false, error: result.error });
-      return;
-    }
-    res.json({ ok: true, summary: result.data.summary, offers: result.data.offers });
-  });
-
-  app.post('/api/ai/distribution-command', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
-    const groupId = String(req.body?.groupId || '').trim();
-    if (!session) {
-      res.status(401).json({ ok: false, error: 'Phiên đăng nhập Leader đã hết hạn. Vui lòng đăng nhập lại.' });
-      return;
-    }
-    if (!groupId || session.groupId !== groupId) {
-      res.status(403).json({ ok: false, error: 'Bạn không có quyền điều chỉnh chia CAP nhóm này.' });
-      return;
-    }
-    if (!checkRateLimit(`ai-dist:${groupId}`, 15, 60_000)) {
-      res.status(429).json({ ok: false, error: 'Gọi AI quá nhanh. Vui lòng đợi ít giây.' });
-      return;
-    }
-
-    const result = await parseDistributionCommandWithGemini({
-      prompt: String(req.body?.prompt || ''),
-      members: Array.isArray(req.body?.members) ? req.body.members : [],
-      campaigns: Array.isArray(req.body?.campaigns) ? req.body.campaigns : [],
-      matrix: (req.body?.matrix || {}) as Record<string, any>,
-      lockedCells: (req.body?.lockedCells || {}) as Record<string, any>,
-      dateStr: String(req.body?.dateStr || getVietnamDateTimeParts(new Date()).dateStr),
-      settings: (req.body?.settings || {}) as Record<string, unknown>,
-    });
-
-    if (!result.ok) {
-      console.warn(`[API /api/ai/distribution-command] group=${groupId} failed:`, result.error);
-      const status = result.quotaExceeded ? 429 : result.missingKey || result.transient ? 503 : 400;
-      res.status(status).json({ ok: false, error: result.error });
-      return;
-    }
-    const directives = { ...result.data };
-    if (!directives.settingsPatch?.applySettings) {
-      delete (directives as Record<string, unknown>).settingsPatch;
-    }
-    res.json({ ok: true, directives });
-  });
-
-  app.post('/api/ai/audit-distribution', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
-    const groupId = String(req.body?.groupId || '').trim();
-    if (!session) {
-      res.status(401).json({ ok: false, error: 'Phiên đăng nhập Leader đã hết hạn. Vui lòng đăng nhập lại.' });
-      return;
-    }
-    if (!groupId || session.groupId !== groupId) {
-      res.status(403).json({ ok: false, error: 'Bạn không có quyền kiểm toán nhóm này.' });
-      return;
-    }
-    if (!checkRateLimit(`ai-audit:${groupId}`, 10, 60_000)) {
-      res.status(429).json({ ok: false, error: 'Gọi AI kiểm tra quá nhanh. Vui lòng đợi ít giây.' });
-      return;
-    }
-
-    const result = await auditDistributionWithGemini({
-      members: Array.isArray(req.body?.members) ? req.body.members : [],
-      campaigns: Array.isArray(req.body?.campaigns) ? req.body.campaigns : [],
-      matrix: (req.body?.matrix || {}) as Record<string, any>,
-      analyticsDataset: (req.body?.analyticsDataset || {}) as Record<string, any>,
-      dateStr: String(req.body?.dateStr || getVietnamDateTimeParts(new Date()).dateStr),
-    });
-
-    if (!result.ok) {
-      console.warn(`[API /api/ai/audit-distribution] group=${groupId} failed:`, result.error);
-      const status = result.quotaExceeded ? 429 : result.missingKey || result.transient ? 503 : 400;
-      res.status(status).json({ ok: false, error: result.error });
-      return;
-    }
-    res.json({ ok: true, audit: result.data });
-  });
-
-  app.post('/api/ai/analytics-qa', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
-    const groupId = String(req.body?.groupId || '').trim();
-    if (!session) {
-      res.status(401).json({ ok: false, error: 'Phiên đăng nhập Leader đã hết hạn. Vui lòng đăng nhập lại.' });
-      return;
-    }
-    if (!groupId || session.groupId !== groupId) {
-      res.status(403).json({ ok: false, error: 'Bạn không có quyền xem thống kê AI nhóm này.' });
-      return;
-    }
-    if (!checkRateLimit(`ai-qa:${groupId}`, 15, 60_000)) {
-      res.status(429).json({ ok: false, error: 'Hỏi đáp AI quá nhanh. Vui lòng đợi ít giây.' });
-      return;
-    }
-
-    const result = await answerAnalyticsWithGemini({
-      question: String(req.body?.question || ''),
-      analyticsDataset: (req.body?.analyticsDataset || {}) as Record<string, unknown>,
-      groupName: String(req.body?.groupName || groupId),
-    });
-
-    if (!result.ok) {
-      console.warn(`[API /api/ai/analytics-qa] group=${groupId} failed:`, result.error);
-      const status = result.quotaExceeded ? 429 : result.missingKey || result.transient ? 503 : 400;
-      res.status(status).json({ ok: false, error: result.error });
-      return;
-    }
-    res.json({ ok: true, answer: result.data.answer, highlights: result.data.highlights });
   });
 
   const httpServer = http.createServer(app);

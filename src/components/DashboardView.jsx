@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Input, Modal, Table } from 'antd';
+import { Alert, Button, Input, Table } from 'antd';
 import {
   Users,
   Briefcase,
@@ -18,8 +18,6 @@ import {
   Table2,
   Check,
   CheckCircle2,
-  Bot,
-  Send,
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
 import {
@@ -32,8 +30,6 @@ import {
   sortOffersByPointsDesc,
 } from '../utils/capAlgorithm.js';
 import { getSavedDistributionForDate } from '../utils/dashboardSchedule.js';
-import { aiAnalyticsQa } from '../utils/aiClient.js';
-import { computeAnalyticsDataset } from '../utils/aiHelpers.js';
 import {
   addDaysToIso,
   formatCalendarDateHeader,
@@ -88,18 +84,11 @@ export default function DashboardView({
   onNavigate,
   onExportRecord,
   onNotify,
-  onRequestReauth,
 }) {
   const [focusedMemberId, setFocusedMemberId] = useState(null);
   const [onlyAssignedOffers, setOnlyAssignedOffers] = useState(false);
   const [mobileLayout, setMobileLayout] = useState('cards'); // 'cards' | 'table'
   const tableContainerRef = useRef(null);
-
-  const [aiQaModalOpen, setAiQaModalOpen] = useState(false);
-  const [aiQaQuestion, setAiQaQuestion] = useState('');
-  const [aiQaLoading, setAiQaLoading] = useState(false);
-  const [aiQaError, setAiQaError] = useState('');
-  const [aiQaResult, setAiQaResult] = useState(null);
 
   const todayStr = getTodayDateString();
   const tomorrowStr = addDaysToIso(todayStr, 1);
@@ -291,44 +280,6 @@ export default function DashboardView({
           : 'Trình duyệt chặn tự động sao chép. Vui lòng thử lại.'
       );
     }
-  };
-
-  const handleRunAiQa = async (overrideQuestion) => {
-    if (aiQaLoading) return;
-    const qText = String(overrideQuestion ?? aiQaQuestion).trim();
-    if (!qText) {
-      setAiQaError('Vui lòng nhập câu hỏi thống kê.');
-      return;
-    }
-    if (!activeGroup?.id) return;
-
-    setAiQaLoading(true);
-    setAiQaError('');
-
-    const dataset = computeAnalyticsDataset(history, completions, members, sortedOffers);
-    const res = await aiAnalyticsQa({
-      groupId: activeGroup.id,
-      question: qText,
-      analyticsDataset: dataset,
-      groupName: activeGroup?.name || '',
-    });
-    setAiQaLoading(false);
-
-    if (!res.ok) {
-      if (res.status === 401) {
-        setAiQaError('Phiên Leader trên máy chủ đã hết hạn. Vui lòng đăng nhập lại.');
-        onRequestReauth?.();
-        return;
-      }
-      setAiQaError(res.error || 'Không thể phân tích dữ liệu bằng AI.');
-      return;
-    }
-
-    setAiQaResult({
-      question: qText,
-      answer: res.data?.answer || '',
-      highlights: Array.isArray(res.data?.highlights) ? res.data.highlights : [],
-    });
   };
 
   const kpis = [
@@ -778,17 +729,6 @@ export default function DashboardView({
                 Đăng ký ca làm
               </Button>
             )}
-            {canEdit && (
-              <Button
-                icon={<Bot className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />}
-                onClick={() => {
-                  setAiQaError('');
-                  setAiQaModalOpen(true);
-                }}
-              >
-                AI Thống kê &amp; Hỏi đáp
-              </Button>
-            )}
             <Button
               type="primary"
               ghost
@@ -1164,79 +1104,6 @@ export default function DashboardView({
         </div>
       </section>
       )}
-
-      {/* AI Analytics Q&A Modal (Leader only) */}
-      <Modal
-        title="AI Thống kê & Hỏi đáp dữ liệu nhóm"
-        open={aiQaModalOpen}
-        onCancel={() => setAiQaModalOpen(false)}
-        width={680}
-        footer={[
-          <Button key="close" onClick={() => setAiQaModalOpen(false)}>
-            Đóng
-          </Button>,
-        ]}
-      >
-        <div className="flex flex-col gap-3.5 py-2">
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              'Ai hoàn thành CAP tốt nhất trong lịch sử gần đây?',
-              'Có thành viên nào bị dồn nhiều CAP giờ muộn hoặc chênh điểm không?',
-              'Viết đoạn tổng kết nhanh tình hình nhóm để gửi thông báo',
-            ].map((sample) => (
-              <button
-                key={sample}
-                type="button"
-                disabled={aiQaLoading}
-                onClick={() => {
-                  setAiQaQuestion(sample);
-                  handleRunAiQa(sample);
-                }}
-                className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:border-blue-300 dark:hover:border-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs text-slate-700 dark:text-slate-200 transition-colors cursor-pointer text-left"
-              >
-                {sample}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex gap-2">
-            <Input
-              value={aiQaQuestion}
-              onChange={(e) => setAiQaQuestion(e.target.value)}
-              onPressEnter={() => handleRunAiQa()}
-              placeholder="Hỏi về điểm số, CAP, tỷ lệ hoàn thành hoặc yêu cầu AI soạn thông báo..."
-              aria-label="Câu hỏi thống kê AI"
-              disabled={aiQaLoading}
-            />
-            <Button
-              type="primary"
-              icon={<Send className="w-4 h-4" />}
-              loading={aiQaLoading}
-              onClick={() => handleRunAiQa()}
-            >
-              Hỏi AI
-            </Button>
-          </div>
-
-          {aiQaError && <Alert type="error" showIcon title={aiQaError} />}
-
-          {aiQaResult && (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-4 flex flex-col gap-2.5">
-              <div className="text-xs font-semibold text-[#1D4ED8] dark:text-blue-400">{aiQaResult.question}</div>
-              <div className="text-sm text-slate-800 dark:text-slate-100 whitespace-pre-line leading-relaxed">
-                {aiQaResult.answer}
-              </div>
-              {aiQaResult.highlights.length > 0 && (
-                <ul className="m-0 pl-4 text-xs text-slate-600 dark:text-slate-300 flex flex-col gap-1 border-t border-slate-200 dark:border-slate-700 pt-2">
-                  {aiQaResult.highlights.map((item, idx) => (
-                    <li key={idx}>{item}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-      </Modal>
     </div>
   );
 }
