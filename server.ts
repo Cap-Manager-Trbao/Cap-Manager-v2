@@ -68,6 +68,10 @@ import {
   isValidGoogleSheetGid,
   isValidGoogleSpreadsheetId,
 } from './src/server/publicSheets.ts';
+import {
+  classifyTelegramPhotoFailure,
+  parseTelegramImagePayload,
+} from './src/server/telegramPhotoHelpers.ts';
 
 function resolveCliPortAndHost(): { port: number; host: string } {
   const args = process.argv.slice(2);
@@ -618,7 +622,14 @@ async function sendTelegramPhoto(
   caption: string,
   botToken?: string,
   replyMarkup?: unknown
-): Promise<{ ok: boolean; configured: boolean; error?: string; messageId?: number }> {
+): Promise<{
+  ok: boolean;
+  configured: boolean;
+  error?: string;
+  fatalPermission?: boolean;
+  sentMethod?: 'photo' | 'document';
+  messageId?: number;
+}> {
   const token = String(botToken || getGlobalTelegramBotToken() || '').trim();
   if (!token) {
     return {
@@ -637,34 +648,28 @@ async function sendTelegramPhoto(
     };
   }
 
-  const cleanBase64 = String(imageBase64 || '')
-    .replace(/^data:image\/png;base64,/, '')
-    .replace(/\s+/g, '');
-  if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
-    return { ok: false, configured: true, error: 'Dữ liệu ảnh PNG không hợp lệ.' };
+  const parsedImage = parseTelegramImagePayload(imageBase64);
+  if (!parsedImage.ok) {
+    return { ok: false, configured: true, error: parsedImage.error };
   }
 
-  const imgBuffer = Buffer.from(cleanBase64, 'base64');
-  const isPngHeader =
-    imgBuffer.length >= 8 &&
-    imgBuffer[0] === 0x89 &&
-    imgBuffer[1] === 0x50 &&
-    imgBuffer[2] === 0x4e &&
-    imgBuffer[3] === 0x47;
-  if (!isPngHeader || imgBuffer.length > 3 * 1024 * 1024) {
-    return { ok: false, configured: true, error: 'Ảnh bảng chia CAP vượt quá kích thước hoặc sai định dạng PNG.' };
-  }
-
+  const imgBuffer = parsedImage.buffer;
+  const imgMimeType = parsedImage.mimeType;
+  const imgFilename = parsedImage.filename;
   const cleanCaption = safeTruncateTelegramCaption(String(caption || '').trim(), 1024);
   const safeMarkup = sanitizeReplyMarkup(replyMarkup);
 
-  const attemptPhoto = async (mode: 'html' | 'plain' | 'short_plain' | 'no_caption') => {
+  const attemptUpload = async (
+    method: 'sendPhoto' | 'sendDocument',
+    mode: 'html' | 'plain' | 'short_plain' | 'no_caption'
+  ) => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15_000);
+    const timer = setTimeout(() => controller.abort(), 25_000);
     try {
       const formData = new FormData();
       formData.append('chat_id', cleanChatId);
-      formData.append('photo', new Blob([imgBuffer], { type: 'image/png' }), 'bang-chia-cap.png');
+      const fieldName = method === 'sendPhoto' ? 'photo' : 'document';
+      formData.append(fieldName, new Blob([new Uint8Array(imgBuffer)], { type: imgMimeType }), imgFilename);
       let capText = '';
       if (mode === 'html') {
         capText = cleanCaption;
@@ -683,7 +688,7 @@ async function sendTelegramPhoto(
         formData.append('reply_markup', JSON.stringify(safeMarkup));
       }
 
-      const telegramEndpoint = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendPhoto`;
+      const telegramEndpoint = `https://api.telegram.org/bot${encodeURIComponent(token)}/${method}`;
       const response = await fetch(telegramEndpoint, {
         method: 'POST',
         signal: controller.signal,
@@ -692,6 +697,7 @@ async function sendTelegramPhoto(
       const data = (await response.json().catch(() => ({}))) as {
         ok?: boolean;
         description?: string;
+        parameters?: { retry_after?: number };
         result?: { message_id?: number };
       };
       return { response, data };
@@ -700,65 +706,133 @@ async function sendTelegramPhoto(
     }
   };
 
-  const isFatalRecipientOrTokenError = (status: number, desc: unknown) => {
-    if (status === 401 || status === 403 || status === 404) return true;
-    if (typeof desc !== 'string') return false;
-    return /chat not found|bot was kicked|bot was blocked|user is deactivated|unauthorized|forbidden|group chat was upgraded|not enough rights|have no rights|CHAT_WRITE_FORBIDDEN/i.test(
-      desc
-    );
-  };
-
-  const attemptWithTransientRetry = async (mode: 'html' | 'plain' | 'short_plain' | 'no_caption') => {
+  const attemptWithTransientRetry = async (
+    method: 'sendPhoto' | 'sendDocument',
+    mode: 'html' | 'plain' | 'short_plain' | 'no_caption'
+  ) => {
     try {
-      const first = await attemptPhoto(mode);
+      const first = await attemptUpload(method, mode);
+      if (first.response.status === 429) {
+        const info = classifyTelegramPhotoFailure(
+          429,
+          first.data?.description,
+          first.data?.parameters?.retry_after
+        );
+        if (info.retryAfterMs > 0) {
+          await new Promise((r) => setTimeout(r, info.retryAfterMs));
+          return await attemptUpload(method, mode);
+        }
+      }
       if (first.response.status >= 500) {
-        return await attemptPhoto(mode);
+        await new Promise((r) => setTimeout(r, 800));
+        return await attemptUpload(method, mode);
       }
       return first;
     } catch {
-      return await attemptPhoto(mode);
+      await new Promise((r) => setTimeout(r, 800));
+      return await attemptUpload(method, mode);
     }
   };
 
   try {
-    let { response, data } = await attemptWithTransientRetry(cleanCaption ? 'html' : 'no_caption');
+    let usedMethod: 'photo' | 'document' = 'photo';
+    let lastFailure = classifyTelegramPhotoFailure(200, '');
+    let { response, data } = await attemptWithTransientRetry(
+      'sendPhoto',
+      cleanCaption ? 'html' : 'no_caption'
+    );
+    lastFailure = classifyTelegramPhotoFailure(
+      response.status,
+      data?.description,
+      data?.parameters?.retry_after
+    );
 
     if (
       (!response.ok || !data?.ok) &&
       cleanCaption &&
       response.status === 400 &&
-      !isFatalRecipientOrTokenError(response.status, data?.description)
+      !lastFailure.fatalPermissionOrRecipient &&
+      !lastFailure.shouldFallbackToDocument
     ) {
       console.warn('[Telegram sendPhoto] HTML caption failed, retrying plain text:', data?.description);
-      ({ response, data } = await attemptWithTransientRetry('plain'));
+      ({ response, data } = await attemptWithTransientRetry('sendPhoto', 'plain'));
+      lastFailure = classifyTelegramPhotoFailure(
+        response.status,
+        data?.description,
+        data?.parameters?.retry_after
+      );
     }
 
     if (
       (!response.ok || !data?.ok) &&
       cleanCaption &&
       response.status === 400 &&
-      !isFatalRecipientOrTokenError(response.status, data?.description)
+      !lastFailure.fatalPermissionOrRecipient &&
+      !lastFailure.shouldFallbackToDocument
     ) {
       console.warn('[Telegram sendPhoto] Plain caption failed, retrying shortened plain text:', data?.description);
-      ({ response, data } = await attemptWithTransientRetry('short_plain'));
+      ({ response, data } = await attemptWithTransientRetry('sendPhoto', 'short_plain'));
+      lastFailure = classifyTelegramPhotoFailure(
+        response.status,
+        data?.description,
+        data?.parameters?.retry_after
+      );
     }
 
     if (
       (!response.ok || !data?.ok) &&
       cleanCaption &&
       response.status === 400 &&
-      !isFatalRecipientOrTokenError(response.status, data?.description)
+      !lastFailure.fatalPermissionOrRecipient &&
+      !lastFailure.shouldFallbackToDocument
     ) {
       console.warn('[Telegram sendPhoto] Short caption failed, retrying photo without caption:', data?.description);
-      ({ response, data } = await attemptWithTransientRetry('no_caption'));
+      ({ response, data } = await attemptWithTransientRetry('sendPhoto', 'no_caption'));
+      lastFailure = classifyTelegramPhotoFailure(
+        response.status,
+        data?.description,
+        data?.parameters?.retry_after
+      );
+    }
+
+    // If sendPhoto failed due to image dimensions / processing (or non-fatal 400),
+    // try sendDocument so members STILL receive the visual CAP table file in Telegram!
+    if (
+      (!response.ok || !data?.ok) &&
+      !lastFailure.fatalPermissionOrRecipient &&
+      (lastFailure.shouldFallbackToDocument || response.status === 400)
+    ) {
+      console.warn(
+        '[Telegram sendPhoto] Falling back to sendDocument for CAP table image:',
+        data?.description
+      );
+      usedMethod = 'document';
+      ({ response, data } = await attemptWithTransientRetry(
+        'sendDocument',
+        cleanCaption ? 'html' : 'no_caption'
+      ));
+      lastFailure = classifyTelegramPhotoFailure(
+        response.status,
+        data?.description,
+        data?.parameters?.retry_after
+      );
+      if ((!response.ok || !data?.ok) && cleanCaption && response.status === 400 && !lastFailure.fatalPermissionOrRecipient) {
+        ({ response, data } = await attemptWithTransientRetry('sendDocument', 'plain'));
+        lastFailure = classifyTelegramPhotoFailure(
+          response.status,
+          data?.description,
+          data?.parameters?.retry_after
+        );
+      }
     }
 
     if (!response.ok || !data?.ok) {
-      const errMsg = data?.description || `Telegram API trả về lỗi HTTP ${response.status}.`;
-      console.warn('[Telegram sendPhoto] Failed:', errMsg);
+      const errMsg = lastFailure.friendlyError || data?.description || `Telegram API trả về lỗi HTTP ${response.status}.`;
+      console.warn('[Telegram sendPhoto] Failed:', errMsg, '| raw:', data?.description || response.status);
       return {
         ok: false,
         configured: true,
+        fatalPermission: lastFailure.fatalPermissionOrRecipient,
         error: errMsg,
       };
     }
@@ -766,6 +840,7 @@ async function sendTelegramPhoto(
     return {
       ok: true,
       configured: true,
+      sentMethod: usedMethod,
       messageId: data.result?.message_id,
     };
   } catch (err) {
@@ -774,7 +849,7 @@ async function sendTelegramPhoto(
     return {
       ok: false,
       configured: true,
-      error: msg.includes('abort') ? 'Kết nối Telegram API quá thời gian chờ.' : msg,
+      error: msg.includes('abort') ? 'Kết nối gửi ảnh Telegram API quá thời gian chờ.' : msg,
     };
   }
 }

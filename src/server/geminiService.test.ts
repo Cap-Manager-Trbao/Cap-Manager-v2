@@ -9,6 +9,7 @@ import {
   formatGeminiError,
   isAuthGeminiError,
   isDailyQuotaExceeded,
+  isLocationUnsupportedGeminiError,
   isQuotaGeminiError,
   isTransientGeminiError,
   isTransientNetworkGeminiError,
@@ -45,7 +46,14 @@ describe('geminiService helpers', () => {
     assert.equal(isTransientGeminiError(new Error('403 PERMISSION_DENIED: API_KEY_INVALID')), false);
   });
 
-  it('formats distinct localized messages for auth, RPM, daily RPD quota, and network errors', () => {
+  it('formats distinct localized messages for auth, location restriction, RPM, daily RPD quota, and network errors', () => {
+    const locationErr = new Error(
+      '{"error":{"code":400,"message":"User location is not supported for the API use.","status":"FAILED_PRECONDITION"}}'
+    );
+    assert.equal(isLocationUnsupportedGeminiError(locationErr), true);
+    assert.equal(isTransientGeminiError(locationErr), false);
+    assert.match(formatGeminiError(locationErr), /Region US \(Oregon hoặc Ohio\)/);
+
     const authErr = new Error('403 API_KEY_INVALID');
     assert.equal(isAuthGeminiError(authErr), true);
     assert.match(formatGeminiError(authErr), /GEMINI_API_KEY không hợp lệ/);

@@ -214,18 +214,58 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-/**
- * Render the CAP & Points distribution table onto a 2x Retina HTML5 Canvas and return a base64 PNG payload.
- * Returns null safely if Canvas 2D is unavailable.
- */
-export function renderCapTablePngBase64(params) {
-  if (typeof document === 'undefined') return null;
+const SAFE_SCALE_STEPS = [2, 1.5, 1, 0.75, 0.5];
 
-  const layout = computeCapTableImageLayout(params);
-  const scale = 2;
+/**
+ * Compute the highest canvas scale <= preferredScale that respects both Telegram sendPhoto
+ * bounds (width + height <= 10,000, kept <= 8,500) and mobile Safari max canvas area (~12M px).
+ */
+export function chooseSafeImageScale(canvasWidth, canvasHeight, preferredScale = 2) {
+  const w = Math.max(1, Number(canvasWidth) || 1);
+  const h = Math.max(1, Number(canvasHeight) || 1);
+  const target = Number.isFinite(Number(preferredScale)) && Number(preferredScale) > 0
+    ? Number(preferredScale)
+    : 2;
+
+  const candidates = SAFE_SCALE_STEPS.filter((s) => s <= target);
+  if (candidates.length === 0 || candidates[0] !== target) {
+    candidates.unshift(target);
+  }
+
+  for (const s of candidates) {
+    const scaledW = Math.round(w * s);
+    const scaledH = Math.round(h * s);
+    if (
+      scaledW + scaledH <= 8500 &&
+      Math.max(scaledW, scaledH) <= 4096 &&
+      scaledW * scaledH <= 12_000_000
+    ) {
+      return s;
+    }
+  }
+
+  const ratioSum = 8500 / (w + h);
+  const ratioSide = 4096 / Math.max(w, h);
+  const ratioArea = Math.sqrt(12_000_000 / (w * h));
+  const bounded = Math.min(target, ratioSum, ratioSide, ratioArea);
+  return Math.max(0.25, Math.floor(bounded * 100) / 100);
+}
+
+/**
+ * Safely extract base64 image bytes from Canvas toDataURL output.
+ * Rejects empty Canvas failures like "data:," or malformed strings.
+ */
+export function extractBase64FromImageDataUrl(dataUrl) {
+  if (typeof dataUrl !== 'string') return null;
+  const trimmed = dataUrl.trim();
+  const match = trimmed.match(/^data:image\/(?:png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/i);
+  return match && match[1] ? match[1] : null;
+}
+
+function drawCapTableOnCanvas(layout, scale) {
   const canvas = document.createElement('canvas');
-  canvas.width = layout.canvasWidth * scale;
-  canvas.height = layout.canvasHeight * scale;
+  canvas.width = Math.max(1, Math.round(layout.canvasWidth * scale));
+  canvas.height = Math.max(1, Math.round(layout.canvasHeight * scale));
 
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
@@ -527,7 +567,73 @@ export function renderCapTablePngBase64(params) {
     tableTop + tableBodyHeight + layout.footerHeight / 2 + 2
   );
 
-  const dataUrl = canvas.toDataURL('image/png');
-  const commaIdx = dataUrl.indexOf(',');
-  return commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : null;
+  return canvas;
+}
+
+/**
+ * Render the CAP & Points distribution table onto a scaled HTML5 Canvas and return a clean base64 image payload.
+ * Automatically steps down scale or falls back to compact JPEG if canvas limits or payload budgets are exceeded.
+ */
+export function renderCapTablePngBase64(params, options = {}) {
+  if (typeof document === 'undefined') return null;
+
+  const preferredScale = Number.isFinite(Number(options?.scale)) ? Number(options.scale) : 2;
+  const preferredMime = options?.mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+  const quality = Number.isFinite(Number(options?.quality)) ? Number(options.quality) : 0.9;
+  const maxBase64Length =
+    Number.isFinite(Number(options?.maxBase64Length)) && Number(options.maxBase64Length) > 0
+      ? Number(options.maxBase64Length)
+      : 900_000;
+
+  const layout = computeCapTableImageLayout(params);
+  const safeScale = chooseSafeImageScale(layout.canvasWidth, layout.canvasHeight, preferredScale);
+
+  const tryEncode = (scaleVal, mime, q) => {
+    try {
+      const canvas = drawCapTableOnCanvas(layout, scaleVal);
+      if (!canvas) return null;
+      const dataUrl =
+        mime === 'image/jpeg'
+          ? canvas.toDataURL('image/jpeg', q)
+          : canvas.toDataURL('image/png');
+      return extractBase64FromImageDataUrl(dataUrl);
+    } catch {
+      return null;
+    }
+  };
+
+  let b64 = tryEncode(safeScale, preferredMime, quality);
+  if (b64 && b64.length <= maxBase64Length) {
+    return b64;
+  }
+
+  // Fallback 1: 1x PNG when 2x PNG failed canvas limits or exceeded proxy size budget
+  if (safeScale > 1 && preferredMime === 'image/png') {
+    const png1x = tryEncode(1, 'image/png', quality);
+    if (png1x && png1x.length <= maxBase64Length) {
+      return png1x;
+    }
+    if (!b64) b64 = png1x;
+  }
+
+  // Fallback 2: Compact 1x JPEG (much smaller than PNG for dense schedules)
+  const jpegScale = Math.min(safeScale, 1.25);
+  const jpeg1 = tryEncode(jpegScale, 'image/jpeg', 0.9);
+  if (jpeg1 && jpeg1.length <= maxBase64Length) {
+    return jpeg1;
+  }
+  const jpegLight = tryEncode(Math.min(safeScale, 1), 'image/jpeg', 0.8);
+  return jpegLight || jpeg1 || b64 || null;
+}
+
+/**
+ * Render a lightweight compact JPEG fallback (~80-220 KB) for retrying after proxy/upload failures.
+ */
+export function renderCapTableCompactFallbackBase64(params) {
+  return renderCapTablePngBase64(params, {
+    scale: 1,
+    mimeType: 'image/jpeg',
+    quality: 0.86,
+    maxBase64Length: 350_000,
+  });
 }

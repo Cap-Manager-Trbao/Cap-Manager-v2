@@ -233,7 +233,12 @@ export default function DistributionView({
         members,
         selectionItems: dailyOfferItems,
       });
-      const ok = await onApplyDailyOffers(targetDate, next.campaigns, next.matrix);
+      const ok = await onApplyDailyOffers(
+        targetDate,
+        next.campaigns,
+        next.matrix,
+        dailyOfferItems
+      );
       if (ok !== false) {
         setDailyOffersModalOpen(false);
       }
@@ -1396,8 +1401,8 @@ export default function DistributionView({
         <div className="flex flex-col gap-3 pt-1">
           <p className="text-xs text-slate-600 dark:text-slate-300 m-0">
             Tick chọn các offer chạy trong ngày <strong>{todayLabel}</strong> và chỉnh nhanh{' '}
-            <strong>Số CAP</strong> nếu hôm nay thay đổi. Thay đổi tại đây{' '}
-            <strong>chỉ áp dụng cho ngày {todayLabel}</strong>, không làm đổi Kho offer hay các ngày khác.
+            <strong>Số CAP</strong>. Các offer được chọn sẽ tự động{' '}
+            <strong>bật hiện và đồng bộ Số CAP sang Quản lý offer</strong> (không ảnh hưởng các ngày đã lưu khác).
           </p>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1506,7 +1511,27 @@ export default function DistributionView({
                         {name}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
-                        {row.catalogHidden && <span>Đang ẩn ở Kho offer</span>}
+                        {row.catalogHidden && (
+                          <span
+                            className={
+                              row.checked
+                                ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                                : undefined
+                            }
+                          >
+                            {row.checked
+                              ? 'Sẽ bật hiện bên Quản lý offer'
+                              : 'Đang ẩn ở Quản lý offer'}
+                          </span>
+                        )}
+                        {row.inCatalog &&
+                          row.checked &&
+                          row.catalogTotalCap !== undefined &&
+                          row.totalCap !== row.catalogTotalCap && (
+                            <span className="text-amber-600 dark:text-amber-400 font-tabular font-medium">
+                              Đồng bộ CAP Quản lý offer: {row.catalogTotalCap} → {row.totalCap}
+                            </span>
+                          )}
                         {!row.inCatalog && <span>Offer riêng của ngày này</span>}
                         {currentAssigned > 0 && (
                           <span className="text-[#2563EB] dark:text-blue-400 font-tabular">

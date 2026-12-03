@@ -5,6 +5,7 @@ import {
   buildQuickDailyOfferList,
   resolveDateDistributionState,
   sanitizeDailyDraftsMap,
+  syncCatalogFromDailySelection,
   syncDateDraftFromCatalog,
 } from './dailyDrafts.js';
 
@@ -235,3 +236,31 @@ test('sanitizeDailyDraftsMap bounds dates to 14 most recent valid YYYY-MM-DD ent
   assert.equal(clean['2026-11-20'].matrix['off-red'].m1, 20);
   assert.equal(clean['2026-11-01'], undefined);
 });
+
+test('syncCatalogFromDailySelection unhides checked offers and syncs totalCap back to Master Catalog', () => {
+  const masterCatalog = [
+    { ...RED, hidden: false, totalCap: 10 },
+    { ...GREEN, hidden: true, totalCap: 8 },
+    { ...BLUE, hidden: false, totalCap: 6 },
+  ];
+  const selectionItems = [
+    { id: RED.id, checked: false, totalCap: 99 }, // unchecked: catalog stays untouched
+    { id: GREEN.id, checked: true, totalCap: 14 }, // hidden -> visible + cap updated to 14
+    { id: BLUE.id, checked: true, totalCap: 9 }, // cap updated to 9
+    { id: 'off-date-only', checked: true, totalCap: 3 }, // date-only offer ignored safely
+  ];
+
+  const nextCatalog = syncCatalogFromDailySelection(masterCatalog, selectionItems);
+  const red = nextCatalog.find((o) => o.id === RED.id);
+  const green = nextCatalog.find((o) => o.id === GREEN.id);
+  const blue = nextCatalog.find((o) => o.id === BLUE.id);
+
+  assert.equal(nextCatalog.length, 3);
+  assert.equal(red.hidden, false);
+  assert.equal(red.totalCap, 10);
+  assert.equal(green.hidden, false);
+  assert.equal(green.totalCap, 14);
+  assert.equal(blue.hidden, false);
+  assert.equal(blue.totalCap, 9);
+});
+

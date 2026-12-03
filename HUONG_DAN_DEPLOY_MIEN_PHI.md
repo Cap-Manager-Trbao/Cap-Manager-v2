@@ -12,7 +12,8 @@
 
 2. **Tạo Web Service trên Render**
    - Đăng nhập https://render.com bằng GitHub.
-   - Chọn **New +** → **Blueprint** (tự động đọc file `render.yaml` đã cấu hình sẵn `plan: free`, `Node 22`, `build`, `start`, `/healthz`), hoặc chọn **New +** → **Web Service** với thông số:
+   - Chọn **New +** → **Blueprint** (tự động đọc file `render.yaml` đã cấu hình sẵn `plan: free`, `region: oregon`, `Node 22`, `build`, `start`, `/healthz`), hoặc chọn **New +** → **Web Service** với thông số:
+     - **Region:** Chọn **Oregon (US West)** hoặc **Ohio (US East)** *(tránh Singapore/Frankfurt nếu dùng tính năng AI vì Google Gemini API có thể báo lỗi `User location is not supported`)*
      - **Build Command:** `npm install --legacy-peer-deps && npm run build`
      - **Start Command:** `npm start`
      - **Instance Type:** `Free`

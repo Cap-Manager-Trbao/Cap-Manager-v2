@@ -3,7 +3,7 @@ services:
     name: cap-manager
     runtime: node
     plan: free
-    region: singapore
+    region: oregon
     buildCommand: npm install --legacy-peer-deps && npm run build
     startCommand: npm start
     healthCheckPath: /healthz

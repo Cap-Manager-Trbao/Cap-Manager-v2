@@ -41,6 +41,11 @@ export function isAuthGeminiError(err: unknown): boolean {
   return /API_KEY_INVALID|API key not valid|\b403\b|PERMISSION_DENIED|UNAUTHENTICATED/i.test(raw);
 }
 
+export function isLocationUnsupportedGeminiError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  return /User location is not supported for the API use|FAILED_PRECONDITION.*location/i.test(raw);
+}
+
 export function isQuotaGeminiError(err: unknown): boolean {
   if (isAuthGeminiError(err)) return false;
   const raw = err instanceof Error ? err.message : String(err || '');
@@ -109,6 +114,9 @@ export function extractShortGeminiReason(err: unknown): string {
 
 export function formatGeminiError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err || 'Lỗi không xác định từ Gemini API.');
+  if (isLocationUnsupportedGeminiError(err)) {
+    return 'Vùng máy chủ (Region) hiện tại đang bị Google Gemini API từ chối theo vị trí địa lý ("User location is not supported"). Nếu đang deploy trên Render, hãy tạo Web Service ở Region US (Oregon hoặc Ohio) thay vì Singapore/EU rồi thử lại.';
+  }
   if (isAuthGeminiError(err)) {
     return 'GEMINI_API_KEY không hợp lệ hoặc bị từ chối quyền. Vui lòng kiểm tra lại trong Settings > Secrets.';
   }
@@ -260,7 +268,7 @@ async function generateJsonWithRetry<T>(
           const msg = err instanceof Error ? err.message : String(err);
           console.warn(`[GeminiService] ${model} attempt ${attempt + 1}/${retriesForThisModel + 1} failed:`, msg);
 
-          if (isAuthGeminiError(err)) {
+          if (isAuthGeminiError(err) || isLocationUnsupportedGeminiError(err)) {
             return { ok: false, error: formatGeminiError(err) };
           }
 

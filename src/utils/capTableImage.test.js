@@ -1,6 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeCapTableImageLayout } from './capTableImage.js';
+import {
+  chooseSafeImageScale,
+  computeCapTableImageLayout,
+  extractBase64FromImageDataUrl,
+} from './capTableImage.js';
+
+test('chooseSafeImageScale keeps 2x for normal tables and scales down huge matrices safely', () => {
+  assert.equal(chooseSafeImageScale(1268, 506, 2), 2);
+  const bigScale = chooseSafeImageScale(3200, 2600, 2);
+  assert.ok(bigScale < 2);
+  assert.ok(Math.round(3200 * bigScale) + Math.round(2600 * bigScale) <= 8500);
+  assert.ok(Math.round(3200 * bigScale) <= 4096);
+  const giantScale = chooseSafeImageScale(9000, 9000, 2);
+  assert.ok(giantScale < 0.5);
+  assert.ok(Math.round(9000 * giantScale) * Math.round(9000 * giantScale) <= 12_000_000);
+});
+
+test('extractBase64FromImageDataUrl rejects broken Canvas data URLs and parses PNG/JPEG', () => {
+  assert.equal(extractBase64FromImageDataUrl('data:,'), null);
+  assert.equal(extractBase64FromImageDataUrl(''), null);
+  assert.equal(extractBase64FromImageDataUrl('data:text/plain;base64,SGVsbG8='), null);
+  assert.equal(extractBase64FromImageDataUrl('data:image/png;base64,iVBORw0KGgo='), 'iVBORw0KGgo=');
+  assert.equal(extractBase64FromImageDataUrl('data:image/jpeg;base64,/9j/4AAQ='), '/9j/4AAQ=');
+});
 
 test('computeCapTableImageLayout computes accurate offer/member CAP & point totals and excludes hidden offers', () => {
   const members = [

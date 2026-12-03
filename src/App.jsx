@@ -37,6 +37,7 @@ import {
   hasNonZeroAllocation,
   resolveDateDistributionState,
   sanitizeDailyDraftsMap,
+  syncCatalogFromDailySelection,
 } from './utils/dailyDrafts.js';
 import {
   buildDashboardShareLink,
@@ -52,7 +53,10 @@ import {
   resolveAppBaseUrl,
 } from './utils/telegramMessages.js';
 import { applyAiDistributionDirectives } from './utils/aiHelpers.js';
-import { renderCapTablePngBase64 } from './utils/capTableImage.js';
+import {
+  renderCapTableCompactFallbackBase64,
+  renderCapTablePngBase64,
+} from './utils/capTableImage.js';
 import {
   checkServerAuthSession,
   deleteGroupTelegramBotToken,
@@ -667,7 +671,7 @@ export default function App() {
             );
             if (tgRes.ok) {
               sentAsPhoto = true;
-            } else if (pending.fallbackCaption && pending.fallbackCaption !== pending.caption) {
+            } else if (pending.fallbackCaption && pending.fallbackCaption !== pending.caption && !tgRes.fatalPermission) {
               tgRes = await sendTelegramPhoto(
                 pending.groupId,
                 pending.imageBase64,
@@ -679,7 +683,21 @@ export default function App() {
                 sentAsPhoto = true;
               }
             }
-            if (!tgRes.ok && pending.fallbackMessage) {
+            if (!sentAsPhoto && !tgRes.fatalPermission && pending.compactImageBase64 && pending.compactImageBase64 !== pending.imageBase64) {
+              tgRes = await sendTelegramPhoto(
+                pending.groupId,
+                pending.compactImageBase64,
+                pending.fallbackCaption || pending.caption,
+                pending.replyMarkup || null,
+                meta
+              );
+              if (tgRes.ok) {
+                sentAsPhoto = true;
+              }
+            }
+            const photoError = !sentAsPhoto ? tgRes.error : '';
+            if (!sentAsPhoto && pending.fallbackMessage) {
+              console.warn('[Telegram sendPhoto reauth] Falling back to text notification:', photoError || tgRes.status);
               tgRes = await sendTelegramNotification(
                 pending.groupId,
                 pending.fallbackMessage,
@@ -698,14 +716,19 @@ export default function App() {
                 }));
                 void refreshTelegramStatus(pending.groupId);
               }
-              messageApi.success(
-                sentAsPhoto
-                  ? pending.successMessage ||
-                      `${getDefaultBotLabel(pending.groupId)} đã gửi ảnh bảng chia CAP vào Group Telegram.`
-                  : `${getDefaultBotLabel(pending.groupId)} đã gửi bảng chia CAP (tin nhắn văn bản dự phòng) vào Group Telegram.`
-              );
+              if (sentAsPhoto) {
+                messageApi.success(
+                  pending.successMessage ||
+                    `${getDefaultBotLabel(pending.groupId)} đã gửi ảnh bảng chia CAP vào Group Telegram.`
+                );
+              } else {
+                messageApi.warning(
+                  `${getDefaultBotLabel(pending.groupId)} chưa gửi được ảnh (${photoError || 'lỗi tải ảnh'}), đã gửi tin nhắn văn bản dự phòng vào Group Telegram.`,
+                  7
+                );
+              }
             } else {
-              messageApi.warning(`Chưa gửi được Telegram: ${tgRes.error}`);
+              messageApi.warning(`Chưa gửi được Telegram: ${tgRes.error || photoError}`);
             }
           } else if (pending.type === 'notify') {
             const meta = {
@@ -1292,19 +1315,28 @@ export default function App() {
             customTemplate: activeTemplate,
           });
 
+    const imageRenderParams = {
+      groupName: targetGroup.name,
+      dateStr: targetDate,
+      members: resolvedMembers,
+      campaigns: resolvedCampaigns,
+      matrix: nextStats.matrix,
+      stats: nextStats,
+    };
+
     let imageBase64 = null;
     try {
-      imageBase64 = renderCapTablePngBase64({
-        groupName: targetGroup.name,
-        dateStr: targetDate,
-        members: resolvedMembers,
-        campaigns: resolvedCampaigns,
-        matrix: nextStats.matrix,
-        stats: nextStats,
-      });
+      imageBase64 = renderCapTablePngBase64(imageRenderParams);
+      if (!imageBase64) {
+        imageBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
+      }
     } catch (renderErr) {
       console.warn('[CAP Image] renderCapTablePngBase64 failed:', renderErr);
-      imageBase64 = null;
+      try {
+        imageBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
+      } catch {
+        imageBase64 = null;
+      }
     }
 
     const meta = { distributionDate: targetDate, matrixHash };
@@ -1343,7 +1375,7 @@ export default function App() {
         replyMarkup,
         meta
       );
-      if (!tgRes.ok && tgRes.status !== 401 && defaultCaption && defaultCaption !== caption) {
+      if (!tgRes.ok && tgRes.status !== 401 && !tgRes.fatalPermission && defaultCaption && defaultCaption !== caption) {
         tgRes = await sendTelegramPhoto(
           targetGroup.id,
           imageBase64,
@@ -1352,6 +1384,27 @@ export default function App() {
           meta
         );
       }
+      if (!tgRes.ok && tgRes.status !== 401 && !tgRes.fatalPermission) {
+        let compactBase64 = null;
+        try {
+          compactBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
+        } catch {
+          compactBase64 = null;
+        }
+        if (compactBase64 && compactBase64 !== imageBase64) {
+          console.warn(
+            '[Telegram sendPhoto] Primary upload failed, retrying with compact JPEG:',
+            tgRes.error || tgRes.status
+          );
+          tgRes = await sendTelegramPhoto(
+            targetGroup.id,
+            compactBase64,
+            defaultCaption || caption,
+            replyMarkup,
+            meta
+          );
+        }
+      }
       if (tgRes.ok) {
         setServerAuthGroupId(targetGroup.id);
         markDistributionDelivered(targetGroup.id, targetDate, matrixHash);
@@ -1359,10 +1412,17 @@ export default function App() {
         return true;
       }
       if (tgRes.status === 401) {
+        let compactBase64 = null;
+        try {
+          compactBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
+        } catch {
+          compactBase64 = null;
+        }
         requestTelegramReauth({
           type: 'photo',
           groupId: targetGroup.id,
           imageBase64,
+          compactImageBase64: compactBase64,
           caption,
           fallbackCaption: defaultCaption,
           fallbackMessage: fallbackTextMessage,
@@ -1374,6 +1434,8 @@ export default function App() {
         return false;
       }
 
+      const photoError = tgRes.error || `HTTP ${tgRes.status || 0}`;
+      console.warn('[Telegram sendPhoto] Falling back to text notification:', photoError);
       const fallbackRes = await sendTelegramNotification(
         targetGroup.id,
         fallbackTextMessage,
@@ -1383,13 +1445,14 @@ export default function App() {
       if (fallbackRes.ok) {
         setServerAuthGroupId(targetGroup.id);
         markDistributionDelivered(targetGroup.id, targetDate, matrixHash);
-        messageApi.success(
-          `${botLabel} đã gửi bảng chia CAP (tin nhắn văn bản dự phòng) vào Group Telegram ${targetGroup.name}.`
+        messageApi.warning(
+          `${botLabel} chưa gửi được ảnh (${photoError}), đã gửi tin nhắn văn bản dự phòng vào Group ${targetGroup.name}.`,
+          7
         );
         return true;
       }
       messageApi.warning(
-        `Đã lưu bảng CAP, nhưng chưa gửi được Telegram: ${fallbackRes.error || tgRes.error}`
+        `Đã lưu bảng CAP, nhưng chưa gửi được Telegram: ${fallbackRes.error || photoError}`
       );
       return false;
     }
@@ -1766,12 +1829,41 @@ export default function App() {
     };
   };
 
-  const handleApplyDailyOffers = async (dateStr, nextOffers, nextMatrix) => {
+  const handleApplyDailyOffers = async (
+    dateStr,
+    nextOffers,
+    nextMatrix,
+    selectionItems = []
+  ) => {
     if (!requireLeaderPermission()) return false;
     await flushPendingCellEdits();
     const targetDate = dateStr || distributionDate || getTodayDateString();
+    const todayStr = getTodayDateString();
     const synced = await updateActiveGroup(
-      (g) => applyDateDraftUpdate(g, targetDate, nextOffers, nextMatrix),
+      (g) => {
+        const preservedGroup =
+          targetDate !== todayStr
+            ? { ...g, dailyDrafts: preserveLegacyTodayDraftIfNeeded(g) }
+            : g;
+        const syncedMasterCampaigns =
+          Array.isArray(selectionItems) && selectionItems.length > 0
+            ? syncCatalogFromDailySelection(preservedGroup.campaigns, selectionItems)
+            : preservedGroup.campaigns;
+        const nextGroupWithCatalog = {
+          ...preservedGroup,
+          campaigns: syncedMasterCampaigns,
+          ...(targetDate !== todayStr
+            ? {
+                matrix: normalizeMatrix(
+                  preservedGroup.matrix,
+                  getActiveOffers(syncedMasterCampaigns),
+                  preservedGroup.members
+                ),
+              }
+            : {}),
+        };
+        return applyDateDraftUpdate(nextGroupWithCatalog, targetDate, nextOffers, nextMatrix);
+      },
       '',
       { preserveLatestMembers: true }
     );
@@ -1781,7 +1873,7 @@ export default function App() {
       [`${activeGroup.id}:${targetDate}`]: [],
     }));
     messageApi.success(
-      `Đã cập nhật ${nextOffers.length} offer riêng cho ngày ${targetDate} (không ảnh hưởng Kho offer và các ngày khác).`
+      `Đã cập nhật ${nextOffers.length} offer cho ngày ${targetDate}, đồng thời bật hiện và đồng bộ Số CAP sang Quản lý offer.`
     );
     return true;
   };
@@ -2394,8 +2486,6 @@ export default function App() {
         }}
         onOpenChangePassword={() => setChangePwdModalOpen(true)}
         onLogout={handleLogout}
-        onAutoDistribute={handleAutoDistribute}
-        onExportExcel={handleExportExcel}
         isDarkMode={isDarkMode}
         onToggleTheme={handleToggleTheme}
       >

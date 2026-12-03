@@ -272,17 +272,27 @@ export async function sendTelegramPhoto(
       body: JSON.stringify(payload),
     });
     const data = await res.json().catch(() => ({}));
+    const fallbackHttpError =
+      res.status === 413
+        ? 'Ảnh bảng chia CAP vượt quá dung lượng cho phép.'
+        : !res.ok
+          ? `Lỗi máy chủ HTTP ${res.status}.`
+          : '';
     return {
       ok: Boolean(res.ok && data?.ok),
       status: res.status,
       configured: Boolean(data?.configured),
-      error: data?.error || '',
+      fatalPermission: Boolean(data?.fatalPermission),
+      sentMethod: data?.sentMethod || '',
+      error: data?.error || fallbackHttpError,
     };
   } catch {
     return {
       ok: false,
       status: 0,
       configured: false,
+      fatalPermission: false,
+      sentMethod: '',
       error: 'Không thể kết nối tới API Telegram của máy chủ.',
     };
   }

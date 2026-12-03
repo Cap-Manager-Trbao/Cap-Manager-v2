@@ -184,6 +184,7 @@ export function buildQuickDailyOfferList(masterCatalog = [], dateCampaigns = [])
       checked,
       inCatalog: true,
       catalogHidden: Boolean(catOffer.hidden),
+      catalogTotalCap: Number(catOffer.totalCap) || 0,
       offer: effective,
     });
   }
@@ -207,6 +208,7 @@ export function buildQuickDailyOfferList(masterCatalog = [], dateCampaigns = [])
       checked: true,
       inCatalog: false,
       catalogHidden: false,
+      catalogTotalCap: Number(dateOffer.totalCap) || 0,
       offer: dateOffer,
     });
   }
@@ -256,6 +258,39 @@ export function applyQuickDailyOfferSelection({
     campaigns: nextCampaigns,
     matrix: nextMatrix,
   };
+}
+
+/**
+ * Sync selected offers from the daily picker back into Master Catalog (`group.campaigns`):
+ * - Any checked offer is forced visible (`hidden: false` / "bật hiện")
+ * - Its `totalCap` updates to match the edited CAP for that offer
+ * - Unchecked offers and offers not in the catalog are left untouched
+ */
+export function syncCatalogFromDailySelection(catalogCampaigns = [], selectionItems = []) {
+  const checkedById = new Map();
+  for (const item of selectionItems || []) {
+    if (!item || !item.checked || !item.id) continue;
+    checkedById.set(item.id, item);
+  }
+  if (checkedById.size === 0) {
+    return sortOffersByPointsDesc(catalogCampaigns || []);
+  }
+
+  const nextCatalog = (catalogCampaigns || []).map((catOffer) => {
+    const picked = checkedById.get(catOffer.id);
+    if (!picked) return catOffer;
+    const cleanCap =
+      picked.totalCap !== undefined
+        ? Math.max(0, Math.min(10000, Math.round(Number(picked.totalCap) || 0)))
+        : Math.max(0, Math.min(10000, Math.round(Number(catOffer.totalCap) || 0)));
+    return {
+      ...catOffer,
+      hidden: false,
+      totalCap: cleanCap,
+    };
+  });
+
+  return sortOffersByPointsDesc(nextCatalog);
 }
 
 /**
