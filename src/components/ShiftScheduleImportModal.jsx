@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Input, Modal, Radio, Select, Tag } from 'antd';
+import { Alert, Button, DatePicker, Input, Modal, Radio, Select, Tag } from 'antd';
+import dayjs from 'dayjs';
 import {
   CheckCircle2,
   ClipboardPaste,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
 import {
+  formatIsoToDdMmYyyy,
   getTodayDateString,
   loadFromStorage,
   saveToStorage,
@@ -773,13 +775,15 @@ export default function ShiftScheduleImportModal({
                 <label htmlFor="paste-month-input" className="text-xs font-medium text-slate-700 dark:text-slate-300">
                   Tháng áp dụng:
                 </label>
-                <Input
+                <DatePicker
                   id="paste-month-input"
-                  type="month"
+                  picker="month"
                   size="small"
-                  value={pasteYearMonth}
-                  onChange={(e) => setPasteYearMonth(e.target.value)}
-                  className="w-36 font-tabular"
+                  allowClear={false}
+                  format="MM/YYYY"
+                  value={dayjs(pasteYearMonth, 'YYYY-MM')}
+                  onChange={(val) => val && setPasteYearMonth(val.format('YYYY-MM'))}
+                  className="w-32 font-tabular"
                 />
               </div>
             </div>
@@ -881,7 +885,7 @@ export default function ShiftScheduleImportModal({
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <Tag color="blue" className="m-0 font-tabular font-semibold">
-                  Tháng {String(parsedResult.inferredMonth).padStart(2, '0')}/{parsedResult.inferredYear} ({parsedResult.minDate} → {parsedResult.maxDate})
+                  Tháng {String(parsedResult.inferredMonth).padStart(2, '0')}/{parsedResult.inferredYear} ({formatIsoToDdMmYyyy(parsedResult.minDate)} → {formatIsoToDdMmYyyy(parsedResult.maxDate)})
                 </Tag>
                 <Tag color="green" className="m-0 font-semibold">
                   Khớp {parsedResult.matchedRows.length}/{members.length} thành viên nhóm

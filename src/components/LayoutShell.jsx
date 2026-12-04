@@ -20,11 +20,11 @@ import {
 import { formatVietnamRealtimeClock } from '../utils/storage.js';
 
 function RealtimeHeaderClock({ mobile = false }) {
-  const [clock, setClock] = useState(() => formatVietnamRealtimeClock(new Date()));
+  const [clock, setClock] = useState(() => formatVietnamRealtimeClock());
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setClock(formatVietnamRealtimeClock(new Date()));
+      setClock(formatVietnamRealtimeClock());
     }, 1000);
     return () => clearInterval(timer);
   }, []);

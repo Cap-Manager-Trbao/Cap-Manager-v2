@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Input, Table } from 'antd';
+import { Alert, Button, DatePicker, Table } from 'antd';
+import dayjs from 'dayjs';
 import {
   Users,
   Briefcase,
@@ -33,6 +34,8 @@ import { getSavedDistributionForDate } from '../utils/dashboardSchedule.js';
 import {
   addDaysToIso,
   formatCalendarDateHeader,
+  formatIsoToDdMmYyyy,
+  formatVietnamTimeHHMM,
   getTodayDateString,
 } from '../utils/storage.js';
 import { formatMemberCapScheduleText } from '../utils/shareText.js';
@@ -93,6 +96,7 @@ export default function DashboardView({
   const todayStr = getTodayDateString();
   const tomorrowStr = addDaysToIso(todayStr, 1);
   const selectedDate = dashboardDate || todayStr;
+  const selectedDateDisplay = formatIsoToDdMmYyyy(selectedDate);
   const dateHeaderInfo = formatCalendarDateHeader(selectedDate);
 
   const savedRecord = useMemo(
@@ -546,13 +550,14 @@ export default function DashboardView({
                 onChangeDashboardDate && onChangeDashboardDate(addDaysToIso(selectedDate, -1))
               }
             />
-            <Input
+            <DatePicker
               id="dashboard-date-picker"
-              type="date"
               size="small"
-              value={selectedDate}
-              onChange={(e) =>
-                e.target.value && onChangeDashboardDate && onChangeDashboardDate(e.target.value)
+              allowClear={false}
+              format="DD/MM/YYYY"
+              value={dayjs(selectedDate, 'YYYY-MM-DD')}
+              onChange={(val) =>
+                val && onChangeDashboardDate && onChangeDashboardDate(val.format('YYYY-MM-DD'))
               }
               className="w-36 font-tabular"
             />
@@ -591,10 +596,7 @@ export default function DashboardView({
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               Đã lưu lúc{' '}
               <span className="font-tabular">
-                {new Date(savedRecord.savedAt).toLocaleTimeString('vi-VN', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
+                {formatVietnamTimeHHMM(savedRecord.savedAt)}
               </span>
             </span>
           ) : (
@@ -663,8 +665,8 @@ export default function DashboardView({
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1.5 mb-0">
               {canEdit
-                ? `Ngày ${dateHeaderInfo.shortDate} (${selectedDate}) chưa có bảng chia CAP nào được lưu lên Dashboard. Hãy vào mục Chia CAP, điều chỉnh và bấm nút "Lưu bảng chia CAP" để hiển thị tại đây.`
-                : `Ngày ${dateHeaderInfo.shortDate} (${selectedDate}) chưa được Nhóm trưởng chia và lưu bảng CAP. Vui lòng quay lại sau hoặc chọn ngày khác để xem lại.`}
+                ? `Ngày ${selectedDateDisplay} chưa có bảng chia CAP nào được lưu lên Dashboard. Hãy vào mục Chia CAP, điều chỉnh và bấm nút "Lưu bảng chia CAP" để hiển thị tại đây.`
+                : `Ngày ${selectedDateDisplay} chưa được Nhóm trưởng chia và lưu bảng CAP. Vui lòng quay lại sau hoặc chọn ngày khác để xem lại.`}
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
@@ -701,7 +703,7 @@ export default function DashboardView({
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
-              Bảng chia CAP ngày {dateHeaderInfo.shortDate} ({selectedDate}) – {activeGroup?.name || 'Nhóm 1'}
+              Bảng chia CAP ngày {selectedDateDisplay} – {activeGroup?.name || 'Nhóm 1'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
               {recordStats.isAllValid

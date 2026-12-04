@@ -1,6 +1,8 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfigProvider, Spin, message, theme as antdThemeConfig } from 'antd';
 import viVN from 'antd/locale/vi_VN';
+import dayjs from 'dayjs';
+import 'dayjs/locale/vi';
 import {
   DEFAULT_MEMBERS,
   DEFAULT_SETTINGS,
@@ -8,11 +10,15 @@ import {
 } from './data/defaultData.js';
 import {
   createId,
+  formatIsoToDdMmYyyy,
   getTodayDateString,
   loadFromStorage,
   removeFromStorage,
   saveToStorage,
+  setVietnamServerTimeOffsetMs,
 } from './utils/storage.js';
+
+dayjs.locale('vi');
 import {
   autoDistributeCaps,
   computeDistributionStats,
@@ -262,6 +268,15 @@ export default function App() {
     initFirestore();
     fetchTelegramServerStatus().then((status) => {
       if (!active) return;
+      if (status.serverNowMs) {
+        const preSyncToday = getTodayDateString();
+        setVietnamServerTimeOffsetMs(status.serverNowMs);
+        const syncedToday = getTodayDateString();
+        if (!initialDeepLink.date && syncedToday !== preSyncToday) {
+          setDashboardDate((prev) => (prev === preSyncToday ? syncedToday : prev));
+          setDistributionDate((prev) => (prev === preSyncToday ? syncedToday : prev));
+        }
+      }
       setTelegramStatus({
         checked: true,
         configured: status.configured,
@@ -279,8 +294,19 @@ export default function App() {
         setServerAuthGroupId(res.groupId);
       }
     });
+    let lastKnownTodayVN = getTodayDateString();
+    const midnightTimer = setInterval(() => {
+      const currentTodayVN = getTodayDateString();
+      if (currentTodayVN !== lastKnownTodayVN) {
+        const prevTodayVN = lastKnownTodayVN;
+        lastKnownTodayVN = currentTodayVN;
+        setDashboardDate((prev) => (prev === prevTodayVN ? currentTodayVN : prev));
+        setDistributionDate((prev) => (prev === prevTodayVN ? currentTodayVN : prev));
+      }
+    }, 30_000);
     return () => {
       active = false;
+      clearInterval(midnightTimer);
       unsubscribe();
     };
   }, []);
@@ -503,6 +529,9 @@ export default function App() {
   const refreshTelegramStatus = async (targetGroupId = activeGroup?.id || '') => {
     const status = await fetchTelegramServerStatus(targetGroupId);
     if (!status.ok) return;
+    if (status.serverNowMs) {
+      setVietnamServerTimeOffsetMs(status.serverNowMs);
+    }
     setTelegramStatus({
       checked: true,
       configured: status.configured,
@@ -1146,8 +1175,8 @@ export default function App() {
       messageApi.success(
         customSuccessMessage ||
           (overwriteHistoryId
-            ? `Đã lưu cập nhật bảng chia CAP ngày ${record.date} vào lịch sử và Dashboard ${latestGroup.name}.`
-            : `Đã lưu bảng chia CAP ngày ${record.date} vào lịch sử và hiển thị lên Dashboard ${latestGroup.name}.`)
+            ? `Đã lưu cập nhật bảng chia CAP ngày ${formatIsoToDdMmYyyy(record.date)} vào lịch sử và Dashboard ${latestGroup.name}.`
+            : `Đã lưu bảng chia CAP ngày ${formatIsoToDdMmYyyy(record.date)} vào lịch sử và hiển thị lên Dashboard ${latestGroup.name}.`)
       );
 
       if (shouldSendTelegram) {
@@ -1363,7 +1392,7 @@ export default function App() {
         : caption;
       const successMsg = isUpdate
         ? `${botLabel} đã gửi ảnh bảng chia CAP cập nhật vào Group Telegram ${targetGroup.name}.`
-        : `${botLabel} đã gửi ảnh bảng chia CAP ngày ${targetDate} vào Group Telegram ${targetGroup.name}.`;
+        : `${botLabel} đã gửi ảnh bảng chia CAP ngày ${formatIsoToDdMmYyyy(targetDate)} vào Group Telegram ${targetGroup.name}.`;
 
       let tgRes = await sendTelegramPhoto(
         targetGroup.id,
@@ -1456,7 +1485,7 @@ export default function App() {
 
     const successMsg = isUpdate
       ? `${botLabel} đã gửi cập nhật bảng chia CAP vào Group Telegram ${targetGroup.name}.`
-      : `${botLabel} đã gửi bảng chia CAP ngày ${targetDate} vào Group Telegram ${targetGroup.name}.`;
+      : `${botLabel} đã gửi bảng chia CAP ngày ${formatIsoToDdMmYyyy(targetDate)} vào Group Telegram ${targetGroup.name}.`;
 
     const tgRes = await sendTelegramNotification(
       targetGroup.id,
@@ -1502,7 +1531,7 @@ export default function App() {
         existingForDate?.note || 'Bảng chia CAP chính thức',
         null,
         existingForDate?.id || null,
-        `Đã lưu bảng chia CAP ngày ${targetDate} vào lịch sử và hiển thị bên Dashboard.`,
+        `Đã lưu bảng chia CAP ngày ${formatIsoToDdMmYyyy(targetDate)} vào lịch sử và hiển thị bên Dashboard.`,
         { sendTelegram: true }
       );
     } finally {
@@ -1870,7 +1899,7 @@ export default function App() {
       [`${activeGroup.id}:${targetDate}`]: [],
     }));
     messageApi.success(
-      `Đã cập nhật ${nextOffers.length} offer cho ngày ${targetDate}, đồng thời bật hiện và đồng bộ Số CAP sang Quản lý offer.`
+      `Đã cập nhật ${nextOffers.length} offer cho ngày ${formatIsoToDdMmYyyy(targetDate)}, đồng thời bật hiện và đồng bộ Số CAP sang Quản lý offer.`
     );
     return true;
   };
@@ -1905,13 +1934,14 @@ export default function App() {
       return;
     }
     const targetDate = record.date || dashboardDate || getTodayDateString();
+    const formattedDate = formatIsoToDdMmYyyy(targetDate);
     const { exportDistributionToExcel } = await import('./utils/excelService.js');
     const res = exportDistributionToExcel({
       matrix: record.matrix || {},
       campaigns: sortOffersByPointsDesc(record.campaigns || []),
       members: record.members || [],
-      dateLabel: targetDate,
-      fileName: `CAP_Manager_${activeGroup?.name?.replace(/\s+/g, '_')}_${targetDate}.xlsx`,
+      dateLabel: formattedDate,
+      fileName: `CAP_Manager_${activeGroup?.name?.replace(/\s+/g, '_')}_${formattedDate.replace(/\//g, '-')}.xlsx`,
     });
     if (!res.ok) {
       messageApi.error(res.error);
@@ -1927,13 +1957,14 @@ export default function App() {
       return;
     }
     const targetDate = distributionDate || getTodayDateString();
+    const formattedDate = formatIsoToDdMmYyyy(targetDate);
     const { exportDistributionToExcel } = await import('./utils/excelService.js');
     const res = exportDistributionToExcel({
       matrix,
       campaigns,
       members,
-      dateLabel: targetDate,
-      fileName: `CAP_Manager_${activeGroup?.name?.replace(/\s+/g, '_')}_${targetDate}.xlsx`,
+      dateLabel: formattedDate,
+      fileName: `CAP_Manager_${activeGroup?.name?.replace(/\s+/g, '_')}_${formattedDate.replace(/\//g, '-')}.xlsx`,
     });
     if (!res.ok) {
       messageApi.error(res.error);
@@ -2390,7 +2421,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `CAP_Manager_Backup_${getTodayDateString()}.json`;
+    a.download = `CAP_Manager_Backup_${formatIsoToDdMmYyyy(getTodayDateString()).replace(/\//g, '-')}.json`;
     a.click();
     URL.revokeObjectURL(url);
     messageApi.success('Đã tải file sao lưu JSON.');

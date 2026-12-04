@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { computeDistributionStats, sortOffersByPointsDesc } from '../utils/capAlgorithm.js';
 import { formatGroupDistributionSummaryText } from '../utils/shareText.js';
+import { formatIsoToDdMmYyyy, formatVietnamTimeHHMM } from '../utils/storage.js';
 
 async function copyTextSafe(text) {
   if (!text) return false;
@@ -63,29 +64,31 @@ export default function HistoryView({
       matrix: inspectRecord.matrix || {},
       stats: inspectStats,
     });
+    const formattedDate = formatIsoToDdMmYyyy(inspectRecord.date);
     const ok = await copyTextSafe(text);
     onNotify(
       ok ? 'success' : 'error',
       ok
-        ? `Đã sao chép tóm tắt lịch sử ngày ${inspectRecord.date}.`
+        ? `Đã sao chép tóm tắt lịch sử ngày ${formattedDate}.`
         : 'Trình duyệt chặn tự động sao chép. Vui lòng thử lại.'
     );
   };
 
   const handleExportRecord = async (record) => {
     try {
+      const formattedDate = formatIsoToDdMmYyyy(record.date);
       const { exportDistributionToExcel } = await import('../utils/excelService.js');
       const res = exportDistributionToExcel({
         matrix: record.matrix,
         campaigns: record.campaigns,
         members: record.members,
-        dateLabel: record.date,
-        fileName: `CAP_Manager_${record.date}.xlsx`,
+        dateLabel: formattedDate,
+        fileName: `CAP_Manager_${formattedDate.replace(/\//g, '-')}.xlsx`,
       });
       if (!res.ok) {
         onNotify('error', res.error);
       } else {
-        onNotify('success', `Đã xuất file Excel lịch sử ngày ${record.date}`);
+        onNotify('success', `Đã xuất file Excel lịch sử ngày ${formattedDate}`);
       }
     } catch {
       onNotify('error', 'Không thể tải module xuất Excel. Vui lòng thử lại.');
@@ -101,9 +104,11 @@ export default function HistoryView({
       width: 130,
       render: (date, rec) => (
         <div>
-          <div className="font-tabular font-semibold text-slate-900 dark:text-slate-100">{date}</div>
+          <div className="font-tabular font-semibold text-slate-900 dark:text-slate-100">
+            {formatIsoToDdMmYyyy(date)}
+          </div>
           <div className="text-[11px] text-slate-400 dark:text-slate-500 font-tabular">
-            {new Date(rec.savedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+            {formatVietnamTimeHHMM(rec.savedAt)}
           </div>
         </div>
       ),
@@ -188,7 +193,7 @@ export default function HistoryView({
             <Button
               size="small"
               danger
-              aria-label={`Xóa lịch sử ngày ${rec.date}`}
+              aria-label={`Xóa lịch sử ngày ${formatIsoToDdMmYyyy(rec.date)}`}
               icon={<Trash2 className="w-3.5 h-3.5" />}
             />
           </Popconfirm>
@@ -230,7 +235,7 @@ export default function HistoryView({
 
       {/* Inspect History Detail Modal */}
       <Modal
-        title={inspectRecord ? `Chi tiết phân chia ngày ${inspectRecord.date}` : ''}
+        title={inspectRecord ? `Chi tiết phân chia ngày ${formatIsoToDdMmYyyy(inspectRecord.date)}` : ''}
         open={Boolean(inspectRecord)}
         onCancel={() => setInspectRecord(null)}
         width={980}

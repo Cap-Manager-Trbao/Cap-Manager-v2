@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  DatePicker,
   Input,
   InputNumber,
   Modal,
@@ -10,6 +11,7 @@ import {
   Table,
   Tooltip,
 } from 'antd';
+import dayjs from 'dayjs';
 import {
   Sparkles,
   Save,
@@ -47,7 +49,13 @@ import {
   applyQuickDailyOfferSelection,
   buildQuickDailyOfferList,
 } from '../utils/dailyDrafts.js';
-import { addDaysToIso, formatCalendarDateHeader, getTodayDateString } from '../utils/storage.js';
+import {
+  addDaysToIso,
+  formatCalendarDateHeader,
+  formatIsoToDdMmYyyy,
+  formatVietnamTimeHHMM,
+  getTodayDateString,
+} from '../utils/storage.js';
 
 function formatShiftShort(shifts) {
   if (!Array.isArray(shifts) || shifts.length === 0) return 'Nghỉ';
@@ -118,6 +126,7 @@ export default function DistributionView({
 
   const sortedOffers = useMemo(() => sortOffersByPointsDesc(campaigns), [campaigns]);
   const targetDate = distributionDate || getTodayDateString();
+  const targetDateDisplay = formatIsoToDdMmYyyy(targetDate);
   const nextDate = addDaysToIso(targetDate, 1);
   const todayLabel = formatCalendarDateHeader(targetDate).shortDate;
   const nextDayLabel = formatCalendarDateHeader(nextDate).shortDate;
@@ -557,12 +566,13 @@ export default function DistributionView({
               <label htmlFor="cfg-dist-date" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5 whitespace-nowrap">
                 Ngày chia CAP
               </label>
-              <Input
+              <DatePicker
                 id="cfg-dist-date"
-                type="date"
-                value={targetDate}
-                onChange={(e) => e.target.value && onChangeDistributionDate(e.target.value)}
-                prefix={<Calendar className="w-3.5 h-3.5 text-slate-400" />}
+                allowClear={false}
+                format="DD/MM/YYYY"
+                value={dayjs(targetDate, 'YYYY-MM-DD')}
+                onChange={(val) => val && onChangeDistributionDate(val.format('YYYY-MM-DD'))}
+                className="w-full font-tabular"
               />
             </div>
 
@@ -741,7 +751,7 @@ export default function DistributionView({
         <div className="flex flex-col gap-3 mb-4">
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
-              Bảng kết quả phân chia CAP ({todayLabel}) – {activeGroup?.name}
+              Bảng kết quả phân chia CAP ngày {targetDateDisplay} – {activeGroup?.name}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
               Offer mở cả ngày / 10h chia cả 3 ca (ưu tiên Ca 1 {nextDayLabel}); mở 20h – CAP 23h chia Ca 2 &amp; Ca 3 (ưu tiên Ca 3); mở 20h khác 23h (vd 21h30) chia Ca 3 &amp; Ca 1 {nextDayLabel}. Nhóm cùng bậc giữ chênh lệch điểm trong biên 5–10 điểm.
@@ -773,11 +783,7 @@ export default function DistributionView({
                 <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   Đã lưu vào lịch sử &amp; hiển thị bên Dashboard lúc{' '}
-                  {new Date(savedForTargetDate.savedAt).toLocaleTimeString('vi-VN', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                  .
+                  {formatVietnamTimeHHMM(savedForTargetDate.savedAt)}.
                 </span>
               )}
 
@@ -795,10 +801,7 @@ export default function DistributionView({
                     : isTelegramDeliveredForCurrentMatrix
                     ? `Đã gửi Telegram${
                         telegramSentAtForCurrentDate
-                          ? ` lúc ${new Date(telegramSentAtForCurrentDate).toLocaleTimeString('vi-VN', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}`
+                          ? ` lúc ${formatVietnamTimeHHMM(telegramSentAtForCurrentDate)}`
                           : ''
                       }`
                     : 'Chưa gửi Telegram cho bản này'}
@@ -986,11 +989,13 @@ export default function DistributionView({
             <label htmlFor="history-save-date" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
               Ngày thực hiện
             </label>
-            <Input
+            <DatePicker
               id="history-save-date"
-              type="date"
-              value={saveDate}
-              onChange={(e) => setSaveDate(e.target.value)}
+              allowClear={false}
+              format="DD/MM/YYYY"
+              value={dayjs(saveDate || targetDate, 'YYYY-MM-DD')}
+              onChange={(val) => val && setSaveDate(val.format('YYYY-MM-DD'))}
+              className="w-full font-tabular"
             />
           </div>
 
@@ -998,15 +1003,12 @@ export default function DistributionView({
             <Alert
               type="warning"
               showIcon
-              title={`Đã có bản lưu lịch sử cho ngày ${saveDate}`}
+              title={`Đã có bản lưu lịch sử cho ngày ${formatIsoToDdMmYyyy(saveDate)}`}
               description={
                 <span className="text-xs">
                   Bản trước đó lưu lúc{' '}
                   <strong className="font-tabular">
-                    {new Date(existingSameDay.savedAt).toLocaleTimeString('vi-VN', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+                    {formatVietnamTimeHHMM(existingSameDay.savedAt)}
                   </strong>{' '}
                   ({existingSameDay.stats?.assignedTotalCap ?? 0} CAP
                   {existingSameDay.note ? ` · "${existingSameDay.note}"` : ''}). Bạn có thể ghi đè bản cũ để tránh trùng hoặc lưu thêm bản mới.
@@ -1053,7 +1055,7 @@ export default function DistributionView({
 
       {/* Quick Per-Day Offer Picker Modal */}
       <Modal
-        title={`Chọn nhanh offer cho ngày ${todayLabel} (${targetDate})`}
+        title={`Chọn nhanh offer cho ngày ${targetDateDisplay}`}
         open={dailyOffersModalOpen}
         onCancel={() => setDailyOffersModalOpen(false)}
         width={860}
@@ -1067,13 +1069,13 @@ export default function DistributionView({
             loading={dailyOfferSaving}
             onClick={handleApplyDailyOfferModal}
           >
-            Áp dụng cho ngày {todayLabel}
+            Áp dụng cho ngày {targetDateDisplay}
           </Button>,
         ]}
       >
         <div className="flex flex-col gap-3 pt-1">
           <p className="text-xs text-slate-600 dark:text-slate-300 m-0">
-            Tick chọn các offer chạy trong ngày <strong>{todayLabel}</strong> và chỉnh nhanh{' '}
+            Tick chọn các offer chạy trong ngày <strong>{targetDateDisplay}</strong> và chỉnh nhanh{' '}
             <strong>Số CAP</strong>. Các offer được chọn sẽ tự động{' '}
             <strong>bật hiện và đồng bộ Số CAP sang Quản lý offer</strong> (không ảnh hưởng các ngày đã lưu khác).
           </p>

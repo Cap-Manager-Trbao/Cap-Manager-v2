@@ -3,7 +3,6 @@ import { Alert, Button, Input, InputNumber, Popconfirm, Select, Switch } from 'a
 import { RotateCcw, Download, KeyRound, Send, Bell, Save, Bot, Trash2, Link2, Clock } from 'lucide-react';
 import {
   DEFAULT_PUBLIC_APP_URL,
-  formatShortDateVi,
   getDefaultBotLabel,
   isPrivateAiStudioUrl,
   isValidTelegramChatId,
@@ -11,6 +10,7 @@ import {
   sanitizePublicAppUrl,
   splitTimeHHMM,
 } from '../utils/telegramMessages.js';
+import { formatIsoToDdMmYyyy } from '../utils/storage.js';
 import { isValidTelegramBotToken, normalizeGroupEnvKey } from '../utils/telegramBotConfig.js';
 import TelegramMessageCustomizer from './TelegramMessageCustomizer.jsx';
 
@@ -466,6 +466,7 @@ export default function SettingsView({
                   {canEdit && (
                     <Button
                       size="small"
+                      className="w-40 shrink-0 justify-center"
                       onClick={() => {
                         setBotTokenDraft('');
                         setEditingBotTokenField(true);
@@ -496,16 +497,18 @@ export default function SettingsView({
                     className="flex-1 min-w-[200px] font-tabular"
                   />
                   {canEdit && (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <Button
                         icon={<Save className="w-3.5 h-3.5" />}
                         loading={savingBotToken}
                         disabled={!trimmedBotToken || !isBotTokenValid}
                         onClick={handleSaveBotToken}
+                        className="w-36 shrink-0"
                       >
                         Lưu Bot Token
                       </Button>
                       <Button
+                        className="w-24 shrink-0"
                         onClick={() => {
                           setBotTokenDraft('');
                           setEditingBotTokenField(false);
@@ -544,11 +547,12 @@ export default function SettingsView({
                   className="flex-1 min-w-[200px] font-tabular"
                 />
                 {canEdit && (
-                  <>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <Button
                       icon={<Save className="w-3.5 h-3.5" />}
                       disabled={!isChatIdValid || !isChatIdDirty}
                       onClick={handleSaveChatId}
+                      className="w-40 shrink-0"
                     >
                       Lưu Chat ID
                     </Button>
@@ -559,10 +563,11 @@ export default function SettingsView({
                       loading={testingTelegram}
                       disabled={!trimmedChatId || !isChatIdValid || !isBotTokenValid}
                       onClick={handleTestClick}
+                      className="w-40 shrink-0"
                     >
                       Gửi thử tin nhắn
                     </Button>
-                  </>
+                  </div>
                 )}
               </div>
               {!isChatIdValid ? (
@@ -637,25 +642,32 @@ export default function SettingsView({
               className="flex-1 min-w-[240px]"
             />
             {canEdit && (
-              <>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Button
                   icon={<Save className="w-3.5 h-3.5" />}
                   disabled={Boolean(trimmedPublicUrl && !sanitizedPublicUrl) || !isPublicUrlDirty}
                   onClick={() => handleSavePublicUrl()}
+                  className="w-40 shrink-0"
                 >
                   Lưu link web
                 </Button>
                 {savedPublicUrl !== DEFAULT_PUBLIC_APP_URL && (
-                  <Button onClick={() => handleSavePublicUrl(DEFAULT_PUBLIC_APP_URL)}>
+                  <Button
+                    className="w-40 shrink-0"
+                    onClick={() => handleSavePublicUrl(DEFAULT_PUBLIC_APP_URL)}
+                  >
                     Về mặc định
                   </Button>
                 )}
                 {canUseCurrentOrigin && currentOrigin !== savedPublicUrl && (
-                  <Button onClick={() => handleSavePublicUrl(currentOrigin)}>
+                  <Button
+                    className="w-40 shrink-0"
+                    onClick={() => handleSavePublicUrl(currentOrigin)}
+                  >
                     Dùng link đang mở
                   </Button>
                 )}
-              </>
+              </div>
             )}
           </div>
           {trimmedPublicUrl && !sanitizedPublicUrl ? (
@@ -687,7 +699,7 @@ export default function SettingsView({
                   {telegramStatus.serverTimeVN}
                 </strong>
                 {telegramStatus.serverDateVN
-                  ? ` (${formatShortDateVi(telegramStatus.serverDateVN)})`
+                  ? ` (${formatIsoToDdMmYyyy(telegramStatus.serverDateVN)})`
                   : ''}
               </span>
             )}
@@ -735,13 +747,14 @@ export default function SettingsView({
                   className="w-[70px] font-tabular"
                 />
                 {canEdit && (
-                  <>
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <Button
                       size="small"
                       type={isNudgeDirty && draftNudgeTime ? 'primary' : 'default'}
                       icon={<Save className="w-3.5 h-3.5" />}
                       loading={savingScheduleField === 'telegramDeadlineReminderTime'}
                       disabled={!draftNudgeTime || !isNudgeDirty}
+                      className="w-24 shrink-0"
                       onClick={() =>
                         handleSaveScheduleTime(
                           'telegramDeadlineReminderTime',
@@ -755,6 +768,7 @@ export default function SettingsView({
                     {(savedNudgeTime || nudgeHourDraft || nudgeMinDraft) && (
                       <Button
                         size="small"
+                        className="w-24 shrink-0"
                         loading={savingScheduleField === 'telegramDeadlineReminderTime'}
                         onClick={() => {
                           setNudgeHourDraft('');
@@ -771,7 +785,7 @@ export default function SettingsView({
                         Tắt
                       </Button>
                     )}
-                  </>
+                  </div>
                 )}
               </div>
               {renderScheduleStatusHint({
@@ -826,13 +840,14 @@ export default function SettingsView({
                   className="w-[70px] font-tabular"
                 />
                 {canEdit && (
-                  <>
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <Button
                       size="small"
                       type={isSummaryDirty && draftSummaryTime ? 'primary' : 'default'}
                       icon={<Save className="w-3.5 h-3.5" />}
                       loading={savingScheduleField === 'telegramDailySummaryTime'}
                       disabled={!draftSummaryTime || !isSummaryDirty}
+                      className="w-24 shrink-0"
                       onClick={() =>
                         handleSaveScheduleTime(
                           'telegramDailySummaryTime',
@@ -846,6 +861,7 @@ export default function SettingsView({
                     {(savedSummaryTime || summaryHourDraft || summaryMinDraft) && (
                       <Button
                         size="small"
+                        className="w-24 shrink-0"
                         loading={savingScheduleField === 'telegramDailySummaryTime'}
                         onClick={() => {
                           setSummaryHourDraft('');
@@ -862,7 +878,7 @@ export default function SettingsView({
                         Tắt
                       </Button>
                     )}
-                  </>
+                  </div>
                 )}
               </div>
               {renderScheduleStatusHint({
@@ -902,7 +918,7 @@ export default function SettingsView({
 
           <div className="flex flex-col gap-4">
             <div className="flex items-center justify-between gap-4">
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Ưu tiên nhóm trưởng</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Nếu tổng điểm chia đều tuyệt đối thì bỏ qua ưu tiên; khi có ưu tiên chỉ hơn nhẹ tối đa 5–10 điểm</div>
               </div>
@@ -911,7 +927,7 @@ export default function SettingsView({
                 aria-label="Ưu tiên nhóm trưởng"
                 value={settings.leaderPriority}
                 onChange={(val) => onUpdateSettings({ ...settings, leaderPriority: val })}
-                className="w-44"
+                className="w-44 shrink-0"
                 options={[
                   { value: 'normal', label: 'Bình thường' },
                   { value: 'low', label: 'Thấp' },
@@ -922,7 +938,7 @@ export default function SettingsView({
             </div>
 
             <div className="flex items-center justify-between gap-4">
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Chế độ thành viên mới</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Điều chỉnh tỷ lệ nhận CAP cho thành viên mới</div>
               </div>
@@ -931,7 +947,7 @@ export default function SettingsView({
                 aria-label="Chế độ thành viên mới"
                 value={settings.newMemberMode}
                 onChange={(val) => onUpdateSettings({ ...settings, newMemberMode: val })}
-                className="w-44"
+                className="w-44 shrink-0"
                 options={[
                   { value: 'less', label: 'Ít hơn' },
                   { value: 'normal', label: 'Bình thường' },
@@ -940,7 +956,7 @@ export default function SettingsView({
             </div>
 
             <div className="flex items-center justify-between gap-4">
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Cân bằng CAP</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên đồng đều số lượng CAP giữa các thành viên</div>
               </div>
@@ -949,7 +965,7 @@ export default function SettingsView({
                 aria-label="Cân bằng CAP"
                 value={settings.capBalanceLevel}
                 onChange={(val) => onUpdateSettings({ ...settings, capBalanceLevel: val })}
-                className="w-44"
+                className="w-44 shrink-0"
                 options={[
                   { value: 'high', label: 'Cao' },
                   { value: 'medium', label: 'Trung bình' },
@@ -958,7 +974,7 @@ export default function SettingsView({
             </div>
 
             <div className="flex items-center justify-between gap-4">
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Cân bằng điểm</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên giảm chênh lệch tổng điểm thưởng</div>
               </div>
@@ -967,7 +983,7 @@ export default function SettingsView({
                 aria-label="Cân bằng điểm"
                 value={settings.pointBalanceLevel}
                 onChange={(val) => onUpdateSettings({ ...settings, pointBalanceLevel: val })}
-                className="w-44"
+                className="w-44 shrink-0"
                 options={[
                   { value: 'high', label: 'Cao' },
                   { value: 'medium', label: 'Trung bình' },
@@ -976,7 +992,7 @@ export default function SettingsView({
             </div>
 
             <div className="flex items-center justify-between gap-4">
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Số phương án tìm kiếm mỗi lần chia</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Chạy nhiều phương án và chọn phương án tối ưu nhất</div>
               </div>
@@ -990,12 +1006,13 @@ export default function SettingsView({
                 onChange={(val) =>
                   onUpdateSettings({ ...settings, optimizationTrials: val || 15 })
                 }
-                className="w-44"
+                style={{ width: 176 }}
+                className="w-44 shrink-0"
               />
             </div>
 
             <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Theo ca &amp; giờ CAP chung</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Cả ngày / 10h chia cả 3 ca (ưu tiên Ca 1 mai); mở 20h – CAP 23h chia Ca 2 &amp; Ca 3; mở 20h khác 23h chia Ca 3 &amp; Ca 1 mai</div>
               </div>
@@ -1006,11 +1023,12 @@ export default function SettingsView({
                 onChange={(checked) =>
                   onUpdateSettings({ ...settings, useShiftMatching: checked })
                 }
+                className="shrink-0"
               />
             </div>
 
             <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Bù lệch điểm ngày trước</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên bù nhẹ cho thành viên bị hụt điểm ở lần lưu lịch sử gần nhất</div>
               </div>
@@ -1021,6 +1039,7 @@ export default function SettingsView({
                 onChange={(checked) =>
                   onUpdateSettings({ ...settings, useRolloverFairness: checked })
                 }
+                className="shrink-0"
               />
             </div>
           </div>
@@ -1038,20 +1057,24 @@ export default function SettingsView({
 
             <div className="mt-5 flex flex-col gap-3">
               <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4">
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium text-slate-900 dark:text-slate-100">Tải bản sao lưu JSON</div>
                   <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     Xuất toàn bộ dữ liệu nhóm hiện tại và cấu hình ra file JSON.
                   </div>
                 </div>
-                <Button icon={<Download className="w-4 h-4" />} onClick={onExportBackupJson}>
+                <Button
+                  icon={<Download className="w-4 h-4" />}
+                  onClick={onExportBackupJson}
+                  className="w-44 shrink-0"
+                >
                   Tải JSON
                 </Button>
               </div>
 
               {canEdit && (
                 <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4">
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium text-slate-900 dark:text-slate-100">Khôi phục dữ liệu mặc định</div>
                     <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       Đưa danh sách thành viên (6 người) về mặc định và làm trống danh sách offer của nhóm.
@@ -1065,7 +1088,11 @@ export default function SettingsView({
                     okButtonProps={{ danger: true }}
                     onConfirm={onResetDefaults}
                   >
-                    <Button danger icon={<RotateCcw className="w-4 h-4" />}>
+                    <Button
+                      danger
+                      icon={<RotateCcw className="w-4 h-4" />}
+                      className="w-44 shrink-0"
+                    >
                       Khôi phục mặc định
                     </Button>
                   </Popconfirm>

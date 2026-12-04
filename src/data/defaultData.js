@@ -1,3 +1,4 @@
+import { addDaysToIso, getTodayDateString } from '../utils/storage.js';
 import { DEFAULT_PUBLIC_APP_URL } from '../utils/telegramMessages.js';
 
 export const STORAGE_KEYS = {
@@ -34,23 +35,13 @@ export const SHIFTS = [
 
 function buildInitialSchedule(baseShifts, baseDateStr) {
   const schedule = {};
-  const [y, m, d] = baseDateStr.split('-').map(Number);
-  const start = new Date(y, m - 1, d);
   for (let offset = -1; offset <= 10; offset++) {
-    const dt = new Date(start);
-    dt.setDate(start.getDate() + offset);
-    const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-    schedule[iso] = [...baseShifts];
+    schedule[addDaysToIso(baseDateStr, offset)] = [...baseShifts];
   }
   return schedule;
 }
 
-function getTodayIso() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-}
-
-const TODAY_ISO = getTodayIso();
+const TODAY_ISO = getTodayDateString();
 
 export const DEFAULT_MEMBERS = [
   {

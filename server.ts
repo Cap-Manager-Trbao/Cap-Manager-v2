@@ -1514,6 +1514,7 @@ async function startServer(): Promise<void> {
       byGroup,
       serverDateVN: dateStr,
       serverTimeVN: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+      serverNowMs: Date.now(),
     });
   });
 

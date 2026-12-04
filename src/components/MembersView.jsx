@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   Button,
   Checkbox,
+  DatePicker,
   Form,
   Input,
   Modal,
@@ -10,6 +11,7 @@ import {
   Switch,
   Table,
 } from 'antd';
+import dayjs from 'dayjs';
 import {
   UserPlus,
   Pencil,
@@ -459,18 +461,19 @@ export default function MembersView({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          <Input
-            type="month"
+          <DatePicker
+            picker="month"
             size="middle"
+            allowClear={false}
+            format="MM/YYYY"
             aria-label="Chọn tháng cần xem lịch"
-            value={scheduleStartDate.slice(0, 7)}
-            onChange={(e) => {
-              const ym = e.target.value;
-              if (/^\d{4}-\d{2}$/.test(ym)) {
-                setScheduleStartDate(ym === todayStr.slice(0, 7) ? todayStr : `${ym}-01`);
-              }
+            value={dayjs(scheduleStartDate.slice(0, 7), 'YYYY-MM')}
+            onChange={(val) => {
+              if (!val) return;
+              const ym = val.format('YYYY-MM');
+              setScheduleStartDate(ym === todayStr.slice(0, 7) ? todayStr : `${ym}-01`);
             }}
-            className="w-36 font-tabular"
+            className="w-32 font-tabular"
           />
           <Button
             size="middle"

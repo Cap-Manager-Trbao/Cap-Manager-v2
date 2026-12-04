@@ -491,7 +491,7 @@ test('shareText formats individual member schedule chronologically and full grou
     distributionDate: '2026-11-20',
     groupName: 'Nhóm 1',
   });
-  assert.match(memberText, /CAP 2026-11-20 \(Nhóm 1\)/);
+  assert.match(memberText, /CAP 20\/11\/2026 \(Nhóm 1\)/);
   assert.match(memberText, new RegExp(member.name));
 
   const groupText = formatGroupDistributionSummaryText({
@@ -502,7 +502,7 @@ test('shareText formats individual member schedule chronologically and full grou
     matrix: result.matrix,
     stats: result.stats,
   });
-  assert.match(groupText, /BẢNG CHIA CAP 2026-11-20 – Nhóm 1/);
+  assert.match(groupText, /BẢNG CHIA CAP 20\/11\/2026 – Nhóm 1/);
   assert.match(groupText, /49 CAP/);
 });
 

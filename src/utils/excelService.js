@@ -1,5 +1,6 @@
 import XLSX from 'xlsx-js-style';
 import { computeDistributionStats, getOfferOpenHour, sortOffersByPointsDesc } from './capAlgorithm.js';
+import { formatIsoToDdMmYyyy, getTodayDateString } from './storage.js';
 
 const COLORS = {
   NAVY_DARK: '0F172A',
@@ -94,7 +95,7 @@ export function buildDistributionWorkbook({ matrix, campaigns, members, dateLabe
     };
   }
 
-  const displayDate = dateLabel || new Date().toLocaleDateString('vi-VN');
+  const displayDate = formatIsoToDdMmYyyy(dateLabel || getTodayDateString());
   const wb = XLSX.utils.book_new();
 
   // ============================================================================
@@ -298,7 +299,7 @@ export function exportDistributionToExcel({ matrix, campaigns, members, dateLabe
     return result;
   }
 
-  const safeDate = (dateLabel || new Date().toISOString().slice(0, 10)).replace(/[^0-9a-zA-Z_-]/g, '_');
+  const safeDate = (formatIsoToDdMmYyyy(dateLabel || getTodayDateString())).replace(/[^0-9a-zA-Z_-]/g, '-');
   const outName = fileName || `CAP_Manager_${safeDate}.xlsx`;
   XLSX.writeFile(result.workbook, outName);
 

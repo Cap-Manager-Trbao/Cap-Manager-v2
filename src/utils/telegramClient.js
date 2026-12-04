@@ -118,6 +118,7 @@ export async function fetchTelegramServerStatus(groupId = '') {
       byGroup: data?.byGroup && typeof data.byGroup === 'object' ? data.byGroup : {},
       serverDateVN: data?.serverDateVN || '',
       serverTimeVN: data?.serverTimeVN || '',
+      serverNowMs: Number(data?.serverNowMs) || 0,
     };
   } catch {
     return {

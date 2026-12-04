@@ -37,19 +37,76 @@ export function removeFromStorage(key) {
   }
 }
 
-export function getTodayDateString() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+let vietnamServerTimeOffsetMs = 0;
+
+export function setVietnamServerTimeOffsetMs(serverNowMs) {
+  const numericServerMs = Number(serverNowMs);
+  if (!Number.isFinite(numericServerMs) || numericServerMs <= 0) {
+    vietnamServerTimeOffsetMs = 0;
+    return 0;
+  }
+  const diff = Math.round(numericServerMs - Date.now());
+  // Ignore tiny sub-5s jitter; apply real skew when client clock differs from server clock
+  vietnamServerTimeOffsetMs = Math.abs(diff) > 5000 ? diff : 0;
+  return vietnamServerTimeOffsetMs;
+}
+
+export function getVietnamServerTimeOffsetMs() {
+  return vietnamServerTimeOffsetMs;
+}
+
+export function getVietnamNowDate(nowOverride = null) {
+  if (nowOverride instanceof Date && !Number.isNaN(nowOverride.getTime())) {
+    return nowOverride;
+  }
+  return new Date(Date.now() + vietnamServerTimeOffsetMs);
+}
+
+export function getVietnamIsoDateParts(now = getVietnamNowDate()) {
+  const safeDate =
+    now instanceof Date && !Number.isNaN(now.getTime()) ? now : getVietnamNowDate();
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+    hourCycle: 'h23',
+  }).formatToParts(safeDate);
+  const map = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = p.value;
+  }
+  return {
+    year: Number(map.year) || 2026,
+    month: Number(map.month) || 1,
+    day: Number(map.day) || 1,
+    dateStr: `${map.year || '2026'}-${String(map.month || '01').padStart(2, '0')}-${String(
+      map.day || '01'
+    ).padStart(2, '0')}`,
+    hour: map.hour === '24' ? '00' : String(map.hour || '00').padStart(2, '0'),
+    minute: String(map.minute || '00').padStart(2, '0'),
+    second: String(map.second || '00').padStart(2, '0'),
+  };
+}
+
+export function getTodayDateString(now = null) {
+  return getVietnamIsoDateParts(now || getVietnamNowDate()).dateStr;
 }
 
 export function addDaysToIso(dateStr, offsetDays) {
-  const [y, m, d] = (dateStr || getTodayDateString()).split('-').map(Number);
-  const dt = new Date(y, m - 1, d);
-  dt.setDate(dt.getDate() + offsetDays);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  const base =
+    typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())
+      ? dateStr.trim()
+      : getTodayDateString();
+  const [y, m, d] = base.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + Number(offsetDays || 0)));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    dt.getUTCDate()
+  ).padStart(2, '0')}`;
 }
 
 export function getDateRange(startDateStr, count = 7) {
@@ -60,17 +117,47 @@ export function getDateRange(startDateStr, count = 7) {
   return list;
 }
 
+export function formatIsoToDdMmYyyy(dateStr) {
+  const clean = String(dateStr || '').trim();
+  const isoMatch = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+  }
+  return clean;
+}
+
+export function formatVietnamTimeHHMM(value) {
+  if (!value) return '';
+  const dt = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(dt.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    hourCycle: 'h23',
+  }).formatToParts(dt);
+  const map = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = p.value;
+  }
+  const hh = map.hour === '24' ? '00' : String(map.hour || '00').padStart(2, '0');
+  const mm = String(map.minute || '00').padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
 const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
 export function formatCalendarDateHeader(dateStr) {
-  const safeStr = typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())
-    ? dateStr.trim()
-    : getTodayDateString();
+  const safeStr =
+    typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())
+      ? dateStr.trim()
+      : getTodayDateString();
   const [y, m, d] = safeStr.split('-').map(Number);
-  const dt = new Date(y, m - 1, d);
+  const dt = new Date(Date.UTC(y, m - 1, d));
   const dd = String(d).padStart(2, '0');
   const mm = String(m).padStart(2, '0');
-  const wd = WEEKDAY_VI[dt.getDay()];
+  const wd = WEEKDAY_VI[dt.getUTCDay()];
   return {
     shortDate: `${dd}/${mm}`,
     weekday: wd,
@@ -91,8 +178,9 @@ const REALTIME_WEEKDAY_VI = {
   Sat: 'Thứ 7',
 };
 
-export function formatVietnamRealtimeClock(now = new Date()) {
-  const safeDate = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+export function formatVietnamRealtimeClock(now = null) {
+  const safeDate =
+    now instanceof Date && !Number.isNaN(now.getTime()) ? now : getVietnamNowDate();
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Ho_Chi_Minh',
     weekday: 'short',

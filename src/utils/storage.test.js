@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addDaysToIso,
   formatCalendarDateHeader,
+  formatIsoToDdMmYyyy,
   formatVietnamRealtimeClock,
+  formatVietnamTimeHHMM,
   getDateRange,
+  getTodayDateString,
+  setVietnamServerTimeOffsetMs,
 } from './storage.js';
 
 test('formatCalendarDateHeader formats valid ISO date and safely falls back on undefined/malformed input', () => {
@@ -39,3 +44,34 @@ test('formatVietnamRealtimeClock formats UTC instant to Asia/Ho_Chi_Minh 24h clo
   assert.equal(res.isoDateTime, '2026-12-03T00:05:09+07:00');
 });
 
+test('getTodayDateString and formatVietnamTimeHHMM always resolve to Asia/Ho_Chi_Minh (+07:00)', () => {
+  // 2026-12-03T20:00:00-08:00 == 2026-12-04T04:00:00Z == 2026-12-04 11:00:00 +07:00
+  const instant = new Date('2026-12-04T04:00:00Z');
+  assert.equal(getTodayDateString(instant), '2026-12-04');
+  assert.equal(formatVietnamTimeHHMM(instant), '11:00');
+  // Midnight crossover check: 2026-12-03T17:05:00Z == 2026-12-04 00:05 +07:00
+  assert.equal(getTodayDateString(new Date('2026-12-03T17:05:00Z')), '2026-12-04');
+  assert.equal(formatVietnamTimeHHMM('2026-12-03T17:05:00Z'), '00:05');
+});
+
+test('formatIsoToDdMmYyyy converts YYYY-MM-DD to dd/MM/yyyy cleanly', () => {
+  assert.equal(formatIsoToDdMmYyyy('2026-12-03'), '03/12/2026');
+  assert.equal(formatIsoToDdMmYyyy('2026-01-09'), '09/01/2026');
+  assert.equal(formatIsoToDdMmYyyy(''), '');
+});
+
+test('addDaysToIso steps across month and year boundaries without DST drift', () => {
+  assert.equal(addDaysToIso('2026-12-31', 1), '2027-01-01');
+  assert.equal(addDaysToIso('2026-03-01', -1), '2026-02-28');
+});
+
+test('setVietnamServerTimeOffsetMs syncs and resets server clock offset cleanly', () => {
+  try {
+    const offset = setVietnamServerTimeOffsetMs(Date.now() + 24 * 60 * 60 * 1000);
+    assert.ok(offset > 23 * 60 * 60 * 1000);
+    const tomorrowExpected = addDaysToIso(getTodayDateString(new Date()), 1);
+    assert.equal(getTodayDateString(), tomorrowExpected);
+  } finally {
+    setVietnamServerTimeOffsetMs(0);
+  }
+});

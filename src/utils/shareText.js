@@ -1,4 +1,5 @@
 import { parseCapHour } from './capAlgorithm.js';
+import { formatIsoToDdMmYyyy } from './storage.js';
 import { extractOfferNameCode } from './telegramMessages.js';
 
 /**
@@ -36,7 +37,8 @@ export function formatMemberCapScheduleText({
     ? mStat.totalPoints
     : assigned.reduce((sum, item) => sum + item.qty * item.pointsPerCap, 0);
 
-  const header = `CAP ${distributionDate || 'hôm nay'} (${groupName}) – ${member.name}: ${totalCap} CAP (${totalPoints.toLocaleString('vi-VN')} point)`;
+  const formattedDate = distributionDate ? formatIsoToDdMmYyyy(distributionDate) : 'hôm nay';
+  const header = `CAP ${formattedDate} (${groupName}) – ${member.name}: ${totalCap} CAP (${totalPoints.toLocaleString('vi-VN')} point)`;
 
   if (assigned.length === 0) {
     return `${header}\n• Hôm nay chưa được chia CAP.`;
@@ -80,8 +82,9 @@ export function formatGroupDistributionSummaryText({
 }) {
   const totalCap = stats?.assignedTotalCap ?? 0;
   const totalPts = stats?.assignedTotalPoints ?? 0;
+  const formattedDate = distributionDate ? formatIsoToDdMmYyyy(distributionDate) : 'hôm nay';
   const lines = [
-    `BẢNG CHIA CAP ${distributionDate || 'hôm nay'} – ${groupName} (${totalCap} CAP · ${totalPts.toLocaleString('vi-VN')} point)`,
+    `BẢNG CHIA CAP ${formattedDate} – ${groupName} (${totalCap} CAP · ${totalPts.toLocaleString('vi-VN')} point)`,
   ];
 
   for (const mem of members) {

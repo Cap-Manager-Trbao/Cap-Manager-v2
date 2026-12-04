@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Input, Table } from 'antd';
+import { Alert, Button, DatePicker, Table } from 'antd';
+import dayjs from 'dayjs';
 import { CalendarRange, FileSpreadsheet, Layers, Moon, Sun } from 'lucide-react';
 import {
   formatYearMonthLabel,
@@ -258,15 +259,17 @@ export default function MonthlyShiftSummaryPanel({
 
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="w-40 shrink-0">
-              <Input
-                type="month"
+            <div className="w-36 shrink-0">
+              <DatePicker
+                picker="month"
                 size="middle"
+                allowClear={false}
+                format="MM/YYYY"
                 aria-label="Chọn tháng tổng kết"
-                value={summary.yearMonth}
-                onChange={(e) => {
-                  if (/^\d{4}-\d{2}$/.test(e.target.value)) {
-                    setSelectedMonth(e.target.value);
+                value={dayjs(summary.yearMonth, 'YYYY-MM')}
+                onChange={(val) => {
+                  if (val) {
+                    setSelectedMonth(val.format('YYYY-MM'));
                   }
                 }}
                 className="w-full font-tabular"

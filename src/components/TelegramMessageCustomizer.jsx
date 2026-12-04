@@ -387,7 +387,7 @@ export default function TelegramMessageCustomizer({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setSelectedType(key)}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
+                className={`w-28 justify-center whitespace-nowrap px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
                   isActive
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-slate-200 dark:border-slate-700 shadow-xs'
                     : 'bg-transparent text-slate-600 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-slate-200'
@@ -476,6 +476,7 @@ export default function TelegramMessageCustomizer({
                 disabled={!isSavedCustom && !normalizedDraftStorageVal}
                 loading={saving}
                 onClick={handleResetDefault}
+                className="w-44 shrink-0"
               >
                 Khôi phục mặc định
               </Button>
@@ -486,6 +487,7 @@ export default function TelegramMessageCustomizer({
                 disabled={!isDirty}
                 loading={saving}
                 onClick={handleSaveTemplate}
+                className="w-44 shrink-0"
               >
                 Lưu mẫu tin nhắn
               </Button>

@@ -2,6 +2,7 @@
  * Pure parser & matcher for importing monthly shift schedules from
  * Google Sheets, Excel (.xlsx/.xls/.csv), or direct spreadsheet copy-paste.
  */
+import { getVietnamIsoDateParts } from './storage.js';
 
 const MONTH_NAME_MAP = {
   jan: 1,
@@ -64,9 +65,9 @@ export function extractSpreadsheetIdAndGid(input) {
 
 export function inferYearMonthFromTitle(title, fallbackYear = null, fallbackMonth = null) {
   const text = String(title || '').trim();
-  const now = new Date();
-  const defYear = Number.isFinite(fallbackYear) ? fallbackYear : now.getFullYear();
-  const defMonth = Number.isFinite(fallbackMonth) ? fallbackMonth : now.getMonth() + 1;
+  const vnNow = getVietnamIsoDateParts();
+  const defYear = Number.isFinite(fallbackYear) ? fallbackYear : vnNow.year;
+  const defMonth = Number.isFinite(fallbackMonth) ? fallbackMonth : vnNow.month;
 
   if (!text) return { year: defYear, month: defMonth };
 
@@ -109,8 +110,8 @@ export function inferYearMonthFromTitle(title, fallbackYear = null, fallbackMont
 function toIsoDate(year, month, day) {
   if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
   if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
-  const dt = new Date(year, month - 1, day);
-  if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
     return null;
   }
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;

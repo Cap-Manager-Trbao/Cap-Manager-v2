@@ -16,7 +16,7 @@ export function getDaysInMonth(yearMonth) {
   const year = Number(match[1]);
   const month = Number(match[2]);
   if (month < 1 || month > 12) return 0;
-  return new Date(year, month, 0).getDate();
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
 /**
@@ -39,8 +39,8 @@ export function getMonthIsoDates(yearMonth) {
 export function shiftYearMonth(yearMonth, deltaMonths = 0) {
   const match = /^(\d{4})-(\d{2})$/.exec(String(yearMonth || '').trim());
   if (!match) return '';
-  const dt = new Date(Number(match[1]), Number(match[2]) - 1 + deltaMonths, 1);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+  const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1 + deltaMonths, 1));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
 /**
