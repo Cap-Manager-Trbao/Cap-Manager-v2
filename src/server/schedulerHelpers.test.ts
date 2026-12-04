@@ -165,3 +165,59 @@ test('evaluateSchedulerClaim allows only one server instance to claim cutoff or 
   assert.equal(exactRelease.nextState.lastCutoffNudgeDate, '');
   assert.equal(exactRelease.nextState.lastCutoffNudgeTargetTime, '');
 });
+
+test('60-minute catch-up triggers missed schedule after server sleep without double-sending', () => {
+  const memory = new Map<string, SchedulerMemoryRecord>();
+  const settings = { telegramDeadlineReminderTime: '21:45' };
+
+  // Server wakes up 38 mins later at 22:23 -> must catch up when catchUpMinutes = 60
+  const lateWake = findDueScheduledJobsForGroup({
+    groupId: 'group-1',
+    settings,
+    curHour: 22,
+    curMinute: 23,
+    dateStr: '2026-12-04',
+    catchUpMinutes: 60,
+    memorySentMap: memory,
+  });
+  assert.equal(lateWake.runCutoffNudge, true);
+
+  // Claim atomically in Firestore
+  const claimed = evaluateSchedulerClaim({
+    currentState: createEmptyPersistedState('group-1'),
+    jobType: 'cutoff',
+    targetHHMM: '21:45',
+    curHour: 22,
+    curMinute: 23,
+    dateStr: '2026-12-04',
+    catchUpMinutes: 60,
+    claimedSentAtLabel: '22:23 VN',
+  });
+  assert.equal(claimed.shouldClaim, true);
+
+  // Second instance checking 1 minute later must NOT send again
+  const duplicateCheck = evaluateSchedulerClaim({
+    currentState: claimed.nextState,
+    jobType: 'cutoff',
+    targetHHMM: '21:45',
+    curHour: 22,
+    curMinute: 24,
+    dateStr: '2026-12-04',
+    catchUpMinutes: 60,
+    claimedSentAtLabel: '22:24 VN',
+  });
+  assert.equal(duplicateCheck.shouldClaim, false);
+
+  // Past 60 mins (e.g. 22:46) stays skipped
+  const tooLate = findDueScheduledJobsForGroup({
+    groupId: 'group-1',
+    settings,
+    curHour: 22,
+    curMinute: 46,
+    dateStr: '2026-12-04',
+    catchUpMinutes: 60,
+    memorySentMap: memory,
+  });
+  assert.equal(tooLate.runCutoffNudge, false);
+});
+

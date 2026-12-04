@@ -285,10 +285,17 @@ export default function SettingsView({
 
     const savedMins = toMinutesOfDay(savedTime);
     const srvMins = toMinutesOfDay(srvTime);
-    if (savedMins !== null && srvMins !== null && srvMins > savedMins + 5) {
+    if (savedMins !== null && srvMins !== null && srvMins > savedMins + 60) {
       return (
         <span className="text-[11px] text-slate-600 dark:text-slate-300">
           Đã lưu <strong>{savedTime} VN</strong> · Đã qua khung giờ hôm nay ({srvTime} VN), sẽ tự gửi lúc {savedTime} ngày mai.
+        </span>
+      );
+    }
+    if (savedMins !== null && srvMins !== null && srvMins >= savedMins) {
+      return (
+        <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+          Đã lưu <strong>{savedTime} VN</strong> · Đang đến khung giờ gửi hôm nay ({srvTime} VN), hệ thống sẽ tự gửi ở lượt quét tiếp theo.
         </span>
       );
     }

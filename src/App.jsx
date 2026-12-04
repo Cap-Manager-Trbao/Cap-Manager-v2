@@ -294,6 +294,42 @@ export default function App() {
         setServerAuthGroupId(res.groupId);
       }
     });
+    let lastStatusPingMs = Date.now();
+    const runStatusHeartbeat = () => {
+      if (!active) return;
+      lastStatusPingMs = Date.now();
+      void fetchTelegramServerStatus().then((status) => {
+        if (!active || !status.ok) return;
+        if (status.serverNowMs) {
+          setVietnamServerTimeOffsetMs(status.serverNowMs);
+        }
+        setTelegramStatus({
+          checked: true,
+          configured: status.configured,
+          defaultConfigured: status.defaultConfigured,
+          encryptionEnvConfigured: status.encryptionEnvConfigured,
+          publicBaseUrl: status.publicBaseUrl || '',
+          byGroup: status.byGroup || {},
+          serverDateVN: status.serverDateVN || '',
+          serverTimeVN: status.serverTimeVN,
+        });
+      });
+    };
+    const statusHeartbeatTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      runStatusHeartbeat();
+    }, 90_000);
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        if (Date.now() - lastStatusPingMs >= 60_000) {
+          runStatusHeartbeat();
+        }
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
     let lastKnownTodayVN = getTodayDateString();
     const midnightTimer = setInterval(() => {
       const currentTodayVN = getTodayDateString();
@@ -306,7 +342,11 @@ export default function App() {
     }, 30_000);
     return () => {
       active = false;
+      clearInterval(statusHeartbeatTimer);
       clearInterval(midnightTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       unsubscribe();
     };
   }, []);

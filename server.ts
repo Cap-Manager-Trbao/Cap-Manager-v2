@@ -1108,10 +1108,19 @@ async function releaseScheduledJobClaimInFirestore(
   }
 }
 
+const SCHEDULE_CATCHUP_MINUTES = 60;
 const schedulerFailureCooldown = new Map<string, number>();
 const schedulerMemorySentMap = new Map<string, SchedulerMemoryRecord>();
 let schedulerRunInFlight = false;
 let lastThrottledSchedulerTriggerMs = 0;
+
+function triggerScheduledTelegramJobsThrottled(minIntervalMs = 45_000): void {
+  if (IS_TEST) return;
+  const now = Date.now();
+  if (now - lastThrottledSchedulerTriggerMs < minIntervalMs) return;
+  lastThrottledSchedulerTriggerMs = now;
+  void runScheduledTelegramJobs();
+}
 
 const TELEGRAM_STATUS_CACHE_TTL_MS = 15_000;
 let telegramStatusCache: {
@@ -1174,7 +1183,7 @@ async function runScheduledTelegramJobs(): Promise<{
         curHour: hour,
         curMinute: minute,
         dateStr,
-        catchUpMinutes: 5,
+        catchUpMinutes: SCHEDULE_CATCHUP_MINUTES,
         memorySentMap: schedulerMemorySentMap,
       });
 
@@ -1209,7 +1218,7 @@ async function runScheduledTelegramJobs(): Promise<{
           dateStr,
           lastSentDate: schedState.lastCutoffNudgeDate,
           lastSentTargetTime: schedState.lastCutoffNudgeTargetTime,
-          catchUpMinutes: 5,
+          catchUpMinutes: SCHEDULE_CATCHUP_MINUTES,
         });
         if (!shouldSendNudge) {
           markScheduledJobCompletedInMemory(
@@ -1240,7 +1249,7 @@ async function runScheduledTelegramJobs(): Promise<{
                 curHour: hour,
                 curMinute: minute,
                 dateStr,
-                catchUpMinutes: 5,
+                catchUpMinutes: SCHEDULE_CATCHUP_MINUTES,
                 claimedSentAtLabel: claimedLabel,
               });
               if (alreadyClaimed || (claimed && !nudgeText)) {
@@ -1291,7 +1300,7 @@ async function runScheduledTelegramJobs(): Promise<{
           dateStr,
           lastSentDate: schedState.lastDailySummaryDate,
           lastSentTargetTime: schedState.lastDailySummaryTargetTime,
-          catchUpMinutes: 5,
+          catchUpMinutes: SCHEDULE_CATCHUP_MINUTES,
         });
         if (!shouldSendSummary) {
           markScheduledJobCompletedInMemory(
@@ -1323,7 +1332,7 @@ async function runScheduledTelegramJobs(): Promise<{
                     curHour: hour,
                     curMinute: minute,
                     dateStr,
-                    catchUpMinutes: 5,
+                    catchUpMinutes: SCHEDULE_CATCHUP_MINUTES,
                     claimedSentAtLabel: sentTimeLabel,
                   }
                 );
@@ -1382,6 +1391,7 @@ async function startServer(): Promise<void> {
   app.use(express.json({ limit: '8mb' }));
 
   app.get('/healthz', (_req: Request, res: Response) => {
+    triggerScheduledTelegramJobsThrottled();
     res.status(200).json({ ok: true, status: 'up' });
   });
 
@@ -1447,10 +1457,7 @@ async function startServer(): Promise<void> {
   });
 
   app.get('/api/telegram/status', async (req: Request, res: Response) => {
-    if (Date.now() - lastThrottledSchedulerTriggerMs > 60_000) {
-      lastThrottledSchedulerTriggerMs = Date.now();
-      void runScheduledTelegramJobs();
-    }
+    triggerScheduledTelegramJobsThrottled();
 
     const { dateStr, hour, minute } = getVietnamDateTimeParts(new Date());
     const requestedGroupId = String(req.query?.groupId || '').trim();
@@ -1986,6 +1993,7 @@ async function startServer(): Promise<void> {
       })
     );
     app.get('*', (_req: Request, res: Response) => {
+      triggerScheduledTelegramJobsThrottled();
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
