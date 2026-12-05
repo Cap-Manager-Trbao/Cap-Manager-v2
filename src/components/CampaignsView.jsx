@@ -680,7 +680,7 @@ export default function CampaignsView({
       )}
 
       {/* Toolbar */}
-      <section className="cap-card p-4 flex flex-col gap-3">
+      <section className="cap-card p-4 flex flex-col gap-3 min-w-0 w-full">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
@@ -915,7 +915,7 @@ export default function CampaignsView({
                 folderOfferIds.every((id) => selectedRowKeys.includes(id));
 
               return (
-                <section key={group.folderName} className="cap-card overflow-hidden">
+                <section key={group.folderName} className="cap-card overflow-hidden min-w-0 w-full">
                   <div className="px-4 py-3 bg-slate-50/80 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
                     <button
                       type="button"

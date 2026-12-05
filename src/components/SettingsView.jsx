@@ -584,10 +584,10 @@ export default function SettingsView({
                         : 'Dán token từ @BotFather (vd: 123456789:AAH...)'
                     }
                     status={!isBotTokenValid ? 'error' : ''}
-                    className="flex-1 min-w-[200px] font-tabular"
+                    className="w-full sm:flex-1 sm:min-w-[200px] font-tabular"
                   />
                   {canEdit && (
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full sm:shrink-0">
                       <Button
                         icon={<Save className="w-3.5 h-3.5" />}
                         loading={savingBotToken}
@@ -649,10 +649,10 @@ export default function SettingsView({
                   onChange={(e) => setChatIdDraft(e.target.value)}
                   placeholder="Ví dụ: -1001234567890"
                   status={!isChatIdValid ? 'error' : ''}
-                  className="flex-1 min-w-[200px] font-tabular"
+                  className="w-full sm:flex-1 sm:min-w-[200px] font-tabular"
                 />
                 {canEdit && (
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full lg:shrink-0">
                     <Button
                       icon={<Save className="w-3.5 h-3.5" />}
                       disabled={!isChatIdValid || !isChatIdDirty}
@@ -744,10 +744,10 @@ export default function SettingsView({
               onChange={(e) => setPublicUrlDraft(e.target.value)}
               placeholder={DEFAULT_PUBLIC_APP_URL}
               status={trimmedPublicUrl && !sanitizedPublicUrl ? 'error' : ''}
-              className="flex-1 min-w-[240px]"
+              className="w-full sm:flex-1 sm:min-w-[240px]"
             />
             {canEdit && (
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full lg:shrink-0">
                 <Button
                   icon={<Save className="w-3.5 h-3.5" />}
                   disabled={Boolean(trimmedPublicUrl && !sanitizedPublicUrl) || !isPublicUrlDirty}
@@ -1015,9 +1015,9 @@ export default function SettingsView({
                 readOnly
                 aria-label="Đường dẫn Cron giữ thức máy chủ"
                 value={cronEndpointUrl}
-                className="flex-1 min-w-[240px] font-mono text-xs"
+                className="w-full sm:flex-1 sm:min-w-[240px] font-mono text-xs"
               />
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full lg:shrink-0">
                 <Button
                   icon={<Copy className="w-3.5 h-3.5" />}
                   onClick={handleCopyCronUrl}
@@ -1073,7 +1073,7 @@ export default function SettingsView({
           </div>
 
           <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Ưu tiên nhóm trưởng</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Nếu tổng điểm chia đều tuyệt đối thì bỏ qua ưu tiên; khi có ưu tiên chỉ hơn nhẹ tối đa 5–10 điểm</div>
@@ -1083,7 +1083,7 @@ export default function SettingsView({
                 aria-label="Ưu tiên nhóm trưởng"
                 value={settings.leaderPriority}
                 onChange={(val) => onUpdateSettings({ ...settings, leaderPriority: val })}
-                className="w-44 shrink-0"
+                className="w-full sm:w-44 shrink-0"
                 options={[
                   { value: 'normal', label: 'Bình thường' },
                   { value: 'low', label: 'Thấp' },
@@ -1093,7 +1093,7 @@ export default function SettingsView({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Chế độ thành viên mới</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Điều chỉnh tỷ lệ nhận CAP cho thành viên mới</div>
@@ -1103,7 +1103,7 @@ export default function SettingsView({
                 aria-label="Chế độ thành viên mới"
                 value={settings.newMemberMode}
                 onChange={(val) => onUpdateSettings({ ...settings, newMemberMode: val })}
-                className="w-44 shrink-0"
+                className="w-full sm:w-44 shrink-0"
                 options={[
                   { value: 'less', label: 'Ít hơn' },
                   { value: 'normal', label: 'Bình thường' },
@@ -1111,7 +1111,7 @@ export default function SettingsView({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Cân bằng CAP</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên đồng đều số lượng CAP giữa các thành viên</div>
@@ -1121,7 +1121,7 @@ export default function SettingsView({
                 aria-label="Cân bằng CAP"
                 value={settings.capBalanceLevel}
                 onChange={(val) => onUpdateSettings({ ...settings, capBalanceLevel: val })}
-                className="w-44 shrink-0"
+                className="w-full sm:w-44 shrink-0"
                 options={[
                   { value: 'high', label: 'Cao' },
                   { value: 'medium', label: 'Trung bình' },
@@ -1129,7 +1129,7 @@ export default function SettingsView({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Cân bằng điểm</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên giảm chênh lệch tổng điểm thưởng</div>
@@ -1139,7 +1139,7 @@ export default function SettingsView({
                 aria-label="Cân bằng điểm"
                 value={settings.pointBalanceLevel}
                 onChange={(val) => onUpdateSettings({ ...settings, pointBalanceLevel: val })}
-                className="w-44 shrink-0"
+                className="w-full sm:w-44 shrink-0"
                 options={[
                   { value: 'high', label: 'Cao' },
                   { value: 'medium', label: 'Trung bình' },
@@ -1147,7 +1147,7 @@ export default function SettingsView({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Số phương án tìm kiếm mỗi lần chia</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Chạy nhiều phương án và chọn phương án tối ưu nhất</div>
@@ -1162,8 +1162,7 @@ export default function SettingsView({
                 onChange={(val) =>
                   onUpdateSettings({ ...settings, optimizationTrials: val || 15 })
                 }
-                style={{ width: 176 }}
-                className="w-44 shrink-0"
+                className="w-full sm:w-44 shrink-0"
               />
             </div>
 

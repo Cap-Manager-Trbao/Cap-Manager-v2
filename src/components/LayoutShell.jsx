@@ -291,7 +291,7 @@ export default function LayoutShell({
       </Drawer>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
+      <div className="flex-1 flex flex-col min-w-0 lg:pl-64 overflow-x-clip">
         <header className="sticky top-0 z-20 pt-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors duration-150">
           <div className="h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-3">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 justify-self-start">
@@ -365,7 +365,7 @@ export default function LayoutShell({
           </div>
         </header>
 
-        <main className="flex-1 p-3 sm:p-6 pb-20 lg:pb-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 min-w-0 p-3 sm:p-6 pb-20 lg:pb-6 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
         <footer className="lg:hidden px-4 sm:px-6 pt-3 pb-20 border-t border-slate-200/80 dark:border-slate-800 text-center text-xs text-slate-400 dark:text-slate-500">

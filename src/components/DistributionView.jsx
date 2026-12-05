@@ -539,7 +539,7 @@ export default function DistributionView({
   );
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 min-w-0 w-full">
       {!canEdit && (
         <Alert
           type="info"
@@ -559,7 +559,7 @@ export default function DistributionView({
       )}
 
       {/* Algorithm Configuration & Actions Bar */}
-      <section className="cap-card p-4 sm:p-5">
+      <section className="cap-card p-4 sm:p-5 min-w-0 w-full">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
             <div>
@@ -613,7 +613,7 @@ export default function DistributionView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0 w-full lg:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:shrink-0">
             <Button
               type="primary"
               size="large"
@@ -747,7 +747,7 @@ export default function DistributionView({
       )}
 
       {/* Distribution Matrix Table */}
-      <section className="cap-card p-4 sm:p-5">
+      <section className="cap-card p-4 sm:p-5 min-w-0 w-full">
         <div className="flex flex-col gap-3 mb-4">
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
@@ -809,7 +809,7 @@ export default function DistributionView({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full lg:shrink-0">
             {canEdit && (
               <>
                 <Button
@@ -1087,7 +1087,7 @@ export default function DistributionView({
               placeholder="Tìm theo mã ID hoặc tên offer..."
               prefix={<Search className="w-3.5 h-3.5 text-slate-400" />}
               allowClear
-              className="flex-1 min-w-[220px]"
+              className="w-full sm:flex-1 sm:min-w-[220px]"
             />
             <div className="flex flex-wrap items-center gap-1.5">
               <Button
