@@ -2428,7 +2428,10 @@ async function startServer(): Promise<void> {
           if (
             filePath.endsWith(`${path.sep}sw.js`) ||
             filePath.endsWith(`${path.sep}registerSW.js`) ||
-            filePath.endsWith(`${path.sep}manifest.webmanifest`)
+            filePath.endsWith(`${path.sep}manifest.webmanifest`) ||
+            filePath.endsWith('.png') ||
+            filePath.endsWith('.svg') ||
+            filePath.endsWith('.ico')
           ) {
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
           }
