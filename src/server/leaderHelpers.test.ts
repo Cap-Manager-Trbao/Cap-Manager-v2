@@ -1,0 +1,107 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  applyBatchShiftScheduleToMembers,
+  assertLeaderSessionForGroup,
+  buildMergedGroupUpdatePayload,
+  isValidFirestoreId,
+} from './leaderHelpers.ts';
+
+describe('leaderHelpers', () => {
+  it('enforces group ownership and valid IDs on Leader authorization checks', () => {
+    assert.equal(isValidFirestoreId('group-1'), true);
+    assert.equal(isValidFirestoreId('bad/id'), false);
+    assert.equal(isValidFirestoreId(''), false);
+
+    assert.deepEqual(assertLeaderSessionForGroup(null, 'group-1'), {
+      ok: false,
+      status: 401,
+      error:
+        'Phiên đăng nhập Leader trên máy chủ chưa kích hoạt hoặc đã hết hạn. Vui lòng đăng nhập lại Leader.',
+    });
+
+    assert.deepEqual(
+      assertLeaderSessionForGroup({ groupId: 'group-1', username: 'leader1' }, 'group-2'),
+      {
+        ok: false,
+        status: 403,
+        error: 'Chỉ tài khoản Leader của nhóm này mới có quyền lưu thay đổi.',
+      }
+    );
+
+    assert.deepEqual(
+      assertLeaderSessionForGroup({ groupId: 'group-2', username: 'leader2' }, 'group-2'),
+      { ok: true, groupId: 'group-2' }
+    );
+  });
+
+  it('preserves live workspace/members/completions during concurrent Leader updates', () => {
+    const sentinel = { __ts: true };
+    const merged = buildMergedGroupUpdatePayload({
+      groupId: 'group-1',
+      latestData: {
+        members: [{ id: 'm1', name: 'Live Member', shifts: ['ca2'] }],
+        campaigns: [{ id: 'c1', code: 'LIVE', name: 'Live Offer', totalCap: 5, pointsPerCap: 20 }],
+        customFolders: ['Live Folder'],
+        matrix: { c1: { m1: 4 } },
+        autoBackup: { c1: { m1: 4 } },
+        completions: { '2026-12-05': { c1: { m1: true } } },
+        dailyDrafts: {},
+      },
+      nextGroupObj: {
+        id: 'group-1',
+        name: 'Nhóm 1 Mới',
+        description: 'Mô tả',
+        leaderAccount: { username: 'leader1', displayName: 'Leader 1' },
+        members: [{ id: 'm1', name: 'Stale Member', shifts: ['ca1'] }],
+        campaigns: [],
+        customFolders: ['Stale Folder'],
+        matrix: {},
+        completions: {},
+        settings: { telegramEnabled: true, telegramChatId: '-100123456' },
+      },
+      options: {
+        preserveLatestMembers: true,
+        preserveLatestWorkspace: true,
+        preserveLatestCompletions: true,
+      },
+      timestampSentinel: sentinel,
+    });
+
+    assert.equal(merged.name, 'Nhóm 1 Mới');
+    assert.equal(merged.settings.telegramEnabled, true);
+    assert.equal(merged.members[0].name, 'Live Member');
+    assert.equal(merged.campaigns[0].code, 'LIVE');
+    assert.deepEqual(merged.customFolders, ['Live Folder']);
+    assert.deepEqual(merged.matrix, { c1: { m1: 4 } });
+    assert.deepEqual(merged.completions, { '2026-12-05': { c1: { m1: true } } });
+    assert.equal(merged.updatedAt, sentinel);
+  });
+
+  it('applies batch shift updates cleanly and updates today default shifts when non-empty', () => {
+    const members = [
+      { id: 'm1', name: 'An', shifts: ['ca1'], shiftSchedule: {} },
+      { id: 'm2', name: 'Bình', shifts: ['ca2'], shiftSchedule: { '2026-12-04': ['ca2'] } },
+    ];
+    const updated = applyBatchShiftScheduleToMembers(
+      members,
+      {
+        m1: {
+          '2026-12-05': ['ca2', 'ca3'],
+          'not-a-date': ['ca1'],
+        },
+        m2: {
+          '2026-12-05': [],
+        },
+      },
+      '2026-12-05'
+    );
+
+    assert.deepEqual(updated[0].shiftSchedule['2026-12-05'], ['ca2', 'ca3']);
+    assert.deepEqual(updated[0].shifts, ['ca2', 'ca3']);
+    assert.equal(updated[0].shiftSchedule['not-a-date'], undefined);
+
+    assert.deepEqual(updated[1].shiftSchedule['2026-12-05'], []);
+    assert.deepEqual(updated[1].shifts, ['ca2']);
+  });
+});

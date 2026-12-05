@@ -1,0 +1,145 @@
+import { sanitizeDailyDraftsMap } from '../utils/dailyDrafts.js';
+import {
+  buildGroupFirestorePayloadWithTimestamp,
+  sanitizeCampaigns,
+  sanitizeCompletions,
+  sanitizeDateString,
+  sanitizeId,
+  sanitizeMatrix,
+  sanitizeMembers,
+  sanitizeShiftArray,
+  sanitizeShiftSchedule,
+} from '../utils/groupSanitizers.js';
+import { sanitizeCustomFolders } from '../utils/offerGrouping.js';
+
+export function isValidFirestoreId(raw: unknown): boolean {
+  return typeof raw === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(raw.trim());
+}
+
+export function assertLeaderSessionForGroup(
+  session: { groupId?: string; username?: string; displayName?: string } | null | undefined,
+  targetGroupId: string
+): { ok: true; groupId: string } | { ok: false; status: number; error: string } {
+  const cleanTarget = String(targetGroupId || '').trim();
+  if (!isValidFirestoreId(cleanTarget)) {
+    return { ok: false, status: 400, error: 'Mã nhóm không hợp lệ.' };
+  }
+  if (!session) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Phiên đăng nhập Leader trên máy chủ chưa kích hoạt hoặc đã hết hạn. Vui lòng đăng nhập lại Leader.',
+    };
+  }
+  if (session.groupId !== cleanTarget) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Chỉ tài khoản Leader của nhóm này mới có quyền lưu thay đổi.',
+    };
+  }
+  return { ok: true, groupId: cleanTarget };
+}
+
+export interface LeaderGroupMergeOptions {
+  preserveLatestMembers?: boolean;
+  preserveLatestWorkspace?: boolean;
+  preserveLatestCompletions?: boolean;
+}
+
+export function buildMergedGroupUpdatePayload({
+  groupId,
+  latestData,
+  nextGroupObj,
+  options = {},
+  timestampSentinel,
+}: {
+  groupId: string;
+  latestData: Record<string, any>;
+  nextGroupObj: Record<string, any>;
+  options?: LeaderGroupMergeOptions;
+  timestampSentinel: unknown;
+}): Record<string, any> {
+  const cleanId = sanitizeId(groupId, 'group');
+  const preserveLatestMembers = Boolean(options.preserveLatestMembers);
+  const preserveLatestWorkspace = Boolean(options.preserveLatestWorkspace);
+  const preserveLatestCompletions = options.preserveLatestCompletions !== false;
+
+  const payload = buildGroupFirestorePayloadWithTimestamp(
+    { ...nextGroupObj, id: cleanId },
+    false,
+    timestampSentinel
+  );
+
+  const effectiveMembers =
+    preserveLatestWorkspace || preserveLatestMembers
+      ? sanitizeMembers(latestData.members)
+      : payload.members;
+  const effectiveCampaigns = preserveLatestWorkspace
+    ? sanitizeCampaigns(latestData.campaigns)
+    : payload.campaigns;
+  const effectiveCustomFolders = preserveLatestWorkspace
+    ? sanitizeCustomFolders(latestData.customFolders)
+    : payload.customFolders;
+  const effectiveCompletions = preserveLatestCompletions
+    ? sanitizeCompletions(latestData.completions)
+    : payload.completions;
+  const effectiveDailyDrafts = preserveLatestWorkspace
+    ? sanitizeDailyDraftsMap(latestData.dailyDrafts, effectiveMembers)
+    : sanitizeDailyDraftsMap(nextGroupObj?.dailyDrafts, effectiveMembers);
+  const effectiveMatrix = preserveLatestWorkspace
+    ? sanitizeMatrix(latestData.matrix, effectiveCampaigns, effectiveMembers)
+    : sanitizeMatrix(nextGroupObj?.matrix, effectiveCampaigns, effectiveMembers);
+  const effectiveAutoBackup = preserveLatestWorkspace
+    ? sanitizeMatrix(
+        latestData.autoBackup || latestData.matrix,
+        effectiveCampaigns,
+        effectiveMembers
+      )
+    : sanitizeMatrix(
+        nextGroupObj?.autoBackup || nextGroupObj?.matrix,
+        effectiveCampaigns,
+        effectiveMembers
+      );
+
+  return {
+    ...payload,
+    members: effectiveMembers,
+    campaigns: effectiveCampaigns,
+    customFolders: effectiveCustomFolders,
+    matrix: effectiveMatrix,
+    autoBackup: effectiveAutoBackup,
+    completions: effectiveCompletions,
+    dailyDrafts: effectiveDailyDrafts,
+  };
+}
+
+export function applyBatchShiftScheduleToMembers(
+  rawMembers: unknown,
+  memberDateShiftsMap: Record<string, Record<string, unknown>> | null | undefined,
+  todayStrInput?: string
+) {
+  const todayStr = sanitizeDateString(todayStrInput);
+  const safeMap = memberDateShiftsMap && typeof memberDateShiftsMap === 'object' ? memberDateShiftsMap : {};
+  return sanitizeMembers(rawMembers).map((m) => {
+    const dateMap = safeMap[m.id];
+    if (!dateMap || typeof dateMap !== 'object') return m;
+    const nextSchedule: Record<string, string[]> = { ...(m.shiftSchedule || {}) };
+    let nextDefaultShifts = m.shifts;
+
+    for (const [dateStr, shifts] of Object.entries(dateMap)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
+      const cleanShifts = sanitizeShiftArray(shifts, true);
+      nextSchedule[dateStr] = cleanShifts;
+      if (dateStr === todayStr && cleanShifts.length > 0) {
+        nextDefaultShifts = cleanShifts;
+      }
+    }
+
+    return {
+      ...m,
+      shiftSchedule: sanitizeShiftSchedule(nextSchedule),
+      shifts: nextDefaultShifts,
+    };
+  });
+}

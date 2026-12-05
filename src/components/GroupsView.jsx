@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Alert,
   Button,
   Form,
   Input,
@@ -17,6 +18,7 @@ import {
   ArrowRightLeft,
   Send,
   Bell,
+  ShieldAlert,
 } from 'lucide-react';
 import { isValidTelegramChatId } from '../utils/telegramMessages.js';
 import { isValidTelegramBotToken } from '../utils/telegramBotConfig.js';
@@ -210,6 +212,12 @@ export default function GroupsView({
                 ? `Telegram nhóm: ${g.settings.telegramChatId}${botTag}`
                 : `Chưa gắn Group Telegram${botTag}`}
             </div>
+            {botStatus?.decryptError && (
+              <div className="flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400 mt-0.5">
+                <ShieldAlert className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>Lỗi giải mã Bot Token — cần nhập lại</span>
+              </div>
+            )}
           </div>
         );
       },
@@ -481,6 +489,33 @@ export default function GroupsView({
                 </div>
 
                 <div className="border-t border-slate-200/80 dark:border-slate-700/80 pt-3 flex flex-col gap-3">
+                  {editingGroup && editingBotStatus?.decryptError && (
+                    <Alert
+                      type="warning"
+                      showIcon
+                      title="Không giải mã được Bot Token đã lưu"
+                      description={
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span>
+                            Khóa mã hóa giữa các môi trường khác nhau hoặc đã đổi. Hãy đồng bộ <code className="font-mono">TELEGRAM_ENCRYPTION_KEY</code> hoặc nhập lại Bot Token.
+                          </span>
+                          <Button
+                            size="small"
+                            type="primary"
+                            onClick={() => {
+                              form.setFieldValue('telegramBotToken', '');
+                              setEditingBotTokenField(true);
+                              setTimeout(() => {
+                                document.getElementById('groups-telegram-bot-token')?.focus();
+                              }, 50);
+                            }}
+                          >
+                            Nhập lại ngay
+                          </Button>
+                        </div>
+                      }
+                    />
+                  )}
                   <div className="flex items-center justify-between gap-4">
                     <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                       Tự động gửi thông báo vào Group Telegram

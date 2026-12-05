@@ -16,8 +16,11 @@ import {
   Sun,
   Moon,
   Clock,
+  MoreHorizontal,
 } from 'lucide-react';
 import { formatVietnamRealtimeClock } from '../utils/storage.js';
+import { canShowPwaInstallFeature } from '../utils/pwaHelpers.js';
+import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton.jsx';
 
 function RealtimeHeaderClock({ mobile = false }) {
   const [clock, setClock] = useState(() => formatVietnamRealtimeClock());
@@ -32,21 +35,18 @@ function RealtimeHeaderClock({ mobile = false }) {
   if (mobile) {
     return (
       <div
-        className="sm:hidden border-t border-slate-100 dark:border-slate-800/80 px-4 py-1.5 flex items-center justify-center gap-2 text-xs whitespace-nowrap select-none"
+        className="sm:hidden flex items-center gap-1.5 text-[11px] leading-tight whitespace-nowrap select-none text-slate-500 dark:text-slate-400"
         aria-label="Thời gian thực"
         data-testid="header-realtime-clock-mobile"
       >
-        <Clock className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" aria-hidden="true" />
         <time
           dateTime={clock.isoDateTime}
-          className="font-tabular font-semibold text-slate-900 dark:text-slate-100"
+          className="font-tabular font-semibold text-slate-700 dark:text-slate-200"
         >
           {clock.timeStr}
         </time>
-        <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-        <span className="font-medium text-slate-500 dark:text-slate-400">
-          {clock.fullDateLabel}
-        </span>
+        <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
+        <span className="font-tabular truncate">{clock.shortDate}</span>
       </div>
     );
   }
@@ -110,6 +110,10 @@ export default function LayoutShell({
 
   const menuItems = canEditActiveGroup ? LEADER_MENU_ITEMS : VIEWER_MENU_ITEMS;
   const activeItem = menuItems.find((item) => item.key === activeTab) || menuItems[0];
+  const canShowPwaInstall = canShowPwaInstallFeature({
+    authSession,
+    activeGroupId: activeGroup?.id,
+  });
 
   const renderSidebarContent = (isMobile = false) => (
     <div className="flex flex-col h-full">
@@ -221,6 +225,11 @@ export default function LayoutShell({
                 <LogOut className="w-3.5 h-3.5" />
               </button>
             </div>
+            {canShowPwaInstall && (
+              <div className="pt-2">
+                <PWAInstallButton variant="sidebar" alwaysShowGuideFallback />
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex flex-col gap-2">
@@ -234,7 +243,7 @@ export default function LayoutShell({
                 onOpenLogin();
                 if (isMobile) setMobileMenuOpen(false);
               }}
-              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer whitespace-nowrap"
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer whitespace-nowrap min-h-[40px]"
             >
               <KeyRound className="w-3.5 h-3.5" />
               <span>Đăng nhập Leader</span>
@@ -283,36 +292,40 @@ export default function LayoutShell({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
-        <header className="sticky top-0 z-20 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 transition-colors duration-150">
+        <header className="sticky top-0 z-20 pt-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors duration-150">
           <div className="h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-3">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 justify-self-start">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Mở menu điều hướng"
-                className="lg:hidden inline-flex items-center justify-center w-9 h-9 sm:w-11 sm:h-11 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                className="lg:hidden inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
-              <div className="flex items-center gap-2 text-sm min-w-0">
-                <span className="hidden md:inline text-slate-400 dark:text-slate-500 whitespace-nowrap">{activeGroup?.name || 'Nhóm 1'}</span>
-                <span className="hidden md:inline text-slate-300 dark:text-slate-700" aria-hidden="true">/</span>
-                <h1 className="text-[15px] sm:text-lg font-semibold text-slate-900 dark:text-slate-100 m-0 truncate">
-                  {activeItem.label}
-                </h1>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2 min-w-0">
+                <div className="flex items-center gap-2 text-sm min-w-0">
+                  <span className="hidden md:inline text-slate-400 dark:text-slate-500 whitespace-nowrap">{activeGroup?.name || 'Nhóm 1'}</span>
+                  <span className="hidden md:inline text-slate-300 dark:text-slate-700" aria-hidden="true">/</span>
+                  <h1 className="text-sm sm:text-lg font-semibold text-slate-900 dark:text-slate-100 m-0 truncate leading-tight">
+                    {activeItem.label}
+                  </h1>
+                </div>
+                <RealtimeHeaderClock mobile />
               </div>
             </div>
 
             <RealtimeHeaderClock />
 
-            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 justify-self-end">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 justify-self-end">
+              {canShowPwaInstall && <PWAInstallButton variant="header" />}
               {onToggleTheme && (
                 <button
                   type="button"
                   onClick={onToggleTheme}
                   aria-label={isDarkMode ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
                   title={isDarkMode ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
-                  className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80 text-xs font-medium cursor-pointer transition-colors shrink-0"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80 text-xs font-medium cursor-pointer transition-colors shrink-0"
                 >
                   {isDarkMode ? (
                     <>
@@ -334,7 +347,8 @@ export default function LayoutShell({
                   icon={<SlidersHorizontal className="w-4 h-4" />}
                   className="inline-flex items-center font-semibold whitespace-nowrap shrink-0"
                 >
-                  Vào chia CAP
+                  <span className="sm:hidden">Chia CAP</span>
+                  <span className="hidden sm:inline">Vào chia CAP</span>
                 </Button>
               ) : (
                 <Button
@@ -343,22 +357,80 @@ export default function LayoutShell({
                   icon={<KeyRound className="w-4 h-4" />}
                   className="inline-flex items-center font-semibold whitespace-nowrap shrink-0"
                 >
-                  Đăng nhập Leader
+                  <span className="sm:hidden">Leader</span>
+                  <span className="hidden sm:inline">Đăng nhập Leader</span>
                 </Button>
               )}
             </div>
           </div>
-
-          <RealtimeHeaderClock mobile />
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-6 pb-20 lg:pb-6 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
-        <footer className="lg:hidden px-4 sm:px-6 py-3 border-t border-slate-200/80 dark:border-slate-800 text-center text-xs text-slate-400 dark:text-slate-500">
+        <footer className="lg:hidden px-4 sm:px-6 pt-3 pb-20 border-t border-slate-200/80 dark:border-slate-800 text-center text-xs text-slate-400 dark:text-slate-500">
           Design by <span className="font-medium text-slate-600 dark:text-slate-300">Trung Bảo</span>
         </footer>
       </div>
+
+      {/* Fixed Mobile Bottom Tab Bar (< lg) */}
+      <nav
+        aria-label="Điều hướng nhanh điện thoại"
+        data-testid="mobile-bottom-nav"
+        className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid ${
+          canEditActiveGroup ? 'grid-cols-5' : 'grid-cols-4'
+        }`}
+      >
+        {(canEditActiveGroup
+          ? [
+              { key: 'dashboard', label: 'Tổng quan', icon: LayoutDashboard },
+              { key: 'distribute', label: 'Chia CAP', icon: SlidersHorizontal },
+              { key: 'campaigns', label: 'Offer', icon: Briefcase },
+              { key: 'members', label: 'Ca làm', icon: Users },
+            ]
+          : [
+              { key: 'dashboard', label: 'Xem CAP', icon: LayoutDashboard },
+              { key: 'members', label: 'Ca làm', icon: Users },
+              { key: 'groups', label: 'Nhóm', icon: FolderKanban },
+            ]
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => onTabChange(tab.key)}
+              aria-current={isActive ? 'page' : undefined}
+              className={`h-[54px] flex flex-col items-center justify-center gap-0.5 px-1 transition-colors cursor-pointer ${
+                isActive
+                  ? 'text-[#2563EB] dark:text-blue-400 font-semibold'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 font-medium'
+              }`}
+            >
+              <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
+              <span className="text-[10px] tracking-tight truncate max-w-full">{tab.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(true)}
+          aria-label={canEditActiveGroup ? 'Mở thêm chức năng' : 'Mở menu nhóm và tài khoản'}
+          className={`h-[54px] flex flex-col items-center justify-center gap-0.5 px-1 transition-colors cursor-pointer ${
+            canEditActiveGroup && ['groups', 'history', 'settings'].includes(activeTab)
+              ? 'text-[#2563EB] dark:text-blue-400 font-semibold'
+              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 font-medium'
+          }`}
+        >
+          <MoreHorizontal className="w-5 h-5 shrink-0" aria-hidden="true" />
+          <span className="text-[10px] tracking-tight truncate max-w-full">
+            {canEditActiveGroup ? 'Khác' : 'Menu'}
+          </span>
+        </button>
+      </nav>
+
+      <OfflineIndicator />
     </div>
   );
 }

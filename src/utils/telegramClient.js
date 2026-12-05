@@ -114,6 +114,9 @@ export async function fetchTelegramServerStatus(groupId = '') {
       configured: Boolean(data?.configured),
       defaultConfigured: Boolean(data?.defaultConfigured),
       encryptionEnvConfigured: Boolean(data?.encryptionEnvConfigured),
+      encryptionKeySource: String(data?.encryptionKeySource || 'none'),
+      encryptionKeyFingerprint: String(data?.encryptionKeyFingerprint || ''),
+      cronSecretConfigured: Boolean(data?.cronSecretConfigured),
       publicBaseUrl: data?.publicBaseUrl || '',
       byGroup: data?.byGroup && typeof data.byGroup === 'object' ? data.byGroup : {},
       serverDateVN: data?.serverDateVN || '',
@@ -126,6 +129,9 @@ export async function fetchTelegramServerStatus(groupId = '') {
       configured: false,
       defaultConfigured: false,
       encryptionEnvConfigured: false,
+      encryptionKeySource: 'none',
+      encryptionKeyFingerprint: '',
+      cronSecretConfigured: false,
       publicBaseUrl: '',
       byGroup: {},
       serverDateVN: '',
@@ -293,6 +299,247 @@ export async function sendTelegramPhoto(
       fatalPermission: false,
       sentMethod: '',
       error: 'Không thể kết nối tới API Telegram của máy chủ.',
+    };
+  }
+}
+
+export async function triggerManualCronCheck(groupId) {
+  try {
+    const res = await fetchWithColdStartRetry('/api/telegram/cron-run', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: buildHeaders(),
+      body: JSON.stringify({ groupId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      serverDateVN: data?.serverDateVN || '',
+      serverTimeVN: data?.serverTimeVN || '',
+      checkedGroups: Number(data?.checkedGroups) || 0,
+      triggeredCount: Number(data?.triggeredCount) || 0,
+      error: data?.error || '',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      serverDateVN: '',
+      serverTimeVN: '',
+      checkedGroups: 0,
+      triggeredCount: 0,
+      error: 'Không thể kết nối tới máy chủ để chạy kiểm tra lịch gửi.',
+    };
+  }
+}
+
+export async function checkLeaderUsernameOnServer(username, excludeGroupId = '') {
+  try {
+    const params = new URLSearchParams({ username: String(username || '') });
+    if (excludeGroupId) params.set('excludeGroupId', String(excludeGroupId));
+    const res = await fetchWithColdStartRetry(`/api/leader/check-username?${params.toString()}`, {
+      method: 'GET',
+      credentials: 'same-origin',
+    });
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      taken: Boolean(data?.taken),
+      error: data?.error || '',
+    };
+  } catch {
+    return { ok: false, status: 0, taken: false, error: 'Không thể kết nối máy chủ.' };
+  }
+}
+
+export async function createGroupOnServer(group, leaderPassword) {
+  try {
+    const res = await fetchWithColdStartRetry('/api/leader/groups', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: buildHeaders(),
+      body: JSON.stringify({ group, leaderPassword }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.ok && data?.token) {
+      setInMemorySessionToken(data.token);
+    }
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      groupId: data?.groupId || '',
+      leaderAccount: data?.leaderAccount || null,
+      session: data?.session || null,
+      error: data?.error || '',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      groupId: '',
+      leaderAccount: null,
+      session: null,
+      error: 'Không thể kết nối máy chủ để tạo nhóm mới.',
+    };
+  }
+}
+
+export async function updateGroupOnServer(groupId, group, newPassword = '', options = {}) {
+  try {
+    const res = await fetchWithColdStartRetry(`/api/leader/groups/${encodeURIComponent(groupId)}`, {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: buildHeaders(),
+      body: JSON.stringify({ group, newPassword, options }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.ok && data?.token) {
+      setInMemorySessionToken(data.token);
+    }
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      session: data?.session || null,
+      error: data?.error || '',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      session: null,
+      error: 'Không thể kết nối máy chủ để đồng bộ thay đổi.',
+    };
+  }
+}
+
+export async function deleteGroupOnServer(groupId) {
+  try {
+    const res = await fetchWithColdStartRetry(`/api/leader/groups/${encodeURIComponent(groupId)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: buildHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.ok) {
+      clearInMemorySessionToken();
+    }
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      error: data?.error || '',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      error: 'Không thể kết nối máy chủ để xóa nhóm.',
+    };
+  }
+}
+
+export async function changeLeaderPasswordOnServer(groupId, currentPassword, newPassword) {
+  try {
+    const res = await fetchWithColdStartRetry(
+      `/api/leader/groups/${encodeURIComponent(groupId)}/change-password`,
+      {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: buildHeaders(),
+        body: JSON.stringify({ currentPassword, newPassword }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      error: data?.error || '',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      error: 'Không thể kết nối máy chủ để đổi mật khẩu.',
+    };
+  }
+}
+
+export async function saveHistoryRecordOnServer(groupId, record, overwriteHistoryId = null) {
+  try {
+    const res = await fetchWithColdStartRetry(
+      `/api/leader/groups/${encodeURIComponent(groupId)}/history`,
+      {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: buildHeaders(),
+        body: JSON.stringify({ record, overwriteHistoryId }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      historyId: data?.historyId || '',
+      error: data?.error || '',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      historyId: '',
+      error: 'Không thể kết nối máy chủ để lưu lịch sử.',
+    };
+  }
+}
+
+export async function deleteHistoryRecordOnServer(groupId, historyId) {
+  try {
+    const res = await fetchWithColdStartRetry(
+      `/api/leader/groups/${encodeURIComponent(groupId)}/history/${encodeURIComponent(historyId)}`,
+      {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: buildHeaders(),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      error: data?.error || '',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      error: 'Không thể kết nối máy chủ để xóa bản lưu lịch sử.',
+    };
+  }
+}
+
+export async function batchUpdateShiftsOnServer(groupId, memberDateShiftsMap) {
+  try {
+    const res = await fetchWithColdStartRetry(
+      `/api/leader/groups/${encodeURIComponent(groupId)}/shifts-batch`,
+      {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: buildHeaders(),
+        body: JSON.stringify({ memberDateShiftsMap }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      error: data?.error || '',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      error: 'Không thể kết nối máy chủ để đồng bộ lịch ca.',
     };
   }
 }

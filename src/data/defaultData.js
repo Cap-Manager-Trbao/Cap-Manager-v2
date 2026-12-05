@@ -242,13 +242,9 @@ export const DEFAULT_SETTINGS = {
   autoSaveHistoryOnDistribute: false,
   telegramEnabled: false,
   telegramChatId: '',
-  telegramShiftReminderEnabled: false,
-  telegramShiftReminderTime: '',
-  telegramInteractiveEnabled: false,
   telegramDeadlineReminderTime: '',
   telegramDailySummaryTime: '',
   publicAppUrl: DEFAULT_PUBLIC_APP_URL,
-  aiButlerEnabled: false,
   telegramTemplates: {
     capPublish: '',
     capUpdate: '',

@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Input, InputNumber, Popconfirm, Select, Switch } from 'antd';
-import { RotateCcw, Download, KeyRound, Send, Bell, Save, Bot, Trash2, Link2, Clock } from 'lucide-react';
+import { RotateCcw, Download, KeyRound, Send, Bell, Save, Bot, Trash2, Link2, Clock, Copy, RefreshCw, ShieldAlert, Smartphone, CheckCircle2 } from 'lucide-react';
 import {
   DEFAULT_PUBLIC_APP_URL,
   getDefaultBotLabel,
@@ -12,6 +12,8 @@ import {
 } from '../utils/telegramMessages.js';
 import { formatIsoToDdMmYyyy } from '../utils/storage.js';
 import { isValidTelegramBotToken, normalizeGroupEnvKey } from '../utils/telegramBotConfig.js';
+import { usePWAInstall } from '../hooks/usePWAInstall.ts';
+import { PWAInstallButton } from './PWAInstallButton.jsx';
 import TelegramMessageCustomizer from './TelegramMessageCustomizer.jsx';
 
 const HOUR_24_OPTIONS = Array.from({ length: 24 }, (_, idx) => {
@@ -45,6 +47,10 @@ export default function SettingsView({
     botUsername: '',
     tokenMasked: '',
     decryptError: false,
+    encryptionEnvConfigured: false,
+    encryptionKeySource: 'none',
+    encryptionKeyFingerprint: '',
+    cronSecretConfigured: false,
     serverDateVN: '',
     serverTimeVN: '',
     schedulerState: null,
@@ -53,6 +59,7 @@ export default function SettingsView({
   onSaveTelegramBotToken,
   onDeleteTelegramBotToken,
   onTestTelegram,
+  onRunCronCheck,
   onResetDefaults,
   onExportBackupJson,
   onNotify,
@@ -76,10 +83,13 @@ export default function SettingsView({
   const [summaryMinDraft, setSummaryMinDraft] = useState(
     () => splitTimeHHMM(settings.telegramDailySummaryTime).minute
   );
+  const botTokenInputRef = useRef(null);
   const [savingScheduleField, setSavingScheduleField] = useState('');
   const [savingBotToken, setSavingBotToken] = useState(false);
   const [deletingBotToken, setDeletingBotToken] = useState(false);
   const [testingTelegram, setTestingTelegram] = useState(false);
+  const [runningCronCheck, setRunningCronCheck] = useState(false);
+  const { isInstalled: isPwaInstalled } = usePWAInstall();
 
   useEffect(() => {
     setChatIdDraft(settings.telegramChatId || '');
@@ -210,6 +220,50 @@ export default function SettingsView({
       await onTestTelegram(activeGroup.id, trimmedChatId, { botToken: trimmedBotToken });
     } finally {
       setTestingTelegram(false);
+    }
+  };
+
+  const handleOpenBotTokenEditor = () => {
+    setBotTokenDraft('');
+    setEditingBotTokenField(true);
+    setTimeout(() => {
+      const target = botTokenInputRef.current;
+      if (target?.focus) {
+        target.focus();
+      } else {
+        document.getElementById('settings-telegram-bot-token')?.focus();
+      }
+    }, 50);
+  };
+
+  const cronBaseUrl = (sanitizePublicAppUrl(publicShareBaseUrl) || DEFAULT_PUBLIC_APP_URL).replace(
+    /\/+$/,
+    ''
+  );
+  const cronEndpointUrl = telegramStatus.cronSecretConfigured
+    ? `${cronBaseUrl}/api/telegram/cron?secret=CRON_SECRET_CUA_BAN`
+    : `${cronBaseUrl}/api/telegram/cron`;
+
+  const handleCopyCronUrl = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(cronEndpointUrl);
+        onNotify?.('success', 'Đã sao chép link Cron giữ thức máy chủ.');
+        return;
+      }
+    } catch {
+      // fall through
+    }
+    onNotify?.('info', `Link Cron: ${cronEndpointUrl}`);
+  };
+
+  const handleManualCronCheck = async () => {
+    if (!canEdit || !onRunCronCheck) return;
+    setRunningCronCheck(true);
+    try {
+      await onRunCronCheck();
+    } finally {
+      setRunningCronCheck(false);
     }
   };
 
@@ -370,8 +424,36 @@ export default function SettingsView({
           <Alert
             type="warning"
             showIcon
-            title="Cần nhập lại Bot Token riêng của nhóm"
-            description="Khóa mã hóa trên máy chủ đã thay đổi nên hệ thống không giải mã được token đã lưu trước đó. Vui lòng dán lại Bot Token từ @BotFather và bấm Lưu Bot Token."
+            icon={<ShieldAlert className="w-4 h-4 mt-0.5" />}
+            title="Lỗi giải mã Bot Token riêng của nhóm — cần đồng bộ khóa hoặc nhập lại"
+            description={
+              <div className="flex flex-col gap-2 text-xs">
+                <span>
+                  Khóa mã hóa giữa các môi trường (Render &amp; AI Studio) đang khác nhau hoặc đã đổi nên máy chủ hiện tại không giải mã được Bot Token lưu trước đó. Hãy đặt biến{' '}
+                  <code className="font-mono text-slate-800 dark:text-slate-100">TELEGRAM_ENCRYPTION_KEY</code> giống nhau giữa Render và AI Studio Secrets, hoặc nhập lại Bot Token mới ngay bên dưới.
+                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {telegramStatus.encryptionKeyFingerprint && (
+                    <span className="font-tabular text-[11px] text-amber-900 dark:text-amber-300">
+                      Mã nhận diện khóa máy chủ hiện tại:{' '}
+                      <strong>#{telegramStatus.encryptionKeyFingerprint}</strong> (
+                      {telegramStatus.encryptionKeySource === 'dedicated'
+                        ? 'TELEGRAM_ENCRYPTION_KEY'
+                        : 'SESSION_SECRET'}
+                      )
+                    </span>
+                  )}
+                  <Button
+                    size="small"
+                    type="primary"
+                    onClick={handleOpenBotTokenEditor}
+                    className="w-44 shrink-0"
+                  >
+                    Nhập lại Bot Token ngay
+                  </Button>
+                </div>
+              </div>
+            }
           />
         )}
 
@@ -486,6 +568,7 @@ export default function SettingsView({
               ) : (
                 <div className="flex flex-wrap items-start gap-2">
                   <Input.TextArea
+                    ref={botTokenInputRef}
                     id="settings-telegram-bot-token"
                     autoSize={{ minRows: 1, maxRows: 2 }}
                     disabled={!canEdit}
@@ -533,9 +616,24 @@ export default function SettingsView({
                   Bot Token chưa đúng định dạng @BotFather (gồm mã số bot, dấu hai chấm và chuỗi ký tự, vd: 123456789:AAH...).
                 </span>
               ) : (
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Token chỉ được gửi lên máy chủ để xác minh &amp; lưu trữ riêng cho nhóm này, không hiển thị lại ra trình duyệt. Hoặc đặt biến <code className="font-mono text-slate-700 dark:text-slate-200">{envVarHint}</code> trong Secrets máy chủ.
-                </span>
+                <div className="flex flex-col gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  <span>
+                    Token chỉ gửi lên máy chủ để xác minh &amp; mã hóa lưu trữ riêng cho nhóm này, không hiển thị lại ra trình duyệt. Hoặc đặt <code className="font-mono text-slate-700 dark:text-slate-200">{envVarHint}</code> trong Secrets.
+                  </span>
+                  {telegramStatus.encryptionKeyFingerprint && (
+                    <span className="font-tabular">
+                      Khóa mã hóa Bot đang dùng:{' '}
+                      <strong className="text-slate-700 dark:text-slate-200">
+                        #{telegramStatus.encryptionKeyFingerprint}
+                      </strong>{' '}
+                      (
+                      {telegramStatus.encryptionKeySource === 'dedicated'
+                        ? 'TELEGRAM_ENCRYPTION_KEY riêng'
+                        : 'SESSION_SECRET dự phòng — nên đặt TELEGRAM_ENCRYPTION_KEY giống nhau giữa Render & AI Studio'}
+                      )
+                    </span>
+                  )}
+                </div>
               )}
             </div>
 
@@ -899,6 +997,57 @@ export default function SettingsView({
               })}
             </div>
           </div>
+
+          <div className="mt-1 pt-3 border-t border-slate-200/80 dark:border-slate-700/80 flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                Chống ngủ server &amp; Hẹn giờ tự động (Cron cho Render Free)
+              </div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                {telegramStatus.cronSecretConfigured
+                  ? 'Đang bật CRON_SECRET bảo vệ endpoint'
+                  : 'Mẹo: có thể thêm CRON_SECRET trong Secrets máy chủ'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                readOnly
+                aria-label="Đường dẫn Cron giữ thức máy chủ"
+                value={cronEndpointUrl}
+                className="flex-1 min-w-[240px] font-mono text-xs"
+              />
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  icon={<Copy className="w-3.5 h-3.5" />}
+                  onClick={handleCopyCronUrl}
+                  className="w-44 shrink-0"
+                >
+                  Copy link Cron
+                </Button>
+                {canEdit && onRunCronCheck && (
+                  <Button
+                    type="primary"
+                    ghost
+                    icon={<RefreshCw className="w-3.5 h-3.5" />}
+                    loading={runningCronCheck}
+                    onClick={handleManualCronCheck}
+                    className="w-44 shrink-0"
+                  >
+                    Kiểm tra lịch gửi ngay
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+              <div>1. Gói Render Free sẽ tự ngủ sau 15 phút không có truy cập, khiến lịch gửi Telegram bị trễ hoặc lỡ giờ.</div>
+              <div>2. Đăng ký miễn phí trên <strong>UptimeRobot</strong> hoặc <strong>cron-job.org</strong>, tạo job HTTP GET gọi link trên mỗi <strong>5–10 phút</strong> để giữ server luôn thức và quét lịch đúng giờ VN.</div>
+              {telegramStatus.cronSecretConfigured && (
+                <div>3. Thay chữ <code className="font-mono text-slate-800 dark:text-slate-100">CRON_SECRET_CUA_BAN</code> (hoặc gửi header <code className="font-mono text-slate-800 dark:text-slate-100">x-cron-secret</code>) bằng giá trị CRON_SECRET đã cài trên Render.</div>
+              )}
+            </div>
+          </div>
         </div>
 
         <TelegramMessageCustomizer
@@ -1063,7 +1212,29 @@ export default function SettingsView({
             </p>
 
             <div className="mt-5 flex flex-col gap-3">
-              <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4">
+              {canEdit && activeGroup?.id === 'group-1' && (
+                <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                      <Smartphone className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
+                      Cài đặt App điện thoại (PWA — 0đ)
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Cài trực tiếp ra màn hình chính Android / iPhone (miễn phí 100%, mở toàn màn hình, tự cập nhật).
+                    </div>
+                  </div>
+                  {isPwaInstalled ? (
+                    <span className="inline-flex items-center justify-center gap-1.5 w-44 shrink-0 py-1.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      Đang chạy dạng App
+                    </span>
+                  ) : (
+                    <PWAInstallButton variant="card" alwaysShowGuideFallback className="w-44 shrink-0" />
+                  )}
+                </div>
+              )}
+
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium text-slate-900 dark:text-slate-100">Tải bản sao lưu JSON</div>
                   <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1080,7 +1251,7 @@ export default function SettingsView({
               </div>
 
               {canEdit && (
-                <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4">
+                <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium text-slate-900 dark:text-slate-100">Khôi phục dữ liệu mặc định</div>
                     <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">

@@ -608,20 +608,23 @@ export default function DashboardView({
         </div>
       </section>
 
-      {/* Compact 4-KPI Row */}
-      <section aria-label="Thống kê nhanh" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Compact 4-KPI Row (2x2 on phone, 4-col on desktop) */}
+      <section aria-label="Thống kê nhanh" className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         {kpis.map((kpi) => {
           const Icon = kpi.icon;
           return (
-            <div key={kpi.label} className="cap-card p-4 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">{kpi.label}</div>
-                <div className="text-xl font-bold text-slate-900 dark:text-slate-100 font-tabular mt-1 truncate">
+            <div key={kpi.label} className="cap-card p-3 sm:p-4 flex items-center justify-between gap-2 sm:gap-3 min-w-0">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <Icon className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400 shrink-0 sm:hidden" aria-hidden="true" />
+                  <span className="truncate">{kpi.label}</span>
+                </div>
+                <div className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 font-tabular mt-0.5 sm:mt-1 truncate">
                   {kpi.value}
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-tabular truncate">{kpi.sub}</div>
+                <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-tabular leading-tight sm:truncate">{kpi.sub}</div>
               </div>
-              <div className="w-10 h-10 rounded-lg bg-[#EFF6FF] dark:bg-blue-950/60 text-[#2563EB] dark:text-blue-400 flex items-center justify-center shrink-0">
+              <div className="hidden sm:flex w-10 h-10 rounded-lg bg-[#EFF6FF] dark:bg-blue-950/60 text-[#2563EB] dark:text-blue-400 items-center justify-center shrink-0">
                 <Icon className="w-5 h-5" aria-hidden="true" />
               </div>
             </div>
@@ -746,7 +749,7 @@ export default function DashboardView({
         {recordMembers.length > 0 && (
           <div className="flex flex-col gap-2 mb-3.5 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 min-w-0 max-w-full">
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 mr-1 whitespace-nowrap shrink-0">
                   <Eye className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
                   Xem nhanh CAP của:
@@ -754,13 +757,13 @@ export default function DashboardView({
                 <div
                   role="group"
                   aria-label="Chọn thành viên để làm nổi bật CAP"
-                  className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg"
+                  className="flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg overflow-x-auto max-w-full"
                 >
                   <button
                     type="button"
                     onClick={clearFocus}
                     aria-pressed={!focusedMember}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       !focusedMember
                         ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -776,7 +779,7 @@ export default function DashboardView({
                         type="button"
                         onClick={() => toggleFocusMember(mem.id)}
                         aria-pressed={isActive}
-                        className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                           isActive
                             ? 'bg-[#2563EB] text-white shadow-sm'
                             : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-700/70'
@@ -935,7 +938,7 @@ export default function DashboardView({
                               {offer.name}
                             </div>
                             {!focusedMember && assignedMembers.length > 0 && (
-                              <div className="flex flex-wrap items-center gap-1 mt-1.5 min-w-0 max-w-full">
+                              <div className="flex flex-wrap items-center gap-1.5 mt-2 min-w-0 max-w-full">
                                 {assignedMembers.map((x) => (
                                   <button
                                     key={x.id}
@@ -944,7 +947,7 @@ export default function DashboardView({
                                       onToggleCompletion && onToggleCompletion(offer.id, x.id, !x.done)
                                     }
                                     aria-pressed={x.done}
-                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] font-tabular cursor-pointer transition-colors ${
+                                    className={`inline-flex items-center gap-1 px-2 py-1 min-h-[32px] rounded-md border text-xs font-tabular cursor-pointer transition-colors ${
                                       x.done
                                         ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700/80 text-emerald-700 dark:text-emerald-300 font-semibold'
                                         : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-emerald-300 dark:hover:border-emerald-700'
@@ -952,14 +955,14 @@ export default function DashboardView({
                                   >
                                     <span>{x.name} ({x.qty})</span>
                                     {x.done && (
-                                      <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                                     )}
                                   </button>
                                 ))}
                               </div>
                             )}
                           </div>
-                          <div className="shrink-0 flex flex-col items-end gap-1">
+                          <div className="shrink-0 flex flex-col items-end gap-1.5">
                             <div className="text-right">
                               <div className="font-tabular text-base font-bold text-[#1D4ED8] dark:text-blue-400 leading-tight">
                                 {focusedMember ? focusedQty : offer.totalCap}
@@ -974,7 +977,7 @@ export default function DashboardView({
                                   onToggleCompletion(offer.id, focusedMember.id, !focusedDone)
                                 }
                                 aria-pressed={focusedDone}
-                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-md border text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                                   focusedDone
                                     ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700/80 text-emerald-700 dark:text-emerald-300'
                                     : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300'

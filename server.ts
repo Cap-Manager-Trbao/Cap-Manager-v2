@@ -20,8 +20,26 @@ import {
   serverTimestamp,
   setDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
-import { verifyPassword } from './src/utils/passwordCrypto.js';
+import { hashPassword, verifyPassword } from './src/utils/passwordCrypto.js';
+import {
+  decryptBotTokenFromStorage,
+  encryptBotTokenForStorage,
+  resolveTelegramEncryptionConfig,
+} from './src/server/botCrypto.ts';
+import {
+  buildGroupFirestorePayloadWithTimestamp,
+  buildHistoryRecordPayloadWithTimestamp,
+  sanitizeId,
+  sanitizeUsername,
+} from './src/utils/groupSanitizers.js';
+import {
+  applyBatchShiftScheduleToMembers,
+  assertLeaderSessionForGroup,
+  buildMergedGroupUpdatePayload,
+  isValidFirestoreId,
+} from './src/server/leaderHelpers.ts';
 import {
   isValidTelegramBotToken,
   maskTelegramBotToken,
@@ -334,64 +352,12 @@ function getGlobalTelegramBotToken(): string {
   return String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
 }
 
-function getTelegramEncryptionKey(): Buffer | null {
-  const rawSecret = String(
-    process.env.TELEGRAM_ENCRYPTION_KEY ||
-      (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-        ? process.env.SESSION_SECRET
-        : '')
-  ).trim();
-  if (!rawSecret) return null;
-  return crypto.createHash('sha256').update(`cap-tg-v1:${rawSecret}`, 'utf8').digest();
-}
-
-function encryptBotTokenForStorage(plainToken: string): { value: string; encrypted: boolean } {
-  const key = getTelegramEncryptionKey();
-  if (!key) {
-    return { value: plainToken, encrypted: false };
-  }
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const encrypted = Buffer.concat([cipher.update(plainToken, 'utf8'), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return {
-    value: `enc:v1:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`,
-    encrypted: true,
-  };
-}
-
-function decryptBotTokenFromStorage(storedValue: string): { token: string; decryptError: boolean } {
-  const raw = String(storedValue || '').trim();
-  if (!raw) return { token: '', decryptError: false };
-  if (!raw.startsWith('enc:v1:')) {
-    return { token: raw, decryptError: false };
-  }
-  const key = getTelegramEncryptionKey();
-  if (!key) {
-    return { token: '', decryptError: true };
-  }
-  const parts = raw.split(':');
-  if (parts.length !== 5) {
-    return { token: '', decryptError: true };
-  }
-  try {
-    const iv = Buffer.from(parts[2], 'hex');
-    const tag = Buffer.from(parts[3], 'hex');
-    const ciphertext = Buffer.from(parts[4], 'hex');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-    decipher.setAuthTag(tag);
-    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
-    return { token: decrypted, decryptError: false };
-  } catch {
-    return { token: '', decryptError: true };
-  }
-}
-
 async function fetchGroupCustomBotRecord(groupId: string) {
   const cleanId = String(groupId || '').trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return null;
   try {
-    const snap = await getDoc(doc(db, 'groupTelegramBots', cleanId));
+    const botDocRef = doc(db, 'groupTelegramBots', cleanId);
+    const snap = await getDoc(botDocRef);
     if (!snap.exists()) return null;
     const data = snap.data() as {
       botToken?: string;
@@ -399,7 +365,26 @@ async function fetchGroupCustomBotRecord(groupId: string) {
       tokenMasked?: string;
       encrypted?: boolean;
     };
-    const decoded = decryptBotTokenFromStorage(String(data.botToken || ''));
+    const rawStored = String(data.botToken || '');
+    const decoded = decryptBotTokenFromStorage(rawStored);
+    const encCfg = resolveTelegramEncryptionConfig();
+    if (decoded.token && !decoded.decryptError && decoded.usedFallbackKey && encCfg.source === 'dedicated') {
+      try {
+        const reencrypted = encryptBotTokenForStorage(decoded.token);
+        if (reencrypted.encrypted && reencrypted.value !== rawStored) {
+          await setDoc(botDocRef, {
+            groupId: cleanId,
+            botToken: reencrypted.value,
+            botUsername: String(data.botUsername || ''),
+            tokenMasked: String(data.tokenMasked || maskTelegramBotToken(decoded.token)),
+            encrypted: true,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch {
+        // ignore non-fatal background key-rotation re-encryption error
+      }
+    }
     return {
       token: decoded.token,
       decryptError: decoded.decryptError,
@@ -1462,7 +1447,9 @@ async function startServer(): Promise<void> {
     const { dateStr, hour, minute } = getVietnamDateTimeParts(new Date());
     const requestedGroupId = String(req.query?.groupId || '').trim();
     const defaultConfigured = Boolean(getGlobalTelegramBotToken());
-    const encryptionEnvConfigured = Boolean(getTelegramEncryptionKey());
+    const encCfg = resolveTelegramEncryptionConfig();
+    const encryptionEnvConfigured = Boolean(encCfg.primaryKey);
+    const cronSecretConfigured = Boolean(String(process.env.CRON_SECRET || '').trim());
 
     let byGroup: Record<
       string,
@@ -1517,6 +1504,9 @@ async function startServer(): Promise<void> {
       configured: activeStatus ? activeStatus.configured : defaultConfigured,
       defaultConfigured,
       encryptionEnvConfigured,
+      encryptionKeySource: encCfg.source,
+      encryptionKeyFingerprint: encCfg.fingerprint,
+      cronSecretConfigured,
       publicBaseUrl: getAppBaseUrl(req),
       byGroup,
       serverDateVN: dateStr,
@@ -1546,6 +1536,32 @@ async function startServer(): Promise<void> {
     }
     const summary = await runScheduledTelegramJobs();
     const { dateStr, hour, minute } = getVietnamDateTimeParts(new Date());
+    res.json({
+      ok: true,
+      serverDateVN: dateStr,
+      serverTimeVN: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+      ...summary,
+    });
+  });
+
+  app.post('/api/telegram/cron-run', async (req: Request, res: Response) => {
+    const session = getAuthenticatedSession(req);
+    const groupId = String(req.body?.groupId || '').trim();
+    const authCheck = assertLeaderSessionForGroup(session, groupId);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ ok: false, error: authCheck.error });
+      return;
+    }
+    if (!checkRateLimit(`tg-cron-manual:${authCheck.groupId}`, 6, 60_000)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Kiểm tra lịch gửi quá nhanh. Vui lòng đợi một lát.',
+      });
+      return;
+    }
+    const summary = await runScheduledTelegramJobs();
+    const { dateStr, hour, minute } = getVietnamDateTimeParts(new Date());
+    invalidateTelegramStatusCache();
     res.json({
       ok: true,
       serverDateVN: dateStr,
@@ -1955,6 +1971,424 @@ async function startServer(): Promise<void> {
     res.json(result);
   });
 
+  // Leader-authenticated Firestore write gateway endpoints
+  app.get('/api/leader/check-username', async (req: Request, res: Response) => {
+    const rawUser = String(req.query?.username || '').trim();
+    const excludeGroupId = String(req.query?.excludeGroupId || '').trim();
+    const cleanUser = sanitizeUsername(rawUser);
+    if (!cleanUser) {
+      res.status(400).json({ ok: false, taken: false, error: 'Tên đăng nhập không hợp lệ.' });
+      return;
+    }
+    try {
+      const q = query(collection(db, 'groupCredentials'), where('username', '==', cleanUser), limit(5));
+      const snap = await getDocs(q);
+      const taken = snap.docs.some((d) => d.id !== excludeGroupId);
+      res.json({ ok: true, taken });
+    } catch (err) {
+      console.error('[API /api/leader/check-username] Error:', err);
+      res.status(500).json({ ok: false, taken: false, error: 'Không thể kiểm tra tên đăng nhập.' });
+    }
+  });
+
+  app.post('/api/leader/groups', async (req: Request, res: Response) => {
+    const clientIp = String(req.ip || 'unknown');
+    if (!checkRateLimit(`leader-create-group:${clientIp}`, 12, 60_000)) {
+      res.status(429).json({ ok: false, error: 'Thao tác tạo nhóm quá nhanh. Vui lòng đợi một lát.' });
+      return;
+    }
+    const groupObj = req.body?.group;
+    const plainPassword = String(req.body?.leaderPassword ?? '');
+    if (!groupObj || typeof groupObj !== 'object') {
+      res.status(400).json({ ok: false, error: 'Thiếu dữ liệu nhóm mới.' });
+      return;
+    }
+    if (plainPassword.length < 6 || plainPassword.length > 128) {
+      res.status(400).json({ ok: false, error: 'Mật khẩu Leader cần từ 6 đến 128 ký tự.' });
+      return;
+    }
+
+    const groupId = sanitizeId(groupObj.id, 'group');
+    const groupPayload = buildGroupFirestorePayloadWithTimestamp(
+      { ...groupObj, id: groupId },
+      true,
+      serverTimestamp()
+    );
+
+    try {
+      const existingSnap = await getDocs(
+        query(collection(db, 'groupCredentials'), where('username', '==', groupPayload.leaderUsername), limit(5))
+      );
+      if (!existingSnap.empty) {
+        res.status(409).json({
+          ok: false,
+          error: `Tài khoản "${groupPayload.leaderUsername}" đã tồn tại. Vui lòng chọn tên đăng nhập khác.`,
+        });
+        return;
+      }
+
+      const { salt, passwordHash } = await hashPassword(plainPassword);
+      const credPayload = {
+        groupId,
+        username: groupPayload.leaderUsername,
+        displayName: groupPayload.leaderDisplayName,
+        salt,
+        passwordHash,
+        updatedAt: serverTimestamp(),
+      };
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'groups', groupId), groupPayload);
+      batch.set(doc(db, 'groupCredentials', groupId), credPayload);
+      await batch.commit();
+
+      const sessionPayload = {
+        groupId,
+        username: groupPayload.leaderUsername,
+        displayName: groupPayload.leaderDisplayName,
+      };
+      const token = signSessionToken(sessionPayload);
+      setSessionCookie(req, res, token);
+      invalidateTelegramStatusCache();
+
+      res.json({
+        ok: true,
+        groupId,
+        leaderAccount: {
+          username: groupPayload.leaderUsername,
+          displayName: groupPayload.leaderDisplayName,
+        },
+        session: sessionPayload,
+        token,
+      });
+    } catch (err) {
+      console.error('[API /api/leader/groups POST] Error:', err);
+      res.status(500).json({ ok: false, error: 'Không thể tạo nhóm mới trên cơ sở dữ liệu.' });
+    }
+  });
+
+  app.patch('/api/leader/groups/:groupId', async (req: Request, res: Response) => {
+    const session = getAuthenticatedSession(req);
+    const targetGroupId = String(req.params?.groupId || '').trim();
+    const authCheck = assertLeaderSessionForGroup(session, targetGroupId);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ ok: false, error: authCheck.error });
+      return;
+    }
+
+    if (!checkRateLimit(`leader-update:${targetGroupId}`, 80, 60_000)) {
+      res.status(429).json({ ok: false, error: 'Thao tác lưu dữ liệu quá nhanh. Vui lòng đợi ít giây.' });
+      return;
+    }
+
+    const nextGroupObj = req.body?.group;
+    const newPlainPassword = String(req.body?.newPassword ?? '');
+    const options = (req.body?.options && typeof req.body.options === 'object' ? req.body.options : {}) as Record<string, unknown>;
+    if (!nextGroupObj || typeof nextGroupObj !== 'object') {
+      res.status(400).json({ ok: false, error: 'Thiếu dữ liệu cập nhật nhóm.' });
+      return;
+    }
+    if (newPlainPassword && (newPlainPassword.length < 6 || newPlainPassword.length > 128)) {
+      res.status(400).json({ ok: false, error: 'Mật khẩu mới cần từ 6 đến 128 ký tự.' });
+      return;
+    }
+
+    const shouldSyncCredentials = Boolean(newPlainPassword) || Boolean(options.syncLeaderCredentials);
+    try {
+      let nextSession: { groupId: string; username: string; displayName: string } | null = null;
+      let nextToken = '';
+
+      if (shouldSyncCredentials) {
+        const candidateUsername = sanitizeUsername(
+          nextGroupObj?.leaderAccount?.username || nextGroupObj?.leaderUsername || session!.username
+        );
+        const dupSnap = await getDocs(
+          query(collection(db, 'groupCredentials'), where('username', '==', candidateUsername), limit(5))
+        );
+        if (dupSnap.docs.some((d) => d.id !== targetGroupId)) {
+          res.status(409).json({
+            ok: false,
+            error: `Tài khoản "${candidateUsername}" đã thuộc về nhóm khác.`,
+          });
+          return;
+        }
+      }
+
+      const newHashed = newPlainPassword ? await hashPassword(newPlainPassword) : null;
+      const groupRef = doc(db, 'groups', targetGroupId);
+      const credRef = doc(db, 'groupCredentials', targetGroupId);
+
+      await runTransaction(db, async (tx) => {
+        const latestSnap = await tx.get(groupRef);
+        if (!latestSnap.exists()) {
+          throw new Error('NOT_FOUND');
+        }
+        const existingCredSnap = shouldSyncCredentials ? await tx.get(credRef) : null;
+        const latestData = latestSnap.data() as Record<string, any>;
+
+        const mergedPayload = buildMergedGroupUpdatePayload({
+          groupId: targetGroupId,
+          latestData,
+          nextGroupObj,
+          options: {
+            preserveLatestMembers: Boolean(options.preserveLatestMembers),
+            preserveLatestWorkspace: Boolean(options.preserveLatestWorkspace),
+            preserveLatestCompletions: options.preserveLatestCompletions !== false,
+          },
+          timestampSentinel: serverTimestamp(),
+        });
+
+        tx.update(groupRef, mergedPayload);
+
+        if (shouldSyncCredentials) {
+          const existingCred = existingCredSnap?.exists() ? existingCredSnap.data() : null;
+          const salt = newHashed?.salt || existingCred?.salt;
+          const passwordHash = newHashed?.passwordHash || existingCred?.passwordHash;
+          if (salt && passwordHash) {
+            tx.set(credRef, {
+              groupId: targetGroupId,
+              username: mergedPayload.leaderUsername,
+              displayName: mergedPayload.leaderDisplayName,
+              salt,
+              passwordHash,
+              updatedAt: serverTimestamp(),
+            });
+            nextSession = {
+              groupId: targetGroupId,
+              username: mergedPayload.leaderUsername,
+              displayName: mergedPayload.leaderDisplayName,
+            };
+          }
+        }
+      });
+
+      if (nextSession) {
+        nextToken = signSessionToken(nextSession);
+        setSessionCookie(req, res, nextToken);
+      }
+      invalidateTelegramStatusCache();
+
+      res.json({
+        ok: true,
+        ...(nextSession ? { session: nextSession, token: nextToken } : {}),
+      });
+    } catch (err) {
+      if (err instanceof Error && err.message === 'NOT_FOUND') {
+        res.status(404).json({ ok: false, error: `Không tìm thấy nhóm ${targetGroupId}.` });
+        return;
+      }
+      console.error('[API /api/leader/groups PATCH] Error:', err);
+      res.status(500).json({ ok: false, error: 'Không thể đồng bộ thay đổi lên máy chủ.' });
+    }
+  });
+
+  app.delete('/api/leader/groups/:groupId', async (req: Request, res: Response) => {
+    const session = getAuthenticatedSession(req);
+    const targetGroupId = String(req.params?.groupId || '').trim();
+    const authCheck = assertLeaderSessionForGroup(session, targetGroupId);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ ok: false, error: authCheck.error });
+      return;
+    }
+    if (targetGroupId === 'group-1') {
+      res.status(400).json({ ok: false, error: 'Không thể xóa nhóm mặc định.' });
+      return;
+    }
+    if (!checkRateLimit(`leader-delete:${targetGroupId}`, 10, 60_000)) {
+      res.status(429).json({ ok: false, error: 'Thao tác quá nhanh. Vui lòng đợi một lát.' });
+      return;
+    }
+
+    try {
+      const historySnap = await getDocs(
+        query(collection(db, 'groups', targetGroupId, 'history'), where('groupId', '==', targetGroupId))
+      );
+      const subRefs = historySnap.docs.map((d) => d.ref);
+      const BATCH_LIMIT = 400;
+      for (let i = 0; i < subRefs.length; i += BATCH_LIMIT) {
+        const subBatch = writeBatch(db);
+        for (const ref of subRefs.slice(i, i + BATCH_LIMIT)) {
+          subBatch.delete(ref);
+        }
+        await subBatch.commit();
+      }
+
+      const finalBatch = writeBatch(db);
+      finalBatch.delete(doc(db, 'groups', targetGroupId));
+      finalBatch.delete(doc(db, 'groupCredentials', targetGroupId));
+      finalBatch.delete(doc(db, 'groupTelegramBots', targetGroupId));
+      finalBatch.delete(doc(db, 'groupSchedulerState', targetGroupId));
+      await finalBatch.commit();
+
+      clearSessionCookie(req, res);
+      invalidateTelegramStatusCache();
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('[API /api/leader/groups DELETE] Error:', err);
+      res.status(500).json({ ok: false, error: 'Không thể xóa nhóm trên cơ sở dữ liệu.' });
+    }
+  });
+
+  app.post('/api/leader/groups/:groupId/change-password', async (req: Request, res: Response) => {
+    const session = getAuthenticatedSession(req);
+    const targetGroupId = String(req.params?.groupId || '').trim();
+    const authCheck = assertLeaderSessionForGroup(session, targetGroupId);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ ok: false, error: authCheck.error });
+      return;
+    }
+    if (!checkRateLimit(`leader-pwd:${targetGroupId}`, 12, 60_000)) {
+      res.status(429).json({ ok: false, error: 'Thử đổi mật khẩu quá nhiều lần. Vui lòng đợi.' });
+      return;
+    }
+
+    const currentPassword = String(req.body?.currentPassword ?? '');
+    const newPassword = String(req.body?.newPassword ?? '');
+    if (!currentPassword || newPassword.length < 6 || newPassword.length > 128) {
+      res.status(400).json({ ok: false, error: 'Mật khẩu mới cần từ 6 đến 128 ký tự.' });
+      return;
+    }
+
+    try {
+      const credRef = doc(db, 'groupCredentials', targetGroupId);
+      const credSnap = await getDoc(credRef);
+      if (!credSnap.exists()) {
+        res.status(404).json({ ok: false, error: 'Không tìm thấy thông tin tài khoản Leader.' });
+        return;
+      }
+      const cred = credSnap.data();
+      const matched = await verifyPassword(currentPassword, cred.salt, cred.passwordHash);
+      if (!matched) {
+        res.status(400).json({ ok: false, error: 'Mật khẩu hiện tại không chính xác.' });
+        return;
+      }
+
+      const { salt, passwordHash } = await hashPassword(newPassword);
+      await runTransaction(db, async (tx) => {
+        tx.update(credRef, {
+          salt,
+          passwordHash,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('[API /api/leader/change-password POST] Error:', err);
+      res.status(500).json({ ok: false, error: 'Lỗi hệ thống khi cập nhật mật khẩu.' });
+    }
+  });
+
+  app.post('/api/leader/groups/:groupId/history', async (req: Request, res: Response) => {
+    const session = getAuthenticatedSession(req);
+    const targetGroupId = String(req.params?.groupId || '').trim();
+    const authCheck = assertLeaderSessionForGroup(session, targetGroupId);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ ok: false, error: authCheck.error });
+      return;
+    }
+    if (!checkRateLimit(`leader-hist:${targetGroupId}`, 30, 60_000)) {
+      res.status(429).json({ ok: false, error: 'Lưu lịch sử quá nhanh. Vui lòng đợi một lát.' });
+      return;
+    }
+
+    const record = req.body?.record;
+    const overwriteHistoryId = String(req.body?.overwriteHistoryId || '').trim();
+    if (!record || typeof record !== 'object') {
+      res.status(400).json({ ok: false, error: 'Thiếu dữ liệu bản lưu lịch sử.' });
+      return;
+    }
+
+    try {
+      const payload = buildHistoryRecordPayloadWithTimestamp(targetGroupId, record, serverTimestamp());
+      const batch = writeBatch(db);
+      if (overwriteHistoryId && isValidFirestoreId(overwriteHistoryId) && overwriteHistoryId !== payload.id) {
+        batch.delete(doc(db, 'groups', targetGroupId, 'history', overwriteHistoryId));
+      }
+      batch.set(doc(db, 'groups', targetGroupId, 'history', payload.id), payload);
+      await batch.commit();
+      res.json({ ok: true, historyId: payload.id });
+    } catch (err) {
+      console.error('[API /api/leader/history POST] Error:', err);
+      res.status(500).json({ ok: false, error: 'Không thể lưu bản chia CAP vào lịch sử.' });
+    }
+  });
+
+  app.delete('/api/leader/groups/:groupId/history/:historyId', async (req: Request, res: Response) => {
+    const session = getAuthenticatedSession(req);
+    const targetGroupId = String(req.params?.groupId || '').trim();
+    const historyId = String(req.params?.historyId || '').trim();
+    const authCheck = assertLeaderSessionForGroup(session, targetGroupId);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ ok: false, error: authCheck.error });
+      return;
+    }
+    if (!isValidFirestoreId(historyId)) {
+      res.status(400).json({ ok: false, error: 'Mã bản lưu lịch sử không hợp lệ.' });
+      return;
+    }
+    if (!checkRateLimit(`leader-hist-del:${targetGroupId}`, 30, 60_000)) {
+      res.status(429).json({ ok: false, error: 'Thao tác quá nhanh. Vui lòng đợi một lát.' });
+      return;
+    }
+
+    try {
+      await deleteDoc(doc(db, 'groups', targetGroupId, 'history', historyId));
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('[API /api/leader/history DELETE] Error:', err);
+      res.status(500).json({ ok: false, error: 'Không thể xóa bản lưu lịch sử.' });
+    }
+  });
+
+  app.post('/api/leader/groups/:groupId/shifts-batch', async (req: Request, res: Response) => {
+    const session = getAuthenticatedSession(req);
+    const targetGroupId = String(req.params?.groupId || '').trim();
+    const authCheck = assertLeaderSessionForGroup(session, targetGroupId);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ ok: false, error: authCheck.error });
+      return;
+    }
+    if (!checkRateLimit(`leader-shifts:${targetGroupId}`, 20, 60_000)) {
+      res.status(429).json({ ok: false, error: 'Đồng bộ lịch ca quá nhanh. Vui lòng đợi một lát.' });
+      return;
+    }
+
+    const memberDateShiftsMap = req.body?.memberDateShiftsMap;
+    if (!memberDateShiftsMap || typeof memberDateShiftsMap !== 'object') {
+      res.status(400).json({ ok: false, error: 'Thiếu dữ liệu lịch ca hàng loạt.' });
+      return;
+    }
+
+    try {
+      const { dateStr: todayVN } = getVietnamDateTimeParts(new Date());
+      const groupRef = doc(db, 'groups', targetGroupId);
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(groupRef);
+        if (!snap.exists()) {
+          throw new Error('NOT_FOUND');
+        }
+        const data = snap.data();
+        const updatedMembers = applyBatchShiftScheduleToMembers(
+          data.members,
+          memberDateShiftsMap,
+          todayVN
+        );
+        tx.update(groupRef, {
+          members: updatedMembers,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      if (err instanceof Error && err.message === 'NOT_FOUND') {
+        res.status(404).json({ ok: false, error: 'Không tìm thấy nhóm.' });
+        return;
+      }
+      console.error('[API /api/leader/shifts-batch POST] Error:', err);
+      res.status(500).json({ ok: false, error: 'Không thể đồng bộ lịch tháng lên máy chủ.' });
+    }
+  });
+
   const httpServer = http.createServer(app);
 
   if (!IS_PROD) {
@@ -1990,6 +2424,15 @@ async function startServer(): Promise<void> {
       express.static(distDir, {
         index: false,
         maxAge: '1h',
+        setHeaders(res, filePath) {
+          if (
+            filePath.endsWith(`${path.sep}sw.js`) ||
+            filePath.endsWith(`${path.sep}registerSW.js`) ||
+            filePath.endsWith(`${path.sep}manifest.webmanifest`)
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          }
+        },
       })
     );
     app.get('*', (_req: Request, res: Response) => {

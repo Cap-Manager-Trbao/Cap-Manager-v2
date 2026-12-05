@@ -63,34 +63,34 @@ import {
   renderCapTablePngBase64,
 } from './utils/capTableImage.js';
 import {
+  batchUpdateShiftsOnServer,
+  changeLeaderPasswordOnServer,
+  checkLeaderUsernameOnServer,
   checkServerAuthSession,
+  createGroupOnServer,
+  deleteGroupOnServer,
   deleteGroupTelegramBotToken,
+  deleteHistoryRecordOnServer,
   fetchTelegramServerStatus,
   loginLeaderOnServer,
   logoutLeaderOnServer,
   saveGroupTelegramBotToken,
+  saveHistoryRecordOnServer,
   sendTelegramNotification,
   sendTelegramPhoto,
   sendTelegramTestMessage,
+  triggerManualCronCheck,
+  updateGroupOnServer,
 } from './utils/telegramClient.js';
 import { isValidTelegramBotToken } from './utils/telegramBotConfig.js';
 import { testConnection } from './firebase.js';
 import {
-  addHistoryRecordInFirestore,
-  batchUpdateGroupShiftScheduleInFirestore,
-  changeLeaderPasswordInFirestore,
-  createGroupInFirestore,
-  deleteGroupInFirestore,
-  deleteHistoryRecordInFirestore,
-  isLeaderUsernameTaken,
   seedInitialGroupsIfEmpty,
   subscribeGroupHistory,
   subscribeGroups,
   toggleCapCompletionInFirestore,
-  updateGroupInFirestore,
   updateMemberDateShiftsInFirestore,
   updateMemberMultiDateShiftsInFirestore,
-  verifyLeaderLogin,
 } from './utils/firestoreService.js';
 import LayoutShell from './components/LayoutShell.jsx';
 import DashboardView from './components/DashboardView.jsx';
@@ -179,6 +179,9 @@ export default function App() {
     configured: false,
     defaultConfigured: false,
     encryptionEnvConfigured: false,
+    encryptionKeySource: 'none',
+    encryptionKeyFingerprint: '',
+    cronSecretConfigured: false,
     publicBaseUrl: '',
     byGroup: {},
     serverDateVN: '',
@@ -282,6 +285,9 @@ export default function App() {
         configured: status.configured,
         defaultConfigured: status.defaultConfigured,
         encryptionEnvConfigured: status.encryptionEnvConfigured,
+        encryptionKeySource: status.encryptionKeySource || 'none',
+        encryptionKeyFingerprint: status.encryptionKeyFingerprint || '',
+        cronSecretConfigured: Boolean(status.cronSecretConfigured),
         publicBaseUrl: status.publicBaseUrl || '',
         byGroup: status.byGroup || {},
         serverDateVN: status.serverDateVN || '',
@@ -308,6 +314,9 @@ export default function App() {
           configured: status.configured,
           defaultConfigured: status.defaultConfigured,
           encryptionEnvConfigured: status.encryptionEnvConfigured,
+          encryptionKeySource: status.encryptionKeySource || 'none',
+          encryptionKeyFingerprint: status.encryptionKeyFingerprint || '',
+          cronSecretConfigured: Boolean(status.cronSecretConfigured),
           publicBaseUrl: status.publicBaseUrl || '',
           byGroup: status.byGroup || {},
           serverDateVN: status.serverDateVN || '',
@@ -577,6 +586,9 @@ export default function App() {
       configured: status.configured,
       defaultConfigured: status.defaultConfigured,
       encryptionEnvConfigured: status.encryptionEnvConfigured,
+      encryptionKeySource: status.encryptionKeySource || 'none',
+      encryptionKeyFingerprint: status.encryptionKeyFingerprint || '',
+      cronSecretConfigured: Boolean(status.cronSecretConfigured),
       publicBaseUrl: status.publicBaseUrl || '',
       byGroup: status.byGroup || {},
       serverDateVN: status.serverDateVN || '',
@@ -640,21 +652,24 @@ export default function App() {
       commitGroupsState((prev) =>
         prev.map((g) => (g.id === targetId ? nextGroup : g))
       );
-      try {
-        await updateGroupInFirestore(targetId, nextGroup, newPassword, options);
-        return true;
-      } catch (err) {
+      const res = await updateGroupOnServer(targetId, nextGroup, newPassword, options);
+      if (!res.ok) {
         commitGroupsState((prev) =>
           prev.map((g) => (g.id === targetId ? currentGroup : g))
         );
-        messageApi.error(
-          formatSyncErrorMessage(
-            err,
-            'Không thể đồng bộ thay đổi lên máy chủ. Vui lòng thử lại.'
-          )
-        );
+        if (res.status === 401) {
+          promptLeaderReauthOn401(currentGroup);
+        } else {
+          messageApi.error(
+            res.error || 'Không thể đồng bộ thay đổi lên máy chủ. Vui lòng thử lại.'
+          );
+        }
         return false;
       }
+      if (res.session && authSession?.groupId === targetId) {
+        setAuthSession(res.session);
+      }
+      return true;
     });
   };
 
@@ -662,6 +677,16 @@ export default function App() {
     if (type === 'error') messageApi.error(text);
     else if (type === 'warning') messageApi.warning(text);
     else messageApi.success(text);
+  };
+
+  const promptLeaderReauthOn401 = (targetGroup = activeGroup, customMsg = '') => {
+    setServerAuthGroupId(null);
+    setLoginPreselectGroup(targetGroup || activeGroup);
+    setLoginModalOpen(true);
+    messageApi.warning(
+      customMsg ||
+        'Phiên đăng nhập Leader trên máy chủ đã hết hạn. Vui lòng xác nhận lại mật khẩu Leader.'
+    );
   };
 
   const requireLeaderPermission = () => {
@@ -680,31 +705,29 @@ export default function App() {
     messageApi.info('Vui lòng xác nhận mật khẩu Leader để kích hoạt phiên gửi Telegram.');
   };
 
-  // Auth Handlers (verified against server + Firestore groupCredentials)
+  // Auth Handlers (verified authoritatively via server /api/auth/login)
   const handleLogin = async (username, password) => {
     try {
       const serverRes = await loginLeaderOnServer(username, password);
-      let result = serverRes;
-      if (!serverRes.ok && serverRes.status === 0) {
-        result = await verifyLeaderLogin(username, password);
-      }
-
-      if (!result.ok || !result.session) {
-        messageApi.error(result.error || 'Sai tên đăng nhập hoặc mật khẩu Leader.');
+      if (!serverRes.ok || !serverRes.session) {
+        messageApi.error(
+          serverRes.status === 0
+            ? serverRes.error || 'Không thể kết nối máy chủ để xác thực Leader. Vui lòng thử lại.'
+            : serverRes.error || 'Sai tên đăng nhập hoặc mật khẩu Leader.'
+        );
         return false;
       }
 
-      const matchedGroup = groups.find((g) => g.id === result.session.groupId);
-      setAuthSession(result.session);
-      setActiveGroupId(result.session.groupId);
-      if (serverRes.ok) {
-        setServerAuthGroupId(result.session.groupId);
-      } else {
-        setServerAuthGroupId(null);
-      }
-      messageApi.success(`Đã đăng nhập quyền Nhóm trưởng: ${matchedGroup?.name || result.session.displayName}`);
+      const matchedGroup = groups.find((g) => g.id === serverRes.session.groupId);
+      setAuthSession(serverRes.session);
+      setActiveGroupId(serverRes.session.groupId);
+      setServerAuthGroupId(serverRes.session.groupId);
+      messageApi.success(
+        `Đã đăng nhập quyền Nhóm trưởng: ${matchedGroup?.name || serverRes.session.displayName}`
+      );
 
       const pending = pendingTelegramActionRef.current;
+      const result = serverRes;
       if (pending && serverRes.ok && pending.groupId === result.session.groupId) {
         pendingTelegramActionRef.current = null;
         void (async () => {
@@ -852,7 +875,7 @@ export default function App() {
       return { ok: false, error: 'Bạn cần đăng nhập quyền Leader của nhóm này.' };
     }
     try {
-      const res = await changeLeaderPasswordInFirestore(
+      const res = await changeLeaderPasswordOnServer(
         activeGroup.id,
         currentPassword,
         newPassword
@@ -861,13 +884,16 @@ export default function App() {
         messageApi.success(`Đã đổi mật khẩu Leader cho ${activeGroup.name}.`);
         return { ok: true };
       }
+      if (res?.status === 401) {
+        promptLeaderReauthOn401(activeGroup);
+      }
       return { ok: false, error: res?.error || 'Không thể đổi mật khẩu.' };
     } catch {
       return { ok: false, error: 'Lỗi hệ thống khi cập nhật mật khẩu.' };
     }
   };
 
-  // Group CRUD (persisted to Firestore across all devices)
+  // Group CRUD (persisted through authenticated server gateway -> Firestore)
   const handleCreateGroup = async ({
     name,
     description,
@@ -879,8 +905,8 @@ export default function App() {
     telegramBotToken,
   }) => {
     try {
-      const taken = await isLeaderUsernameTaken(leaderUsername);
-      if (taken) {
+      const takenCheck = await checkLeaderUsernameOnServer(leaderUsername);
+      if (takenCheck.ok && takenCheck.taken) {
         messageApi.error(`Tài khoản "${leaderUsername}" đã tồn tại. Vui lòng chọn tên đăng nhập khác.`);
         return false;
       }
@@ -918,17 +944,22 @@ export default function App() {
           ...DEFAULT_SETTINGS,
           telegramEnabled: Boolean(telegramEnabled),
           telegramChatId: String(telegramChatId || '').trim(),
-          telegramShiftReminderEnabled: false,
         },
       };
 
-      const created = await createGroupInFirestore(newGroup, leaderPassword);
-      const serverLogin = await loginLeaderOnServer(created.leaderAccount.username, leaderPassword);
+      const created = await createGroupOnServer(newGroup, leaderPassword);
+      if (!created.ok) {
+        messageApi.error(created.error || 'Không thể tạo nhóm mới trên cơ sở dữ liệu.');
+        return false;
+      }
+
+      const resolvedGroupId = created.groupId || newId;
+      const resolvedLeader = created.leaderAccount || newGroup.leaderAccount;
       const optimisticGroup = {
-        id: newId,
+        id: resolvedGroupId,
         name,
         description,
-        leaderAccount: created.leaderAccount,
+        leaderAccount: resolvedLeader,
         members: newMembers,
         campaigns: newCampaigns,
         customFolders: [],
@@ -940,27 +971,28 @@ export default function App() {
         createdAtMs: Date.now(),
       };
       commitGroupsState((prev) =>
-        prev.some((g) => g.id === newId) ? prev : [...prev, optimisticGroup]
+        prev.some((g) => g.id === resolvedGroupId) ? prev : [...prev, optimisticGroup]
       );
-      setActiveGroupId(newId);
-      setAuthSession({
-        username: created.leaderAccount.username,
-        displayName: created.leaderAccount.displayName,
-        groupId: newId,
-      });
-      if (serverLogin.ok) {
-        setServerAuthGroupId(newId);
-        const cleanBotToken = String(telegramBotToken || '').trim();
-        if (cleanBotToken) {
-          const botRes = await saveGroupTelegramBotToken(newId, cleanBotToken);
-          if (!botRes.ok) {
-            messageApi.warning(
-              `Đã tạo nhóm, nhưng chưa lưu được Bot Token riêng: ${botRes.error}`
-            );
-          }
+      setActiveGroupId(resolvedGroupId);
+      setAuthSession(
+        created.session || {
+          username: resolvedLeader.username,
+          displayName: resolvedLeader.displayName,
+          groupId: resolvedGroupId,
+        }
+      );
+      setServerAuthGroupId(resolvedGroupId);
+
+      const cleanBotToken = String(telegramBotToken || '').trim();
+      if (cleanBotToken) {
+        const botRes = await saveGroupTelegramBotToken(resolvedGroupId, cleanBotToken);
+        if (!botRes.ok) {
+          messageApi.warning(
+            `Đã tạo nhóm, nhưng chưa lưu được Bot Token riêng: ${botRes.error}`
+          );
         }
       }
-      void refreshTelegramStatus(newId);
+      void refreshTelegramStatus(resolvedGroupId);
       return true;
     } catch {
       messageApi.error('Không thể tạo nhóm mới trên cơ sở dữ liệu.');
@@ -974,14 +1006,14 @@ export default function App() {
       if (!targetCheck) return false;
 
       if (updates.leaderAccount?.username) {
-        const taken = await isLeaderUsernameTaken(updates.leaderAccount.username, groupId);
-        if (taken) {
+        const takenCheck = await checkLeaderUsernameOnServer(updates.leaderAccount.username, groupId);
+        if (takenCheck.ok && takenCheck.taken) {
           messageApi.error(`Tài khoản "${updates.leaderAccount.username}" đã thuộc về nhóm khác.`);
           return false;
         }
       }
 
-      let resolvedNextGroup = null;
+      let updatedSession = null;
       const synced = await enqueueGroupAction(groupId, async () => {
         const existingGroup = groupsRef.current.find((g) => g.id === groupId);
         if (!existingGroup) return false;
@@ -992,40 +1024,36 @@ export default function App() {
             ? { ...(existingGroup.settings || DEFAULT_SETTINGS), ...updates.settings }
             : existingGroup.settings,
         };
-        resolvedNextGroup = nextGroup;
         commitGroupsState((prev) => prev.map((g) => (g.id === groupId ? nextGroup : g)));
-        try {
-          await updateGroupInFirestore(groupId, nextGroup, newPassword, {
-            preserveLatestMembers: true,
-            preserveLatestWorkspace: true,
-            syncLeaderCredentials: true,
-          });
-          return true;
-        } catch (err) {
+        const res = await updateGroupOnServer(groupId, nextGroup, newPassword, {
+          preserveLatestMembers: true,
+          preserveLatestWorkspace: true,
+          syncLeaderCredentials: true,
+        });
+        if (!res.ok) {
           commitGroupsState((prev) => prev.map((g) => (g.id === groupId ? existingGroup : g)));
-          messageApi.error(formatSyncErrorMessage(err, 'Không thể cập nhật thông tin nhóm.'));
+          if (res.status === 401) {
+            promptLeaderReauthOn401(existingGroup);
+          } else {
+            messageApi.error(res.error || 'Không thể cập nhật thông tin nhóm.');
+          }
           return false;
         }
+        updatedSession = res.session || null;
+        return true;
       });
 
       if (!synced) return false;
 
-      if (authSession?.groupId === groupId && updates.leaderAccount) {
+      if (authSession?.groupId === groupId && updatedSession) {
+        setAuthSession(updatedSession);
+        setServerAuthGroupId(groupId);
+      } else if (authSession?.groupId === groupId && updates.leaderAccount) {
         setAuthSession({
           username: updates.leaderAccount.username,
           displayName: updates.leaderAccount.displayName,
           groupId,
         });
-      }
-      if (authSession?.groupId === groupId && newPassword) {
-        const nextUser =
-          updates.leaderAccount?.username || resolvedNextGroup?.leaderAccount?.username;
-        if (nextUser) {
-          const serverLogin = await loginLeaderOnServer(nextUser, newPassword);
-          if (serverLogin.ok) {
-            setServerAuthGroupId(groupId);
-          }
-        }
       }
 
       const cleanBotToken = String(updates.telegramBotToken || '').trim();
@@ -1083,7 +1111,16 @@ export default function App() {
       return;
     }
     try {
-      await deleteGroupInFirestore(groupId);
+      const res = await deleteGroupOnServer(groupId);
+      if (!res.ok) {
+        if (res.status === 401) {
+          const targetGrp = groupsRef.current.find((g) => g.id === groupId) || activeGroup;
+          promptLeaderReauthOn401(targetGrp);
+        } else {
+          messageApi.error(res.error || 'Không thể xóa nhóm trên cơ sở dữ liệu.');
+        }
+        return;
+      }
       pruneGroupScopedCaches(groupId);
       setTelegramStatus((prev) => {
         if (!prev?.byGroup?.[groupId]) return prev;
@@ -1097,7 +1134,6 @@ export default function App() {
       }
       if (authSession?.groupId === groupId || serverAuthGroupId === groupId) {
         if (serverAuthGroupId === groupId) {
-          void logoutLeaderOnServer();
           setServerAuthGroupId(null);
         }
         if (authSession?.groupId === groupId) {
@@ -1203,7 +1239,15 @@ export default function App() {
     };
 
     try {
-      await addHistoryRecordInFirestore(latestGroup.id, record, overwriteHistoryId);
+      const histRes = await saveHistoryRecordOnServer(latestGroup.id, record, overwriteHistoryId);
+      if (!histRes.ok) {
+        if (histRes.status === 401) {
+          promptLeaderReauthOn401(latestGroup);
+        } else {
+          messageApi.error(histRes.error || 'Không thể lưu lịch sử lên máy chủ.');
+        }
+        return false;
+      }
       const draftSynced = await updateActiveGroup(
         (g) => applyDateDraftUpdate(g, targetDate, latestCampaigns, snapStats.matrix),
         '',
@@ -1868,20 +1912,20 @@ export default function App() {
       return enqueueGroupAction(targetGroupId, async () => {
         const latestGroup = groupsRef.current.find((g) => g.id === targetGroupId);
         if (!latestGroup) return false;
-        try {
-          await updateGroupInFirestore(targetGroupId, latestGroup, '', {
-            preserveLatestMembers: true,
-          });
-          return true;
-        } catch (err) {
-          messageApi.error(
-            formatSyncErrorMessage(
-              err,
-              'Không thể đồng bộ thay đổi lên máy chủ. Vui lòng thử lại.'
-            )
-          );
+        const res = await updateGroupOnServer(targetGroupId, latestGroup, '', {
+          preserveLatestMembers: true,
+        });
+        if (!res.ok) {
+          if (res.status === 401) {
+            promptLeaderReauthOn401(latestGroup);
+          } else {
+            messageApi.error(
+              res.error || 'Không thể đồng bộ thay đổi lên máy chủ. Vui lòng thử lại.'
+            );
+          }
           return false;
         }
+        return true;
       });
     };
 
@@ -2155,10 +2199,22 @@ export default function App() {
     );
 
     try {
+      let batchRes = null;
       await enqueueGroupAction(targetGroupId, async () => {
-        await batchUpdateGroupShiftScheduleInFirestore(targetGroupId, memberDateShiftsMap);
-        return true;
+        batchRes = await batchUpdateShiftsOnServer(targetGroupId, memberDateShiftsMap);
+        return Boolean(batchRes?.ok);
       });
+      if (!batchRes?.ok) {
+        commitGroupsState((prev) =>
+          prev.map((g) => (g.id === targetGroupId ? { ...g, members: previousMembers } : g))
+        );
+        if (batchRes?.status === 401) {
+          promptLeaderReauthOn401(activeGroup);
+        } else {
+          messageApi.error(batchRes?.error || 'Không thể đồng bộ lịch tháng lên máy chủ.');
+        }
+        return false;
+      }
       return true;
     } catch (error) {
       commitGroupsState((prev) =>
@@ -2403,7 +2459,15 @@ export default function App() {
   const handleDeleteHistory = async (historyId) => {
     if (!requireLeaderPermission()) return;
     try {
-      await deleteHistoryRecordInFirestore(activeGroup.id, historyId);
+      const res = await deleteHistoryRecordOnServer(activeGroup.id, historyId);
+      if (!res.ok) {
+        if (res.status === 401) {
+          promptLeaderReauthOn401(activeGroup);
+        } else {
+          messageApi.error(res.error || 'Không thể xóa bản lưu lịch sử.');
+        }
+        return;
+      }
       messageApi.success('Đã xóa bản lưu lịch sử.');
     } catch (err) {
       messageApi.error(formatSyncErrorMessage(err, 'Không thể xóa bản lưu lịch sử.'));
@@ -2411,6 +2475,35 @@ export default function App() {
   };
 
   // Settings & Data management
+  const handleRunCronCheck = async () => {
+    if (!activeGroup?.id || !requireLeaderPermission()) {
+      return { ok: false };
+    }
+    const res = await triggerManualCronCheck(activeGroup.id);
+    if (res.ok) {
+      setServerAuthGroupId(activeGroup.id);
+      void refreshTelegramStatus(activeGroup.id);
+      const timeSuffix = res.serverTimeVN ? ` lúc ${res.serverTimeVN} VN` : '';
+      if (res.triggeredCount > 0) {
+        messageApi.success(
+          `Đã quét ${res.checkedGroups} nhóm${timeSuffix} và gửi ${res.triggeredCount} thông báo đến hạn.`
+        );
+      } else {
+        messageApi.info(
+          `Đã quét ${res.checkedGroups} nhóm${timeSuffix}: chưa có lịch hẹn nào đến giờ cần gửi.`
+        );
+      }
+    } else if (res.status === 401) {
+      promptLeaderReauthOn401(
+        activeGroup,
+        'Vui lòng xác nhận mật khẩu Leader để chạy kiểm tra lịch gửi ngay.'
+      );
+    } else {
+      messageApi.error(res.error || 'Không thể kiểm tra lịch gửi tự động.');
+    }
+    return res;
+  };
+
   const handleUpdateSettings = async (nextSettings) => {
     if (!requireLeaderPermission()) return false;
     const ok = await updateActiveGroup(
@@ -2674,6 +2767,7 @@ export default function App() {
               onSaveTelegramBotToken={handleSaveGroupTelegramBotToken}
               onDeleteTelegramBotToken={handleDeleteGroupTelegramBotToken}
               onTestTelegram={handleTestTelegram}
+              onRunCronCheck={handleRunCronCheck}
               onResetDefaults={handleResetDefaults}
               onExportBackupJson={handleExportBackupJson}
               onNotify={notify}

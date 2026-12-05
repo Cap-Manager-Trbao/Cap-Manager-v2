@@ -613,14 +613,14 @@ export default function DistributionView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 w-full lg:w-auto">
             <Button
               type="primary"
               size="large"
               disabled={!canEdit}
               icon={<Sparkles className="w-4 h-4" />}
               onClick={onAutoDistribute}
-              className="font-semibold whitespace-nowrap"
+              className="font-semibold whitespace-nowrap flex-1 sm:flex-initial"
             >
               TỰ ĐỘNG CHIA CAP
             </Button>
@@ -1058,7 +1058,7 @@ export default function DistributionView({
         title={`Chọn nhanh offer cho ngày ${targetDateDisplay}`}
         open={dailyOffersModalOpen}
         onCancel={() => setDailyOffersModalOpen(false)}
-        width={860}
+        width="min(860px, 96vw)"
         footer={[
           <Button key="cancel" onClick={() => setDailyOffersModalOpen(false)}>
             Hủy

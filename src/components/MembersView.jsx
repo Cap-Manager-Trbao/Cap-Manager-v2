@@ -26,6 +26,8 @@ import {
   UserCheck,
   FileSpreadsheet,
   BarChart3,
+  Smartphone,
+  Table2,
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
 import MonthlyShiftSummaryPanel from './MonthlyShiftSummaryPanel.jsx';
@@ -59,6 +61,8 @@ export default function MembersView({
   const todayStr = getTodayDateString();
   const [leaderSubView, setLeaderSubView] = useState('schedule');
   const [scheduleStartDate, setScheduleStartDate] = useState(todayStr);
+  const [mobileSelectedDate, setMobileSelectedDate] = useState(todayStr);
+  const [mobileScheduleLayout, setMobileScheduleLayout] = useState('cards'); // 'cards' | 'table'
   const [modalOpen, setModalOpen] = useState(false);
   const [savingMember, setSavingMember] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -185,6 +189,16 @@ export default function MembersView({
   const visibleDates = getDateRange(scheduleStartDate, 6);
   const tomorrowStr = addDaysToIso(todayStr, 1);
   const selectedViewerMember = members.find((m) => m.id === selectedViewerMemberId) || null;
+  const activeMobileDate = visibleDates.includes(mobileSelectedDate)
+    ? mobileSelectedDate
+    : visibleDates[0] || todayStr;
+  const activeMobileDateMeta = formatCalendarDateHeader(activeMobileDate);
+  const mobileOrderedMembers = !canEdit && selectedViewerMemberId
+    ? [
+        ...members.filter((m) => m.id === selectedViewerMemberId),
+        ...members.filter((m) => m.id !== selectedViewerMemberId),
+      ]
+    : members;
 
   const scheduleColumns = [
     {
@@ -439,7 +453,7 @@ export default function MembersView({
   const activeCount = members.filter((m) => m.active !== false).length;
 
   const scheduleTableCard = (
-    <section className="cap-card p-4 sm:p-5 flex flex-col gap-4">
+    <section className="cap-card p-4 sm:p-5 flex flex-col gap-4 min-w-0 w-full">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-tabular">
@@ -460,7 +474,7 @@ export default function MembersView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full lg:shrink-0">
           <DatePicker
             picker="month"
             size="middle"
@@ -499,19 +513,174 @@ export default function MembersView({
         </div>
       </div>
 
-      <Table
-        dataSource={members}
-        columns={scheduleColumns}
-        rowKey="id"
-        pagination={false}
-        size="middle"
-        bordered
-        rowClassName={(mem) =>
-          !canEdit && mem.id === selectedViewerMemberId ? 'bg-blue-50/75 dark:bg-blue-950/35' : ''
-        }
-        scroll={{ x: Math.max(960, 227 + visibleDates.length * 158) }}
-        locale={{ emptyText: 'Chưa có thành viên nào trong nhóm.' }}
-      />
+      {/* Mobile View Switcher (< md only) */}
+      <div className="flex md:hidden items-center justify-between gap-2">
+        <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Hiển thị trên điện thoại:</span>
+        <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+          <button
+            type="button"
+            onClick={() => setMobileScheduleLayout('cards')}
+            aria-pressed={mobileScheduleLayout === 'cards'}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+              mobileScheduleLayout === 'cards'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+            Thẻ gọn
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileScheduleLayout('table')}
+            aria-pressed={mobileScheduleLayout === 'table'}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+              mobileScheduleLayout === 'table'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
+            Bảng đầy đủ
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile Compact Shift Cards (< md when mobileScheduleLayout === 'cards') */}
+      {mobileScheduleLayout === 'cards' && (
+        <div className="flex flex-col gap-3 md:hidden" data-testid="members-mobile-cards">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
+            {visibleDates.map((d) => {
+              const { shortDate, weekday } = formatCalendarDateHeader(d);
+              const isSelected = d === activeMobileDate;
+              const isToday = d === todayStr;
+              const isTomorrow = d === tomorrowStr;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setMobileSelectedDate(d)}
+                  aria-pressed={isSelected}
+                  className={`shrink-0 px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer min-h-[44px] ${
+                    isSelected
+                      ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs'
+                      : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <div className="text-xs font-bold font-tabular whitespace-nowrap">
+                    {shortDate}
+                    {isToday ? ' (Nay)' : isTomorrow ? ' (Mai)' : ''}
+                  </div>
+                  <div className={`text-[10px] whitespace-nowrap ${isSelected ? 'text-blue-100' : 'text-slate-400 dark:text-slate-500'}`}>
+                    {weekday}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            {mobileOrderedMembers.map((mem) => {
+              const selectedShifts = getMemberShiftsOnDate(mem, activeMobileDate);
+              const isPast = activeMobileDate < todayStr;
+              const isSelfViewer = !canEdit && mem.id === selectedViewerMemberId;
+              const isRowEditable = canEdit || (isSelfViewer && !isPast);
+
+              return (
+                <div
+                  key={mem.id}
+                  className={`p-3 rounded-xl border transition-colors ${
+                    isSelfViewer
+                      ? 'bg-blue-50/70 dark:bg-blue-950/35 border-blue-200 dark:border-blue-800'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700/80'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <div className="min-w-0">
+                      <div className={`text-sm font-semibold truncate ${isSelfViewer ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-slate-900 dark:text-slate-100'}`}>
+                        {mem.name}
+                        {isSelfViewer && <span className="ml-1.5 text-xs font-bold">(Tôi)</span>}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {mem.isLeader ? 'Nhóm trưởng' : mem.isNew ? 'TV mới' : 'Thành viên'}
+                        {mem.active === false ? ' · Nghỉ' : ''}
+                        {' · '}
+                        {activeMobileDateMeta.shortDate}
+                      </div>
+                    </div>
+                    {!isRowEditable && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
+                        <Lock className="w-3 h-3" aria-hidden="true" />
+                        Chỉ xem
+                      </span>
+                    )}
+                  </div>
+
+                  {isRowEditable ? (
+                    <div className="grid grid-cols-3 gap-2">
+                      {SHIFTS.map((shift) => {
+                        const active = selectedShifts.includes(shift.id);
+                        return (
+                          <button
+                            key={shift.id}
+                            type="button"
+                            onClick={() => handleToggleDateShift(mem, activeMobileDate, shift.id)}
+                            aria-pressed={active}
+                            className={`min-h-[44px] px-2 py-1.5 rounded-lg border text-center transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs'
+                                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            <div className="text-xs font-bold font-tabular">{shift.label}</div>
+                            <div className={`text-[10px] font-tabular ${active ? 'text-blue-100' : 'text-slate-400 dark:text-slate-500'}`}>
+                              {shift.timeRange}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedShifts.length > 0 ? (
+                        selectedShifts.map((shiftId) => {
+                          const info = SHIFTS.find((s) => s.id === shiftId);
+                          return (
+                            <span
+                              key={shiftId}
+                              className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium font-tabular"
+                            >
+                              {info?.shortLabel || shiftId}
+                            </span>
+                          );
+                        })
+                      ) : (
+                        <span className="text-xs font-medium text-slate-400 dark:text-slate-500">Nghỉ ngày này</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className={mobileScheduleLayout === 'cards' ? 'hidden md:block' : 'block'}>
+        <Table
+          dataSource={members}
+          columns={scheduleColumns}
+          rowKey="id"
+          pagination={false}
+          size="middle"
+          bordered
+          rowClassName={(mem) =>
+            !canEdit && mem.id === selectedViewerMemberId ? 'bg-blue-50/75 dark:bg-blue-950/35' : ''
+          }
+          scroll={{ x: Math.max(960, 227 + visibleDates.length * 158) }}
+          locale={{ emptyText: 'Chưa có thành viên nào trong nhóm.' }}
+        />
+      </div>
 
       {!canEdit && (
         <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1">
@@ -536,11 +705,11 @@ export default function MembersView({
                 Chọn đúng tên của bạn ở bên dưới để tự bật/tắt ca làm từ hôm nay cho các ngày sắp tới.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full sm:shrink-0">
               <div
                 role="tablist"
                 aria-label="Chế độ xem ca làm"
-                className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700"
+                className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 max-w-full overflow-x-auto"
               >
                 <button
                   type="button"
@@ -647,11 +816,11 @@ export default function MembersView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
           <div
             role="tablist"
             aria-label="Chế độ xem thành viên và ca làm"
-            className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700"
+            className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 overflow-x-auto max-w-full"
           >
             <button
               type="button"

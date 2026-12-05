@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="CAP Manager Icon">
+  <defs>
+    <linearGradient id="capBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1528" />
+      <stop offset="100%" stop-color="#13223D" />
+    </linearGradient>
+    <linearGradient id="capAccent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#2563EB" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#capBg)" />
+  <rect x="28" y="28" width="456" height="456" rx="92" fill="none" stroke="#1E3A5F" stroke-width="6" />
+  <!-- Balanced grid bars representing CAP distribution -->
+  <rect x="112" y="132" width="128" height="44" rx="14" fill="url(#capAccent)" />
+  <rect x="260" y="132" width="140" height="44" rx="14" fill="#60A5FA" opacity="0.9" />
+
+  <rect x="112" y="206" width="184" height="44" rx="14" fill="#F8FAFC" />
+  <rect x="316" y="206" width="84" height="44" rx="14" fill="url(#capAccent)" />
+
+  <rect x="112" y="280" width="96" height="44" rx="14" fill="#60A5FA" opacity="0.85" />
+  <rect x="228" y="280" width="172" height="44" rx="14" fill="#F8FAFC" />
+
+  <!-- Bottom completion badge strip -->
+  <rect x="112" y="352" width="160" height="32" rx="12" fill="#1E3A5F" />
+  <circle cx="364" cy="364" r="38" fill="#10B981" />
+  <path d="M346 364 L359 377 L384 350" fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
