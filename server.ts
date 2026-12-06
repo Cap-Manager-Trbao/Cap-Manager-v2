@@ -32,6 +32,7 @@ import {
   buildGroupFirestorePayloadWithTimestamp,
   buildHistoryRecordPayloadWithTimestamp,
   sanitizeId,
+  sanitizeSettings,
   sanitizeUsername,
 } from './src/utils/groupSanitizers.js';
 import {
@@ -39,6 +40,7 @@ import {
   assertLeaderSessionForGroup,
   buildMergedGroupUpdatePayload,
   isValidFirestoreId,
+  resolvePublicAppUrlForSync,
 } from './src/server/leaderHelpers.ts';
 import {
   isValidTelegramBotToken,
@@ -2009,8 +2011,28 @@ async function startServer(): Promise<void> {
     }
 
     const groupId = sanitizeId(groupObj.id, 'group');
+    let inheritedPublicAppUrl = '';
+    if (groupId !== 'group-1') {
+      try {
+        const groupOneSnap = await getDoc(doc(db, 'groups', 'group-1'));
+        if (groupOneSnap.exists()) {
+          const g1Url = groupOneSnap.data()?.settings?.publicAppUrl;
+          if (typeof g1Url === 'string' && g1Url.trim()) {
+            inheritedPublicAppUrl = g1Url.trim();
+          }
+        }
+      } catch {
+        // fallback to default if group-1 read fails
+      }
+    }
     const groupPayload = buildGroupFirestorePayloadWithTimestamp(
-      { ...groupObj, id: groupId },
+      {
+        ...groupObj,
+        id: groupId,
+        settings: inheritedPublicAppUrl
+          ? { ...(groupObj.settings || {}), publicAppUrl: inheritedPublicAppUrl }
+          : groupObj.settings,
+      },
       true,
       serverTimestamp()
     );
@@ -2179,6 +2201,58 @@ async function startServer(): Promise<void> {
       }
       console.error('[API /api/leader/groups PATCH] Error:', err);
       res.status(500).json({ ok: false, error: 'Không thể đồng bộ thay đổi lên máy chủ.' });
+    }
+  });
+
+  app.post('/api/leader/public-app-url/sync', async (req: Request, res: Response) => {
+    const session = getAuthenticatedSession(req);
+    if (!session) {
+      res.status(401).json({
+        ok: false,
+        error: 'Phiên đăng nhập Leader trên máy chủ chưa kích hoạt hoặc đã hết hạn. Vui lòng đăng nhập lại Leader.',
+      });
+      return;
+    }
+    if (session.groupId !== 'group-1') {
+      res.status(403).json({
+        ok: false,
+        error: 'Chỉ Leader Nhóm 1 mới có quyền chỉnh sửa và đồng bộ link web công khai cho các nhóm.',
+      });
+      return;
+    }
+    if (!checkRateLimit('leader-sync-public-url', 20, 60_000)) {
+      res.status(429).json({ ok: false, error: 'Thao tác đồng bộ quá nhanh. Vui lòng đợi ít giây.' });
+      return;
+    }
+
+    const resolved = resolvePublicAppUrlForSync(req.body?.publicAppUrl);
+    if (!resolved.ok) {
+      res.status(400).json({ ok: false, error: resolved.error });
+      return;
+    }
+
+    try {
+      const groupsSnap = await getDocs(collection(db, 'groups'));
+      const batch = writeBatch(db);
+      let updatedCount = 0;
+      groupsSnap.docs.forEach((d) => {
+        const data = d.data() as Record<string, any>;
+        const nextSettings = sanitizeSettings({
+          ...(data.settings || {}),
+          publicAppUrl: resolved.url,
+        });
+        batch.update(doc(db, 'groups', d.id), {
+          settings: nextSettings,
+          updatedAt: serverTimestamp(),
+        });
+        updatedCount += 1;
+      });
+      await batch.commit();
+      invalidateTelegramStatusCache();
+      res.json({ ok: true, publicAppUrl: resolved.url, updatedCount });
+    } catch (err) {
+      console.error('[API /api/leader/public-app-url/sync POST] Error:', err);
+      res.status(500).json({ ok: false, error: 'Không thể đồng bộ link web công khai sang các nhóm.' });
     }
   });
 

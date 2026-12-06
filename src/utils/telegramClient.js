@@ -544,3 +544,30 @@ export async function batchUpdateShiftsOnServer(groupId, memberDateShiftsMap) {
   }
 }
 
+export async function syncPublicAppUrlOnServer(publicAppUrl) {
+  try {
+    const res = await fetchWithColdStartRetry('/api/leader/public-app-url/sync', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: buildHeaders(),
+      body: JSON.stringify({ publicAppUrl }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      publicAppUrl: data?.publicAppUrl || '',
+      updatedCount: Number(data?.updatedCount) || 0,
+      error: data?.error || '',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      publicAppUrl: '',
+      updatedCount: 0,
+      error: 'Không thể kết nối máy chủ để đồng bộ link web công khai.',
+    };
+  }
+}
+

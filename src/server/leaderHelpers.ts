@@ -11,9 +11,37 @@ import {
   sanitizeShiftSchedule,
 } from '../utils/groupSanitizers.js';
 import { sanitizeCustomFolders } from '../utils/offerGrouping.js';
+import {
+  DEFAULT_PUBLIC_APP_URL,
+  isPrivateAiStudioUrl,
+  sanitizePublicAppUrl,
+} from '../utils/telegramMessages.js';
 
 export function isValidFirestoreId(raw: unknown): boolean {
   return typeof raw === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(raw.trim());
+}
+
+export function resolvePublicAppUrlForSync(
+  rawUrl: unknown
+): { ok: true; url: string } | { ok: false; error: string } {
+  const rawStr = String(rawUrl ?? '').trim();
+  if (!rawStr) {
+    return { ok: true, url: DEFAULT_PUBLIC_APP_URL };
+  }
+  if (/aistudio\.google\.com/i.test(rawStr)) {
+    return {
+      ok: false,
+      error: `Không thể dùng link aistudio.google.com vì chỉ chủ tài khoản mới mở được (lỗi 403). Hãy dán link công khai (mặc định: ${DEFAULT_PUBLIC_APP_URL}).`,
+    };
+  }
+  const clean = sanitizePublicAppUrl(rawStr);
+  if (!clean || isPrivateAiStudioUrl(clean)) {
+    return {
+      ok: false,
+      error: `Link web chưa hợp lệ. Hãy nhập đầy đủ https://... công khai (mặc định: ${DEFAULT_PUBLIC_APP_URL}).`,
+    };
+  }
+  return { ok: true, url: clean };
 }
 
 export function assertLeaderSessionForGroup(
@@ -101,9 +129,18 @@ export function buildMergedGroupUpdatePayload({
         effectiveCampaigns,
         effectiveMembers
       );
+  const effectiveSettings =
+    cleanId === 'group-1'
+      ? payload.settings
+      : {
+          ...payload.settings,
+          publicAppUrl:
+            sanitizePublicAppUrl(latestData?.settings?.publicAppUrl) || DEFAULT_PUBLIC_APP_URL,
+        };
 
   return {
     ...payload,
+    settings: effectiveSettings,
     members: effectiveMembers,
     campaigns: effectiveCampaigns,
     customFolders: effectiveCustomFolders,

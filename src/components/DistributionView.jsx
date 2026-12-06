@@ -27,6 +27,12 @@ import {
   ListChecks,
   RefreshCw,
   Search,
+  Smartphone,
+  Table2,
+  Minus,
+  Plus,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
 import {
@@ -106,6 +112,9 @@ export default function DistributionView({
   const [dailyOfferItems, setDailyOfferItems] = useState([]);
   const [dailyOfferSearch, setDailyOfferSearch] = useState('');
   const [dailyOfferSaving, setDailyOfferSaving] = useState(false);
+  const [mobileDistLayout, setMobileDistLayout] = useState('compact'); // 'compact' | 'table'
+  const [mobileCompactGroupBy, setMobileCompactGroupBy] = useState('offer'); // 'offer' | 'member'
+  const [expandedMobileKeys, setExpandedMobileKeys] = useState({});
 
   const existingSameDay = useMemo(
     () => history.find((h) => h.date === saveDate) || null,
@@ -806,16 +815,16 @@ export default function DistributionView({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full lg:shrink-0">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto lg:shrink-0">
             {canEdit && (
               <>
                 <Button
                   icon={<ListChecks className="w-4 h-4" />}
                   disabled={isPublishing}
                   onClick={handleOpenDailyOffersModal}
-                  className="whitespace-nowrap"
+                  className="whitespace-nowrap w-full sm:w-auto"
                 >
-                  Chọn offer ngày này
+                  Chọn offer ngày
                 </Button>
                 <Button
                   type="primary"
@@ -823,7 +832,7 @@ export default function DistributionView({
                   loading={isPublishing}
                   disabled={isPublishing}
                   onClick={() => onPublishDistribution && onPublishDistribution(targetDate)}
-                  className="font-semibold whitespace-nowrap"
+                  className="font-semibold whitespace-nowrap w-full sm:w-auto"
                 >
                   Lưu bảng chia CAP
                 </Button>
@@ -833,9 +842,9 @@ export default function DistributionView({
                     loading={isPublishing}
                     disabled={isPublishing}
                     onClick={onResendTelegram}
-                    className="whitespace-nowrap"
+                    className="whitespace-nowrap w-full sm:w-auto"
                   >
-                    {isTelegramDeliveredForCurrentMatrix ? 'Gửi lại Telegram' : 'Gửi lên Telegram'}
+                    {isTelegramDeliveredForCurrentMatrix ? 'Gửi lại Telegram' : 'Gửi Telegram'}
                   </Button>
                 )}
                 <Button
@@ -845,7 +854,7 @@ export default function DistributionView({
                     setSendTelegramOnSave(Boolean(settings.telegramEnabled));
                     setSaveModalOpen(true);
                   }}
-                  className="whitespace-nowrap"
+                  className="whitespace-nowrap w-full sm:w-auto"
                 >
                   Lưu kèm ghi chú
                 </Button>
@@ -856,77 +865,489 @@ export default function DistributionView({
               ghost
               icon={<FileSpreadsheet className="w-4 h-4" />}
               onClick={onExportExcel}
+              className="w-full sm:w-auto"
             >
               Xuất Excel
             </Button>
             </div>
           </div>
+
+          {/* Mobile Layout Switcher (< md only) */}
+          <div className="flex flex-wrap md:hidden items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setMobileDistLayout('compact')}
+                aria-pressed={mobileDistLayout === 'compact'}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                  mobileDistLayout === 'compact'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                Thu gọn
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileDistLayout('table')}
+                aria-pressed={mobileDistLayout === 'table'}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                  mobileDistLayout === 'table'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
+                Bảng đầy đủ
+              </button>
+            </div>
+
+            {mobileDistLayout === 'compact' && (
+              <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setMobileCompactGroupBy('offer')}
+                  aria-pressed={mobileCompactGroupBy === 'offer'}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                    mobileCompactGroupBy === 'offer'
+                      ? 'bg-[#2563EB] text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Theo Offer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileCompactGroupBy('member')}
+                  aria-pressed={mobileCompactGroupBy === 'member'}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                    mobileCompactGroupBy === 'member'
+                      ? 'bg-[#2563EB] text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Theo Thành viên
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
-        <Table
-          dataSource={sortedOffers}
-          columns={columns}
-          rowKey="id"
-          pagination={false}
-          size="small"
-          bordered
-          scroll={{ x: Math.max(990, 600 + members.length * 112) }}
-          locale={{
-            emptyText:
-              'Chưa có offer nào được chọn cho ngày này. Bấm "Chọn offer ngày này" hoặc bật offer bên Quản lý offer.',
-          }}
-          summary={() => (
-            <Table.Summary>
-              <Table.Summary.Row className="bg-[#EFF6FF] dark:bg-blue-950/50 font-semibold">
-                <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A] dark:text-slate-100">
-                  TỔNG CAP
-                </Table.Summary.Cell>
-                <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
-                  -
-                </Table.Summary.Cell>
-                <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
-                  <span className={stats.assignedTotalCap === stats.expectedTotalCap ? 'text-[#0F172A] dark:text-slate-100' : 'text-red-600 dark:text-red-400'}>
-                    {stats.assignedTotalCap}
-                  </span>
-                  <span className="text-slate-500 dark:text-slate-400 font-normal"> / {stats.expectedTotalCap}</span>
-                </Table.Summary.Cell>
-                <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500 dark:text-slate-400">
-                  -
-                </Table.Summary.Cell>
-                {members.map((mem, idx) => {
-                  const mStat = stats.memberTotalsMap[mem.id];
+        {/* Mobile Compact View (< md when mobileDistLayout === 'compact') */}
+        {mobileDistLayout === 'compact' && (
+          <div className="flex flex-col gap-3 md:hidden" data-testid="distribution-mobile-compact">
+            {/* Compact Totals Banner */}
+            <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-center font-tabular">
+              <div>
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">Tổng CAP</div>
+                <div
+                  className={`text-sm font-bold ${
+                    stats.assignedTotalCap === stats.expectedTotalCap
+                      ? 'text-slate-900 dark:text-slate-100'
+                      : 'text-red-600 dark:text-red-400'
+                  }`}
+                >
+                  {stats.assignedTotalCap}/{stats.expectedTotalCap}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">Tổng điểm</div>
+                <div className="text-sm font-bold text-[#2563EB] dark:text-blue-400">
+                  {stats.assignedTotalPoints.toLocaleString('vi-VN')} pt
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">Độ lệch</div>
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
+                  {stats.capSpread} CAP · {stats.pointSpread} pt
+                </div>
+              </div>
+            </div>
+
+            {sortedOffers.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                Chưa có offer nào được chọn cho ngày này.
+              </div>
+            ) : mobileCompactGroupBy === 'offer' ? (
+              <div className="flex flex-col gap-2.5">
+                {sortedOffers.map((offer) => {
+                  const val = validationByCampId[offer.id];
+                  const isOk = val && val.status === 'valid';
+                  const openHour = getOfferOpenHour(offer);
+                  const eligMeta = offerEligibilityMap.get(offer.id);
+                  const isExpanded = expandedMobileKeys[`offer-${offer.id}`] ?? true;
+
+                  const visibleMembers = members.filter((mem) => {
+                    const cellVal = matrix[offer.id]?.[mem.id] ?? 0;
+                    const isLocked = Boolean(lockedCells?.[offer.id]?.[mem.id]);
+                    const isBaseEligible =
+                      mem.active !== false && Boolean(eligMeta?.baseEligibleIds.has(mem.id));
+                    return canEdit ? isBaseEligible || cellVal > 0 || isLocked : cellVal > 0;
+                  });
+
                   return (
-                    <Table.Summary.Cell key={mem.id} index={5 + idx} align="center" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
-                      {mStat ? mStat.totalCap : 0}
-                    </Table.Summary.Cell>
+                    <div
+                      key={offer.id}
+                      className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedMobileKeys((prev) => ({
+                            ...prev,
+                            [`offer-${offer.id}`]: !isExpanded,
+                          }))
+                        }
+                        className="w-full p-3 text-left flex items-start justify-between gap-2 bg-slate-50/70 dark:bg-slate-800/50 cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="font-tabular font-bold text-sm text-slate-900 dark:text-slate-100">
+                              {offer.code}
+                            </span>
+                            <span className="text-[11px] font-tabular text-slate-500 dark:text-slate-400">
+                              Mở: {openHour} · CAP: {offer.capHour || '-'} · {offer.pointsPerCap} pt
+                            </span>
+                          </div>
+                          <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5 line-clamp-1">
+                            {offer.name}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="text-right font-tabular">
+                            <div
+                              className={`text-sm font-bold ${
+                                isOk ? 'text-slate-900 dark:text-slate-100' : 'text-red-600 dark:text-red-400'
+                              }`}
+                            >
+                              {val ? val.assignedCap : 0}/{offer.totalCap}
+                            </div>
+                            {!isOk && val && (
+                              <div className="text-[10px] font-semibold text-red-600 dark:text-red-400">
+                                {val.diff > 0 ? `+${val.diff}` : val.diff}
+                              </div>
+                            )}
+                          </div>
+                          {isExpanded ? (
+                            <ChevronUp className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                          )}
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="p-2.5 divide-y divide-slate-100 dark:divide-slate-800">
+                          {visibleMembers.length === 0 ? (
+                            <div className="py-2 text-center text-xs text-slate-400 dark:text-slate-500">
+                              Chưa chia CAP cho thành viên nào.
+                            </div>
+                          ) : (
+                            visibleMembers.map((mem) => {
+                              const cellVal = matrix[offer.id]?.[mem.id] ?? 0;
+                              const isLocked = Boolean(lockedCells?.[offer.id]?.[mem.id]);
+                              const shiftMeta = memberShiftMap.get(mem.id);
+                              const isShiftAutoExcluded = Boolean(eligMeta?.autoExcludedMemberIds.has(mem.id));
+
+                              return (
+                                <div
+                                  key={mem.id}
+                                  className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                      {mem.name}
+                                      {mem.isNew ? (
+                                        <span className="text-[10px] font-normal text-amber-600 dark:text-amber-400 ml-1">
+                                          (Mới)
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    <div className="text-[10px] text-slate-400 dark:text-slate-500 font-tabular truncate">
+                                      {todayLabel}: {formatShiftShort(shiftMeta?.eff?.todayShifts)} · {nextDayLabel}:{' '}
+                                      {shiftMeta?.hasNextCa1 ? 'Ca1' : formatShiftShort(shiftMeta?.eff?.nextDayShifts)}
+                                      {isShiftAutoExcluded && cellVal === 0 ? ' · Nghỉ ca hợp lệ' : ''}
+                                    </div>
+                                  </div>
+
+                                  {canEdit ? (
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        aria-label={`Giảm CAP ${mem.name}`}
+                                        onClick={() => onCellChange(offer.id, mem.id, Math.max(0, cellVal - 1))}
+                                        className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
+                                      >
+                                        <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                                      </button>
+                                      <span
+                                        className={`w-7 text-center text-sm font-bold font-tabular ${
+                                          cellVal > 0
+                                            ? 'text-[#1D4ED8] dark:text-blue-400'
+                                            : 'text-slate-400 dark:text-slate-500'
+                                        }`}
+                                      >
+                                        {cellVal}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        aria-label={`Tăng CAP ${mem.name}`}
+                                        onClick={() => onCellChange(offer.id, mem.id, cellVal + 1)}
+                                        className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => onToggleLockCell && onToggleLockCell(offer.id, mem.id)}
+                                        aria-pressed={isLocked}
+                                        aria-label={`${isLocked ? 'Mở khóa' : 'Ghim'} CAP của ${mem.name}`}
+                                        className={`w-7 h-7 rounded-md border flex items-center justify-center cursor-pointer ${
+                                          isLocked
+                                            ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-400'
+                                            : 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
+                                        }`}
+                                      >
+                                        {isLocked ? (
+                                          <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                                        ) : (
+                                          <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                                        )}
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <span className="font-tabular text-sm font-bold text-[#1D4ED8] dark:text-blue-400 shrink-0">
+                                      {cellVal} CAP
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
-              </Table.Summary.Row>
-              <Table.Summary.Row className="bg-slate-50 dark:bg-slate-800/80 font-semibold">
-                <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700 dark:text-slate-200">
-                  TỔNG ĐIỂM
-                </Table.Summary.Cell>
-                <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
-                  -
-                </Table.Summary.Cell>
-                <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
-                  {stats.assignedTotalPoints.toLocaleString('vi-VN')} point
-                </Table.Summary.Cell>
-                <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500 dark:text-slate-400">
-                  -
-                </Table.Summary.Cell>
-                {members.map((mem, idx) => {
-                  const mStat = stats.memberTotalsMap[mem.id];
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2.5">
+                {members.map((mem) => {
+                  const mStat = stats.memberTotalsMap[mem.id] || { totalCap: 0, totalPoints: 0 };
+                  const shiftMeta = memberShiftMap.get(mem.id);
+                  const isExpanded = Boolean(expandedMobileKeys[`mem-${mem.id}`]);
+                  const memberOffers = sortedOffers.filter((offer) => {
+                    const cellVal = matrix[offer.id]?.[mem.id] ?? 0;
+                    const isLocked = Boolean(lockedCells?.[offer.id]?.[mem.id]);
+                    const eligMeta = offerEligibilityMap.get(offer.id);
+                    const isBaseEligible =
+                      mem.active !== false && Boolean(eligMeta?.baseEligibleIds.has(mem.id));
+                    return canEdit ? isBaseEligible || cellVal > 0 || isLocked : cellVal > 0;
+                  });
+
                   return (
-                    <Table.Summary.Cell key={mem.id} index={5 + idx} align="center" className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
-                      {(mStat ? mStat.totalPoints : 0).toLocaleString('vi-VN')} point
-                    </Table.Summary.Cell>
+                    <div
+                      key={mem.id}
+                      className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedMobileKeys((prev) => ({
+                            ...prev,
+                            [`mem-${mem.id}`]: !isExpanded,
+                          }))
+                        }
+                        className="w-full p-3 text-left flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-800/50 cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {mem.name}
+                            {mem.isNew ? (
+                              <span className="text-[11px] font-normal text-amber-600 dark:text-amber-400 ml-1">
+                                (Mới)
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-tabular truncate mt-0.5">
+                            {todayLabel}: {formatShiftShort(shiftMeta?.eff?.todayShifts)} · {nextDayLabel}:{' '}
+                            {shiftMeta?.hasNextCa1 ? 'Ca1' : formatShiftShort(shiftMeta?.eff?.nextDayShifts)}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-right font-tabular">
+                            <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                              {mStat.totalCap} CAP
+                            </div>
+                            <div className="text-[11px] font-semibold text-[#2563EB] dark:text-blue-400">
+                              {mStat.totalPoints.toLocaleString('vi-VN')} pt
+                            </div>
+                          </div>
+                          {isExpanded ? (
+                            <ChevronUp className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                          )}
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="p-2.5 divide-y divide-slate-100 dark:divide-slate-800">
+                          {memberOffers.length === 0 ? (
+                            <div className="py-2 text-center text-xs text-slate-400 dark:text-slate-500">
+                              Không có offer khả dụng cho thành viên này.
+                            </div>
+                          ) : (
+                            memberOffers.map((offer) => {
+                              const cellVal = matrix[offer.id]?.[mem.id] ?? 0;
+                              const isLocked = Boolean(lockedCells?.[offer.id]?.[mem.id]);
+                              return (
+                                <div
+                                  key={offer.id}
+                                  className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 font-tabular truncate">
+                                      {offer.code} · {offer.capHour || '-'} ({offer.pointsPerCap} pt)
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                      {offer.name}
+                                    </div>
+                                  </div>
+
+                                  {canEdit ? (
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        aria-label={`Giảm CAP ${offer.code}`}
+                                        onClick={() => onCellChange(offer.id, mem.id, Math.max(0, cellVal - 1))}
+                                        className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
+                                      >
+                                        <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                                      </button>
+                                      <span
+                                        className={`w-7 text-center text-sm font-bold font-tabular ${
+                                          cellVal > 0
+                                            ? 'text-[#1D4ED8] dark:text-blue-400'
+                                            : 'text-slate-400 dark:text-slate-500'
+                                        }`}
+                                      >
+                                        {cellVal}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        aria-label={`Tăng CAP ${offer.code}`}
+                                        onClick={() => onCellChange(offer.id, mem.id, cellVal + 1)}
+                                        className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => onToggleLockCell && onToggleLockCell(offer.id, mem.id)}
+                                        aria-pressed={isLocked}
+                                        aria-label={`${isLocked ? 'Mở khóa' : 'Ghim'} CAP ${offer.code}`}
+                                        className={`w-7 h-7 rounded-md border flex items-center justify-center cursor-pointer ${
+                                          isLocked
+                                            ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-400'
+                                            : 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
+                                        }`}
+                                      >
+                                        {isLocked ? (
+                                          <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                                        ) : (
+                                          <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                                        )}
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <span className="font-tabular text-sm font-bold text-[#1D4ED8] dark:text-blue-400 shrink-0">
+                                      {cellVal} CAP
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
-              </Table.Summary.Row>
-            </Table.Summary>
-          )}
-        />
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className={mobileDistLayout === 'compact' ? 'hidden md:block' : 'block'}>
+          <Table
+            dataSource={sortedOffers}
+            columns={columns}
+            rowKey="id"
+            pagination={false}
+            size="small"
+            bordered
+            scroll={{ x: Math.max(990, 600 + members.length * 112) }}
+            locale={{
+              emptyText:
+                'Chưa có offer nào được chọn cho ngày này. Bấm "Chọn offer ngày này" hoặc bật offer bên Quản lý offer.',
+            }}
+            summary={() => (
+              <Table.Summary>
+                <Table.Summary.Row className="bg-[#EFF6FF] dark:bg-blue-950/50 font-semibold">
+                  <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A] dark:text-slate-100">
+                    TỔNG CAP
+                  </Table.Summary.Cell>
+                  <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
+                    -
+                  </Table.Summary.Cell>
+                  <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
+                    <span className={stats.assignedTotalCap === stats.expectedTotalCap ? 'text-[#0F172A] dark:text-slate-100' : 'text-red-600 dark:text-red-400'}>
+                      {stats.assignedTotalCap}
+                    </span>
+                    <span className="text-slate-500 dark:text-slate-400 font-normal"> / {stats.expectedTotalCap}</span>
+                  </Table.Summary.Cell>
+                  <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500 dark:text-slate-400">
+                    -
+                  </Table.Summary.Cell>
+                  {members.map((mem, idx) => {
+                    const mStat = stats.memberTotalsMap[mem.id];
+                    return (
+                      <Table.Summary.Cell key={mem.id} index={5 + idx} align="center" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
+                        {mStat ? mStat.totalCap : 0}
+                      </Table.Summary.Cell>
+                    );
+                  })}
+                </Table.Summary.Row>
+                <Table.Summary.Row className="bg-slate-50 dark:bg-slate-800/80 font-semibold">
+                  <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700 dark:text-slate-200">
+                    TỔNG ĐIỂM
+                  </Table.Summary.Cell>
+                  <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
+                    -
+                  </Table.Summary.Cell>
+                  <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
+                    {stats.assignedTotalPoints.toLocaleString('vi-VN')} point
+                  </Table.Summary.Cell>
+                  <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500 dark:text-slate-400">
+                    -
+                  </Table.Summary.Cell>
+                  {members.map((mem, idx) => {
+                    const mStat = stats.memberTotalsMap[mem.id];
+                    return (
+                      <Table.Summary.Cell key={mem.id} index={5 + idx} align="center" className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
+                        {(mStat ? mStat.totalPoints : 0).toLocaleString('vi-VN')} point
+                      </Table.Summary.Cell>
+                    );
+                  })}
+                </Table.Summary.Row>
+              </Table.Summary>
+            )}
+          />
+        </div>
       </section>
 
       {/* Save History Modal */}

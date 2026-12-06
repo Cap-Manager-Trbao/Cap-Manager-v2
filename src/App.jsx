@@ -79,6 +79,7 @@ import {
   sendTelegramNotification,
   sendTelegramPhoto,
   sendTelegramTestMessage,
+  syncPublicAppUrlOnServer,
   triggerManualCronCheck,
   updateGroupOnServer,
 } from './utils/telegramClient.js';
@@ -2517,6 +2518,35 @@ export default function App() {
     return ok;
   };
 
+  const handleSyncPublicAppUrl = async (nextPublicAppUrl) => {
+    if (!requireLeaderPermission()) return false;
+    if (activeGroup?.id !== 'group-1') {
+      messageApi.error('Chỉ Leader Nhóm 1 mới có quyền chỉnh sửa và đồng bộ link web công khai.');
+      return false;
+    }
+    const res = await syncPublicAppUrlOnServer(nextPublicAppUrl);
+    if (!res.ok) {
+      if (res.status === 401) {
+        promptLeaderReauthOn401(activeGroup);
+      } else {
+        messageApi.error(res.error || 'Không thể đồng bộ link web công khai cho các nhóm.');
+      }
+      return false;
+    }
+    const syncedUrl = res.publicAppUrl || DEFAULT_PUBLIC_APP_URL;
+    commitGroupsState((prev) =>
+      prev.map((g) => ({
+        ...g,
+        settings: {
+          ...(g.settings || {}),
+          publicAppUrl: syncedUrl,
+        },
+      }))
+    );
+    void refreshTelegramStatus(activeGroup.id);
+    return res;
+  };
+
   const handleResetDefaults = async () => {
     if (!requireLeaderPermission()) return;
     await flushPendingCellEdits();
@@ -2764,6 +2794,8 @@ export default function App() {
                 ...activeGroupTelegramStatus,
               }}
               onUpdateSettings={handleUpdateSettings}
+              onSyncPublicAppUrl={handleSyncPublicAppUrl}
+              groupsCount={groups.length}
               onSaveTelegramBotToken={handleSaveGroupTelegramBotToken}
               onDeleteTelegramBotToken={handleDeleteGroupTelegramBotToken}
               onTestTelegram={handleTestTelegram}

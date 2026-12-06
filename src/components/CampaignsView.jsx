@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Button,
+  Checkbox,
   Form,
   Input,
   InputNumber,
@@ -27,6 +28,8 @@ import {
   ChevronDown,
   ChevronRight,
   LayoutList,
+  Smartphone,
+  Table2,
 } from 'lucide-react';
 import { getOfferOpenHour, sortOffersByPointsDesc } from '../utils/capAlgorithm.js';
 import {
@@ -61,6 +64,7 @@ export default function CampaignsView({
 }) {
   const [searchText, setSearchText] = useState('');
   const [viewMode, setViewMode] = useState('grouped'); // 'grouped' | 'flat'
+  const [mobileOffersLayout, setMobileOffersLayout] = useState('cards'); // 'cards' | 'table'
   const [activeFolderFilter, setActiveFolderFilter] = useState('all');
   const [expandedFolders, setExpandedFolders] = useState({});
   const [folderModalOpen, setFolderModalOpen] = useState(false);
@@ -722,37 +726,68 @@ export default function CampaignsView({
             className="w-full sm:w-80"
           />
 
-          <div
-            role="group"
-            aria-label="Chế độ hiển thị offer"
-            className="inline-flex items-center self-start sm:self-auto p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700"
-          >
-            <button
-              type="button"
-              aria-pressed={viewMode === 'grouped'}
-              onClick={() => setViewMode('grouped')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                viewMode === 'grouped'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="group"
+              aria-label="Chế độ hiển thị offer"
+              className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700"
             >
-              <FolderOpen className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
-              <span>Theo thư mục</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === 'flat'}
-              onClick={() => setViewMode('flat')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                viewMode === 'flat'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <LayoutList className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Danh sách</span>
-            </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'grouped'}
+                onClick={() => setViewMode('grouped')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  viewMode === 'grouped'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
+                <span>Theo thư mục</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'flat'}
+                onClick={() => setViewMode('flat')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  viewMode === 'flat'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <LayoutList className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Danh sách</span>
+              </button>
+            </div>
+
+            <div className="inline-flex md:hidden items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setMobileOffersLayout('cards')}
+                aria-pressed={mobileOffersLayout === 'cards'}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                  mobileOffersLayout === 'cards'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                Thu gọn
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileOffersLayout('table')}
+                aria-pressed={mobileOffersLayout === 'table'}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                  mobileOffersLayout === 'table'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
+                Bảng đầy đủ
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1019,24 +1054,149 @@ export default function CampaignsView({
                       </div>
                     ) : (
                       <div className="p-2 sm:p-3">
-                        <Table
-                          dataSource={group.offers}
-                          columns={columns}
-                          rowKey="id"
-                          rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
-                          rowSelection={
-                            canEdit
-                              ? {
-                                  selectedRowKeys,
-                                  preserveSelectedRowKeys: true,
-                                  onChange: (keys) => setSelectedRowKeys(keys),
-                                }
-                              : undefined
-                          }
-                          pagination={false}
-                          size="middle"
-                          scroll={{ x: 980 }}
-                        />
+                        {mobileOffersLayout === 'cards' && (
+                          <div className="flex flex-col gap-2 md:hidden" data-testid="offers-mobile-cards">
+                            {group.offers.map((offer) => {
+                              const isSelected = selectedRowKeys.includes(offer.id);
+                              const isVisible = !offer.hidden;
+                              const openHour = offer.openHour || getOfferOpenHour(offer);
+                              const offerPts = Number(offer.totalCap) * Number(offer.pointsPerCap);
+                              const condLabel =
+                                offer.eligibilityType === 'exclude_new'
+                                  ? 'Trừ thành viên mới'
+                                  : offer.eligibilityType === 'custom'
+                                  ? `Chỉ định (${offer.eligibleMemberIds?.length || 0} người)`
+                                  : '';
+
+                              return (
+                                <div
+                                  key={offer.id}
+                                  className={`p-3 rounded-xl border transition-colors ${
+                                    offer.hidden
+                                      ? 'bg-slate-50/80 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 opacity-70'
+                                      : isSelected
+                                      ? 'bg-blue-50/60 dark:bg-blue-950/30 border-blue-300 dark:border-blue-700'
+                                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700/80'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      {canEdit && (
+                                        <Checkbox
+                                          checked={isSelected}
+                                          aria-label={`Chọn offer ${offer.code}`}
+                                          onChange={(e) => {
+                                            if (e.target.checked) {
+                                              setSelectedRowKeys((prev) =>
+                                                prev.includes(offer.id) ? prev : [...prev, offer.id]
+                                              );
+                                            } else {
+                                              setSelectedRowKeys((prev) => prev.filter((id) => id !== offer.id));
+                                            }
+                                          }}
+                                        />
+                                      )}
+                                      <span className="font-tabular font-bold text-sm text-slate-900 dark:text-slate-100">
+                                        {offer.code}
+                                      </span>
+                                      <span className="text-[11px] text-slate-500 dark:text-slate-400 font-tabular truncate">
+                                        · Mở: {openHour} · CAP: {offer.capHour || '-'}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      {canEdit && (
+                                        <Switch
+                                          size="small"
+                                          checked={isVisible}
+                                          aria-label={`${isVisible ? 'Ẩn' : 'Hiện'} offer ${offer.code}`}
+                                          onChange={(checked) => handleToggleHideOffer(offer, !checked)}
+                                        />
+                                      )}
+                                      <span
+                                        className={`text-[11px] font-medium ${
+                                          isVisible
+                                            ? 'text-emerald-700 dark:text-emerald-400'
+                                            : 'text-slate-400 dark:text-slate-500'
+                                        }`}
+                                      >
+                                        {isVisible ? 'Bật' : 'Ẩn'}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="py-2">
+                                    <div className="text-xs font-medium text-slate-900 dark:text-slate-100 leading-snug break-words">
+                                      {offer.name}
+                                    </div>
+                                    {condLabel && (
+                                      <div className="text-[11px] text-amber-700 dark:text-amber-400 mt-0.5">
+                                        {condLabel}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                    <div className="font-tabular text-xs">
+                                      <strong className="text-slate-900 dark:text-slate-100">{offer.totalCap} CAP</strong>
+                                      <span className="text-slate-400 dark:text-slate-500"> · {offer.pointsPerCap} pt/CAP · </span>
+                                      <strong className="text-[#2563EB] dark:text-blue-400">
+                                        {offerPts.toLocaleString('vi-VN')} pt
+                                      </strong>
+                                    </div>
+                                    {canEdit && (
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <Button
+                                          type="text"
+                                          size="small"
+                                          aria-label={`Sửa offer ${offer.code}`}
+                                          icon={<Pencil className="w-4 h-4 text-slate-600 dark:text-slate-300" />}
+                                          onClick={() => openEditModal(offer)}
+                                        />
+                                        <Popconfirm
+                                          title="Xóa offer này?"
+                                          description={`Bạn có chắc muốn xóa offer ID ${offer.code}?`}
+                                          okText="Xóa"
+                                          cancelText="Hủy"
+                                          okButtonProps={{ danger: true }}
+                                          onConfirm={() => onDeleteCampaign(offer.id)}
+                                        >
+                                          <Button
+                                            type="text"
+                                            size="small"
+                                            danger
+                                            aria-label={`Xóa offer ${offer.code}`}
+                                            icon={<Trash2 className="w-4 h-4" />}
+                                          />
+                                        </Popconfirm>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <div className={mobileOffersLayout === 'cards' ? 'hidden md:block' : 'block'}>
+                          <Table
+                            dataSource={group.offers}
+                            columns={columns}
+                            rowKey="id"
+                            rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
+                            rowSelection={
+                              canEdit
+                                ? {
+                                    selectedRowKeys,
+                                    preserveSelectedRowKeys: true,
+                                    onChange: (keys) => setSelectedRowKeys(keys),
+                                  }
+                                : undefined
+                            }
+                            pagination={false}
+                            size="middle"
+                            scroll={{ x: 980 }}
+                          />
+                        </div>
                       </div>
                     )
                   )}
@@ -1046,26 +1206,159 @@ export default function CampaignsView({
           </div>
         )
       ) : (
-        <section className="cap-card p-4">
-          <Table
-            dataSource={filteredOffers}
-            columns={flatColumns}
-            rowKey="id"
-            rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
-            rowSelection={
-              canEdit
-                ? {
-                    selectedRowKeys,
-                    preserveSelectedRowKeys: true,
-                    onChange: (keys) => setSelectedRowKeys(keys),
-                  }
-                : undefined
-            }
-            pagination={false}
-            size="middle"
-            scroll={{ x: 1080 }}
-            locale={{ emptyText: 'Chưa có offer nào. Nhấn "Thêm offer" để bắt đầu.' }}
-          />
+        <section className="cap-card p-3 sm:p-4">
+          {mobileOffersLayout === 'cards' && (
+            <div className="flex flex-col gap-2 md:hidden" data-testid="offers-mobile-flat-cards">
+              {filteredOffers.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  Chưa có offer nào. Nhấn &quot;Thêm offer&quot; để bắt đầu.
+                </div>
+              ) : (
+                filteredOffers.map((offer) => {
+                  const isSelected = selectedRowKeys.includes(offer.id);
+                  const isVisible = !offer.hidden;
+                  const openHour = offer.openHour || getOfferOpenHour(offer);
+                  const offerPts = Number(offer.totalCap) * Number(offer.pointsPerCap);
+                  const folderName = resolveOfferFolderGroup(offer);
+                  const condLabel =
+                    offer.eligibilityType === 'exclude_new'
+                      ? 'Trừ thành viên mới'
+                      : offer.eligibilityType === 'custom'
+                      ? `Chỉ định (${offer.eligibleMemberIds?.length || 0} người)`
+                      : '';
+
+                  return (
+                    <div
+                      key={offer.id}
+                      className={`p-3 rounded-xl border transition-colors ${
+                        offer.hidden
+                          ? 'bg-slate-50/80 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 opacity-70'
+                          : isSelected
+                          ? 'bg-blue-50/60 dark:bg-blue-950/30 border-blue-300 dark:border-blue-700'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700/80'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {canEdit && (
+                            <Checkbox
+                              checked={isSelected}
+                              aria-label={`Chọn offer ${offer.code}`}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedRowKeys((prev) =>
+                                    prev.includes(offer.id) ? prev : [...prev, offer.id]
+                                  );
+                                } else {
+                                  setSelectedRowKeys((prev) => prev.filter((id) => id !== offer.id));
+                                }
+                              }}
+                            />
+                          )}
+                          <span className="font-tabular font-bold text-sm text-slate-900 dark:text-slate-100">
+                            {offer.code}
+                          </span>
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-tabular truncate">
+                            · Mở: {openHour} · CAP: {offer.capHour || '-'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {canEdit && (
+                            <Switch
+                              size="small"
+                              checked={isVisible}
+                              aria-label={`${isVisible ? 'Ẩn' : 'Hiện'} offer ${offer.code}`}
+                              onChange={(checked) => handleToggleHideOffer(offer, !checked)}
+                            />
+                          )}
+                          <span
+                            className={`text-[11px] font-medium ${
+                              isVisible
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-slate-400 dark:text-slate-500'
+                            }`}
+                          >
+                            {isVisible ? 'Bật' : 'Ẩn'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="py-2">
+                        <div className="text-xs font-medium text-slate-900 dark:text-slate-100 leading-snug break-words">
+                          {offer.name}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2">
+                          <span>Thư mục: {folderName}</span>
+                          {condLabel && (
+                            <span className="text-amber-700 dark:text-amber-400">· {condLabel}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <div className="font-tabular text-xs">
+                          <strong className="text-slate-900 dark:text-slate-100">{offer.totalCap} CAP</strong>
+                          <span className="text-slate-400 dark:text-slate-500"> · {offer.pointsPerCap} pt/CAP · </span>
+                          <strong className="text-[#2563EB] dark:text-blue-400">
+                            {offerPts.toLocaleString('vi-VN')} pt
+                          </strong>
+                        </div>
+                        {canEdit && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <Button
+                              type="text"
+                              size="small"
+                              aria-label={`Sửa offer ${offer.code}`}
+                              icon={<Pencil className="w-4 h-4 text-slate-600 dark:text-slate-300" />}
+                              onClick={() => openEditModal(offer)}
+                            />
+                            <Popconfirm
+                              title="Xóa offer này?"
+                              description={`Bạn có chắc muốn xóa offer ID ${offer.code}?`}
+                              okText="Xóa"
+                              cancelText="Hủy"
+                              okButtonProps={{ danger: true }}
+                              onConfirm={() => onDeleteCampaign(offer.id)}
+                            >
+                              <Button
+                                type="text"
+                                size="small"
+                                danger
+                                aria-label={`Xóa offer ${offer.code}`}
+                                icon={<Trash2 className="w-4 h-4" />}
+                              />
+                            </Popconfirm>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          <div className={mobileOffersLayout === 'cards' ? 'hidden md:block' : 'block'}>
+            <Table
+              dataSource={filteredOffers}
+              columns={flatColumns}
+              rowKey="id"
+              rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
+              rowSelection={
+                canEdit
+                  ? {
+                      selectedRowKeys,
+                      preserveSelectedRowKeys: true,
+                      onChange: (keys) => setSelectedRowKeys(keys),
+                    }
+                  : undefined
+              }
+              pagination={false}
+              size="middle"
+              scroll={{ x: 1080 }}
+              locale={{ emptyText: 'Chưa có offer nào. Nhấn "Thêm offer" để bắt đầu.' }}
+            />
+          </div>
         </section>
       )}
 

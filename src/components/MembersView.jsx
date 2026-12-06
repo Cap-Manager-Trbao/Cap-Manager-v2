@@ -63,6 +63,7 @@ export default function MembersView({
   const [scheduleStartDate, setScheduleStartDate] = useState(todayStr);
   const [mobileSelectedDate, setMobileSelectedDate] = useState(todayStr);
   const [mobileScheduleLayout, setMobileScheduleLayout] = useState('cards'); // 'cards' | 'table'
+  const [mobileMembersLayout, setMobileMembersLayout] = useState('cards'); // 'cards' | 'table'
   const [modalOpen, setModalOpen] = useState(false);
   const [savingMember, setSavingMember] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -474,7 +475,7 @@ export default function MembersView({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full lg:shrink-0">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 min-w-0 max-w-full lg:shrink-0">
           <DatePicker
             picker="month"
             size="middle"
@@ -487,25 +488,28 @@ export default function MembersView({
               const ym = val.format('YYYY-MM');
               setScheduleStartDate(ym === todayStr.slice(0, 7) ? todayStr : `${ym}-01`);
             }}
-            className="w-32 font-tabular"
+            className="w-full sm:w-32 font-tabular"
           />
-          <Button
-            size="middle"
-            icon={<ChevronLeft className="w-4 h-4" />}
-            onClick={() => setScheduleStartDate(addDaysToIso(scheduleStartDate, -6))}
-          >
-            6 ngày trước
-          </Button>
           <Button
             size="middle"
             icon={<CalendarDays className="w-4 h-4" />}
             onClick={() => setScheduleStartDate(todayStr)}
+            className="w-full sm:w-auto"
           >
             Từ hôm nay
           </Button>
           <Button
             size="middle"
+            icon={<ChevronLeft className="w-4 h-4" />}
+            onClick={() => setScheduleStartDate(addDaysToIso(scheduleStartDate, -6))}
+            className="w-full sm:w-auto"
+          >
+            6 ngày trước
+          </Button>
+          <Button
+            size="middle"
             onClick={() => setScheduleStartDate(addDaysToIso(scheduleStartDate, 6))}
+            className="w-full sm:w-auto"
           >
             6 ngày sau
             <ChevronRight className="w-4 h-4 inline ml-0.5" />
@@ -515,7 +519,7 @@ export default function MembersView({
 
       {/* Mobile View Switcher (< md only) */}
       <div className="flex md:hidden items-center justify-between gap-2">
-        <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Hiển thị trên điện thoại:</span>
+        <span className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">Hiển thị:</span>
         <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
           <button
             type="button"
@@ -740,14 +744,16 @@ export default function MembersView({
                   <span>Tổng kết tháng</span>
                 </button>
               </div>
-              <Button
-                type="default"
-                icon={<KeyRound className="w-4 h-4" />}
-                onClick={onOpenLogin}
-                className="whitespace-nowrap shrink-0"
-              >
-                Đăng nhập Leader
-              </Button>
+              <div className="hidden sm:inline-flex">
+                <Button
+                  type="default"
+                  icon={<KeyRound className="w-4 h-4" />}
+                  onClick={onOpenLogin}
+                  className="whitespace-nowrap shrink-0"
+                >
+                  Đăng nhập Leader
+                </Button>
+              </div>
             </div>
           </div>
 
@@ -866,25 +872,27 @@ export default function MembersView({
             </button>
           </div>
 
-          <Button
-            type="default"
-            size="large"
-            icon={<FileSpreadsheet className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />}
-            onClick={() => setImportModalOpen(true)}
-            className="font-semibold whitespace-nowrap shrink-0"
-          >
-            Nhập lịch tháng (Sheets / Excel)
-          </Button>
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+            <Button
+              type="default"
+              size="middle"
+              icon={<FileSpreadsheet className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />}
+              onClick={() => setImportModalOpen(true)}
+              className="font-semibold whitespace-nowrap w-full sm:w-auto"
+            >
+              Nhập lịch tháng
+            </Button>
 
-          <Button
-            type="primary"
-            size="large"
-            icon={<UserPlus className="w-4 h-4" />}
-            onClick={openAddModal}
-            className="font-semibold whitespace-nowrap shrink-0"
-          >
-            Thêm thành viên
-          </Button>
+            <Button
+              type="primary"
+              size="middle"
+              icon={<UserPlus className="w-4 h-4" />}
+              onClick={openAddModal}
+              className="font-semibold whitespace-nowrap w-full sm:w-auto"
+            >
+              Thêm thành viên
+            </Button>
+          </div>
         </div>
       </section>
 
@@ -899,22 +907,167 @@ export default function MembersView({
           onNotify={onNotify}
         />
       ) : (
-        <section className="cap-card p-4 sm:p-5">
-          <div className="mb-3">
+        <section className="cap-card p-4 sm:p-5 flex flex-col gap-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
               Danh sách thành viên ({members.length})
             </h3>
+            <div className="inline-flex md:hidden items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setMobileMembersLayout('cards')}
+                aria-pressed={mobileMembersLayout === 'cards'}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                  mobileMembersLayout === 'cards'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                Thu gọn
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileMembersLayout('table')}
+                aria-pressed={mobileMembersLayout === 'table'}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                  mobileMembersLayout === 'table'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
+                Bảng đầy đủ
+              </button>
+            </div>
           </div>
-          <Table
-            dataSource={members}
-            columns={memberCrudColumns}
-            rowKey="id"
-            pagination={false}
-            size="middle"
-            bordered
-            scroll={{ x: 900 }}
-            locale={{ emptyText: 'Chưa có thành viên nào trong nhóm.' }}
-          />
+
+          {mobileMembersLayout === 'cards' && (
+            <div className="flex flex-col gap-2.5 md:hidden" data-testid="members-list-mobile-cards">
+              {members.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  Chưa có thành viên nào trong nhóm.
+                </div>
+              ) : (
+                members.map((m, idx) => (
+                  <div
+                    key={m.id}
+                    className={`p-3 rounded-xl border transition-colors ${
+                      m.active === false
+                        ? 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 opacity-75'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700/80'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-tabular text-xs text-slate-400 dark:text-slate-500">
+                            {idx + 1}.
+                          </span>
+                          <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {m.name}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                          {m.isLeader ? 'Nhóm trưởng' : m.isNew ? 'Thành viên mới' : 'Thành viên'}
+                          {m.telegramUsername ? ` · @${m.telegramUsername}` : ''}
+                          {m.telegramUserId ? ' · Đã liên kết Bot' : ''}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Button
+                          type="text"
+                          size="small"
+                          aria-label={`Sửa thành viên ${m.name}`}
+                          icon={<Pencil className="w-4 h-4 text-slate-600 dark:text-slate-300" />}
+                          onClick={() => openEditModal(m)}
+                        />
+                        <Popconfirm
+                          title="Xóa thành viên này?"
+                          description={`Xác nhận xóa ${m.name} khỏi ${activeGroup?.name}?`}
+                          okText="Xóa"
+                          cancelText="Hủy"
+                          okButtonProps={{ danger: true }}
+                          onConfirm={() => onDeleteMember(m.id)}
+                        >
+                          <Button
+                            type="text"
+                            size="small"
+                            danger
+                            aria-label={`Xóa thành viên ${m.name}`}
+                            icon={<Trash2 className="w-4 h-4" />}
+                          />
+                        </Popconfirm>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 pt-2.5 text-center">
+                      <div className="flex flex-col items-center gap-1">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">Nhóm trưởng</span>
+                        <Switch
+                          size="small"
+                          disabled={!canEdit}
+                          checked={Boolean(m.isLeader)}
+                          aria-label={`Đánh dấu nhóm trưởng cho ${m.name}`}
+                          onChange={(checked) => onUpdateMember({ ...m, isLeader: checked })}
+                        />
+                      </div>
+                      <div className="flex flex-col items-center gap-1">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">TV mới</span>
+                        <Switch
+                          size="small"
+                          disabled={!canEdit}
+                          checked={Boolean(m.isNew)}
+                          aria-label={`Đánh dấu thành viên mới cho ${m.name}`}
+                          onChange={(checked) => onUpdateMember({ ...m, isNew: checked })}
+                        />
+                      </div>
+                      <div className="flex flex-col items-center gap-1">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">Hoạt động</span>
+                        <Switch
+                          size="small"
+                          disabled={!canEdit}
+                          checked={m.active !== false}
+                          aria-label={`Bật tắt hoạt động cho ${m.name}`}
+                          onChange={(checked) => onUpdateMember({ ...m, active: checked })}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2.5 mt-2.5 border-t border-slate-100 dark:border-slate-800">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên CAP</span>
+                      <Select
+                        disabled={!canEdit}
+                        value={m.priority || 'normal'}
+                        size="small"
+                        className="w-36"
+                        aria-label={`Mức ưu tiên CAP cho ${m.name}`}
+                        onChange={(val) => onUpdateMember({ ...m, priority: val })}
+                        options={[
+                          { value: 'low', label: 'Thấp (-8%)' },
+                          { value: 'normal', label: 'Bình thường' },
+                          { value: 'high', label: 'Ưu tiên (+8%)' },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          <div className={mobileMembersLayout === 'cards' ? 'hidden md:block' : 'block'}>
+            <Table
+              dataSource={members}
+              columns={memberCrudColumns}
+              rowKey="id"
+              pagination={false}
+              size="middle"
+              bordered
+              scroll={{ x: 900 }}
+              locale={{ emptyText: 'Chưa có thành viên nào trong nhóm.' }}
+            />
+          </div>
         </section>
       )}
 

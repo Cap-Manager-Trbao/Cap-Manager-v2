@@ -19,6 +19,8 @@ import {
   Send,
   Bell,
   ShieldAlert,
+  Smartphone,
+  Table2,
 } from 'lucide-react';
 import { isValidTelegramChatId } from '../utils/telegramMessages.js';
 import { isValidTelegramBotToken } from '../utils/telegramBotConfig.js';
@@ -46,6 +48,7 @@ export default function GroupsView({
   const [testingTelegram, setTestingTelegram] = useState(false);
   const [deletingToken, setDeletingToken] = useState(false);
   const [editingBotTokenField, setEditingBotTokenField] = useState(false);
+  const [mobileGroupsLayout, setMobileGroupsLayout] = useState('cards');
   const [form] = Form.useForm();
 
   const openCreateModal = () => {
@@ -320,24 +323,214 @@ export default function GroupsView({
   ];
 
   return (
-    <div className="flex flex-col gap-5">
-      <section className="cap-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-col gap-4 sm:gap-5">
+      <section className="cap-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
             Quản lý Nhóm &amp; Tài khoản Leader ({groups.length} nhóm)
           </h2>
         </div>
-        <Button
-          type="primary"
-          icon={<Plus className="w-4 h-4" />}
-          onClick={openCreateModal}
-          className="font-medium"
-        >
-          Tạo nhóm mới
-        </Button>
+
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+          <div className="inline-flex md:hidden items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+            <button
+              type="button"
+              onClick={() => setMobileGroupsLayout('cards')}
+              aria-pressed={mobileGroupsLayout === 'cards'}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                mobileGroupsLayout === 'cards'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+              Thu gọn
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileGroupsLayout('table')}
+              aria-pressed={mobileGroupsLayout === 'table'}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                mobileGroupsLayout === 'table'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
+              Bảng đầy đủ
+            </button>
+          </div>
+
+          <Button
+            type="primary"
+            icon={<Plus className="w-4 h-4" />}
+            onClick={openCreateModal}
+            className="font-medium whitespace-nowrap shrink-0"
+          >
+            Tạo nhóm mới
+          </Button>
+        </div>
       </section>
 
-      <section className="cap-card p-4">
+      {mobileGroupsLayout === 'cards' && (
+        <div className="flex flex-col gap-3 md:hidden" data-testid="groups-mobile-cards">
+          {groups.map((g) => {
+            const isCurrent = g.id === activeGroupId;
+            const isThisLeader = authSession?.groupId === g.id;
+            const hasTg = Boolean(g.settings?.telegramEnabled && g.settings?.telegramChatId);
+            const botStatus = telegramStatusByGroup?.[g.id];
+            const botTag =
+              botStatus?.source === 'custom'
+                ? botStatus.botUsername
+                  ? ` · Bot @${botStatus.botUsername}`
+                  : ' · Bot riêng'
+                : botStatus?.source === 'env_group'
+                  ? ' · Bot riêng (Secrets)'
+                  : '';
+
+            return (
+              <article
+                key={g.id}
+                className={`cap-card p-4 flex flex-col gap-3 ${
+                  isCurrent ? 'ring-1 ring-blue-500/40 dark:ring-blue-400/40' : ''
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
+                        {g.name}
+                      </h3>
+                      {isCurrent && (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          Đang mở
+                        </span>
+                      )}
+                    </div>
+                    {g.description && (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
+                        {g.description}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="text-xs font-tabular text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0 text-right">
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {g.members?.length || 0}
+                    </span>{' '}
+                    TV ·{' '}
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {g.campaigns?.length || 0}
+                    </span>{' '}
+                    Offer
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Leader:{' '}
+                      <strong className="font-medium text-slate-800 dark:text-slate-200">
+                        {g.leaderAccount?.displayName || 'Leader'}
+                      </strong>
+                    </span>
+                    <span className="font-tabular text-slate-600 dark:text-slate-300">
+                      @{g.leaderAccount?.username}
+                      {isThisLeader ? (
+                        <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                          {' '}· Đang đăng nhập
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+
+                  <div
+                    className={`flex items-start gap-1.5 font-tabular ${
+                      hasTg
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    <Bell className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+                    <span className="break-all">
+                      {hasTg
+                        ? `Telegram: ${g.settings.telegramChatId}${botTag}`
+                        : `Chưa gắn Group Telegram${botTag}`}
+                    </span>
+                  </div>
+
+                  {botStatus?.decryptError && (
+                    <div className="flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Lỗi giải mã Bot Token — cần nhập lại</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                  {!isCurrent && (
+                    <Button
+                      size="middle"
+                      icon={<ArrowRightLeft className="w-3.5 h-3.5" />}
+                      onClick={() => onSelectGroup(g.id)}
+                      className="flex-1 min-w-[110px]"
+                    >
+                      Mở nhóm
+                    </Button>
+                  )}
+                  {!isThisLeader && (
+                    <Button
+                      size="middle"
+                      type="primary"
+                      ghost
+                      icon={<KeyRound className="w-3.5 h-3.5" />}
+                      onClick={() => onOpenLoginForGroup(g)}
+                      className="flex-1 min-w-[140px]"
+                    >
+                      Đăng nhập Leader
+                    </Button>
+                  )}
+                  {isThisLeader && (
+                    <Button
+                      size="middle"
+                      aria-label={`Sửa nhóm ${g.name}`}
+                      icon={<Pencil className="w-3.5 h-3.5" />}
+                      onClick={() => openEditModal(g)}
+                      className="flex-1 min-w-[96px]"
+                    >
+                      Sửa nhóm
+                    </Button>
+                  )}
+                  {groups.length > 1 && isThisLeader && (
+                    <Popconfirm
+                      title={`Xóa ${g.name}?`}
+                      description="Toàn bộ thành viên, offer và lịch sử của nhóm này sẽ bị xóa."
+                      okText="Xóa"
+                      cancelText="Hủy"
+                      okButtonProps={{ danger: true }}
+                      onConfirm={() => onDeleteGroup(g.id)}
+                    >
+                      <Button
+                        size="middle"
+                        danger
+                        aria-label={`Xóa nhóm ${g.name}`}
+                        icon={<Trash2 className="w-3.5 h-3.5" />}
+                      />
+                    </Popconfirm>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <section
+        className={`cap-card p-4 ${
+          mobileGroupsLayout === 'table' ? 'block' : 'hidden md:block'
+        }`}
+      >
         <Table
           dataSource={groups}
           columns={columns}
@@ -527,7 +720,7 @@ export default function GroupsView({
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                       <label
                         htmlFor="groups-telegram-bot-token"
                         className="block text-xs font-medium text-slate-700 dark:text-slate-300"
