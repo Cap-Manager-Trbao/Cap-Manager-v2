@@ -15,6 +15,7 @@ import {
   getOfferOpenHour,
   getOfferRuleCategory,
   isEveningOnlyOffer,
+  isOfferShiftRestricted,
   isMemberAvailableForCapCycle,
   isMemberEligibleForOfferByShift,
   parseCapHour,
@@ -757,7 +758,8 @@ test('getOfferOpenHour & getOfferRuleCategory distinguish openHour from capHour 
   assert.equal(getOfferOpenHour({ openHour: 'Cả ngày', capHour: '23h' }), 'Cả ngày');
 
   assert.equal(getOfferRuleCategory({ openHour: 'Cả ngày', capHour: '10h' }), 'all_day_morning');
-  assert.equal(getOfferRuleCategory({ openHour: 'Cả ngày', capHour: '23h' }), 'all_day_morning');
+  assert.equal(getOfferRuleCategory({ openHour: 'Cả ngày', capHour: '23h' }), 'all_day_cap23h');
+  assert.equal(isOfferShiftRestricted({ openHour: 'Cả ngày', capHour: '23h' }), true);
   assert.equal(getOfferRuleCategory({ openHour: '20h', capHour: '23h' }), 'evening_20h_cap23h');
   assert.equal(getOfferRuleCategory({ openHour: '20h', capHour: '21h30' }), 'evening_20h_other');
   assert.equal(getOfferRuleCategory({ capHour: '21h30', timeWindow: '21h30 (18h-11h)' }), 'evening_20h_other');
@@ -940,4 +942,65 @@ test('DEFAULT_SETTINGS defaults to normal leaderPriority & newMemberMode and SHI
   assert.equal(ca3?.timeRange, '19:00 – 23:00');
   assert.equal(ca3?.shortLabel, 'Ca 3 (19h–23h)');
 });
+
+test('23h CAP offers exclude members who are OFF today and only work Ca 1 tomorrow even when openHour is Cả ngày', () => {
+  const today = '2026-12-06';
+  const tomorrow = '2026-12-07';
+
+  const groupMembers = [
+    { id: 'm1', name: 'Tiến', isLeader: true, active: true, shiftSchedule: { [today]: ['ca2', 'ca3'], [tomorrow]: ['ca1', 'ca2'] } },
+    { id: 'm2', name: 'Nhị Phụng', active: true, shiftSchedule: { [today]: ['ca1', 'ca2'], [tomorrow]: ['ca1', 'ca2', 'ca3'] } },
+    { id: 'm3', name: 'Kim Anh', active: true, shiftSchedule: { [today]: ['ca1', 'ca2', 'ca3'], [tomorrow]: ['ca1', 'ca2'] } },
+    { id: 'm4', name: 'Hoài Bắc', active: true, shiftSchedule: { [today]: ['ca1', 'ca2', 'ca3'], [tomorrow]: ['ca1', 'ca2'] } },
+    { id: 'm5', name: 'Thanh Sang', active: true, shiftSchedule: { [today]: ['ca1', 'ca2', 'ca3'], [tomorrow]: ['ca1', 'ca2'] } },
+    { id: 'm6', name: 'Thủy Hiền', active: true, shiftSchedule: { [today]: [], [tomorrow]: ['ca1', 'ca3'] } },
+    { id: 'm7', name: 'Khánh Trinh', active: true, shiftSchedule: { [today]: [], [tomorrow]: ['ca1', 'ca2', 'ca3'] } },
+  ];
+
+  const offers = [
+    { id: 'o1769', code: '1769', totalCap: 6, pointsPerCap: 35, openHour: 'Cả ngày', capHour: '10h' },
+    { id: 'o1481', code: '1481', totalCap: 5, pointsPerCap: 35, openHour: 'Cả ngày', capHour: '10h' },
+    { id: 'o1706', code: '1706', totalCap: 6, pointsPerCap: 30, openHour: 'Cả ngày', capHour: '10h' },
+    { id: 'o1260', code: '1260', totalCap: 5, pointsPerCap: 25, openHour: 'Cả ngày', capHour: '23h' },
+    { id: 'o1551', code: '1551', totalCap: 5, pointsPerCap: 25, openHour: 'Cả ngày', capHour: '10h' },
+    { id: 'o1917', code: '1917', totalCap: 75, pointsPerCap: 12, openHour: 'Cả ngày', capHour: '10h' },
+    { id: 'o1752', code: '1752', totalCap: 60, pointsPerCap: 10, openHour: '20h', capHour: '23h' },
+  ];
+
+  assert.equal(isMemberEligibleForOfferByShift(groupMembers[5], offers[3], today), false);
+  assert.equal(isMemberEligibleForOfferByShift(groupMembers[6], offers[3], today), false);
+  assert.equal(isMemberEligibleForOfferByShift(groupMembers[5], offers[6], today), false);
+  assert.equal(isMemberEligibleForOfferByShift(groupMembers[1], offers[3], today), true);
+
+  const dist = autoDistributeCaps(groupMembers, offers, { ...DEFAULT_SETTINGS, useShiftMatching: true }, 99, today);
+  assert.equal(dist.ok, true);
+  assert.equal(dist.stats.isAllValid, true);
+
+  // Off today + Ca 1 tomorrow ONLY members must receive 0 CAP on ALL 23h offers
+  assert.equal(dist.matrix.o1260.m6, 0, 'Thủy Hiền (Nay: Nghỉ, Mai: Ca1) must get 0 on 23h offer 1260');
+  assert.equal(dist.matrix.o1260.m7, 0, 'Khánh Trinh (Nay: Nghỉ, Mai: Ca1) must get 0 on 23h offer 1260');
+  assert.equal(dist.matrix.o1752.m6, 0, 'Thủy Hiền (Nay: Nghỉ, Mai: Ca1) must get 0 on 23h offer 1752');
+  assert.equal(dist.matrix.o1752.m7, 0, 'Khánh Trinh (Nay: Nghỉ, Mai: Ca1) must get 0 on 23h offer 1752');
+
+  // They still receive 10h morning offers normally
+  assert.ok(dist.stats.memberTotalsMap.m6.totalCap > 0);
+  assert.ok(dist.stats.memberTotalsMap.m7.totalCap > 0);
+
+  // Conflict detector flags stale 23h assignment for Nay: Nghỉ, Mai: Ca1 even if openHour is Cả ngày
+  const staleConflict = detectDistributionShiftConflicts(
+    { o1260: { m7: 1 } },
+    offers,
+    groupMembers,
+    today,
+    true
+  );
+  assert.equal(staleConflict.hasConflicts, true);
+  assert.equal(staleConflict.nonCa3OnEvening[0].offerCode, '1260');
+
+  // Pasting a 23h offer without explicit Giờ mở defaults openHour to 20h instead of Cả ngày
+  const pasted = parseQuickPastedOffers('1260\tOffer 23h\t23h\t5\t25', []);
+  assert.equal(pasted.ok, true);
+  assert.equal(pasted.offers[0].openHour, '20h');
+});
+
 

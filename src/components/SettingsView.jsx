@@ -783,11 +783,7 @@ export default function SettingsView({
             <span className="text-xs text-amber-700 dark:text-amber-400">
               Link ais-dev-... chỉ mở được bằng tài khoản chủ app — khi lưu hệ thống sẽ tự chuyển sang ais-pre-... (mặc định dùng {DEFAULT_PUBLIC_APP_URL}).
             </span>
-          ) : (
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Mặc định dùng <code className="font-mono text-slate-700 dark:text-slate-200">{DEFAULT_PUBLIC_APP_URL}</code> cho mọi tin nhắn Telegram và nút Copy link xem CAP. Để trống rồi bấm Lưu để khôi phục mặc định.
-            </span>
-          )}
+          ) : null}
         </div>
 
         {/* Scheduled CAP Nudge & Daily Summary (Outbound-only, strict 24h VN time) */}
@@ -1040,13 +1036,11 @@ export default function SettingsView({
               </div>
             </div>
 
-            <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
-              <div>1. Gói Render Free sẽ tự ngủ sau 15 phút không có truy cập, khiến lịch gửi Telegram bị trễ hoặc lỡ giờ.</div>
-              <div>2. Đăng ký miễn phí trên <strong>UptimeRobot</strong> hoặc <strong>cron-job.org</strong>, tạo job HTTP GET gọi link trên mỗi <strong>5–10 phút</strong> để giữ server luôn thức và quét lịch đúng giờ VN.</div>
-              {telegramStatus.cronSecretConfigured && (
-                <div>3. Thay chữ <code className="font-mono text-slate-800 dark:text-slate-100">CRON_SECRET_CUA_BAN</code> (hoặc gửi header <code className="font-mono text-slate-800 dark:text-slate-100">x-cron-secret</code>) bằng giá trị CRON_SECRET đã cài trên Render.</div>
-              )}
-            </div>
+            {telegramStatus.cronSecretConfigured && (
+              <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                Thay chữ <code className="font-mono text-slate-800 dark:text-slate-100">CRON_SECRET_CUA_BAN</code> (hoặc gửi header <code className="font-mono text-slate-800 dark:text-slate-100">x-cron-secret</code>) bằng giá trị CRON_SECRET đã cài trên Render.
+              </div>
+            )}
           </div>
         </div>
 

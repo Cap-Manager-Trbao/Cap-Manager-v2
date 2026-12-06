@@ -169,7 +169,6 @@ export default function CampaignsView({
       capHour: '10h',
       totalCap: 5,
       pointsPerCap: 25,
-      timeWindow: '10h (Cả ngày)',
       eligibilityType: 'all',
       eligibleMemberIds: [],
       condition: 'Tất cả thành viên',
@@ -189,7 +188,6 @@ export default function CampaignsView({
       capHour: offer.capHour || '10h',
       totalCap: offer.totalCap,
       pointsPerCap: offer.pointsPerCap,
-      timeWindow: offer.timeWindow || 'Cả ngày',
       eligibilityType: offer.eligibilityType || 'all',
       eligibleMemberIds: offer.eligibleMemberIds || [],
       condition: offer.condition || 'Tất cả thành viên',
@@ -210,10 +208,10 @@ export default function CampaignsView({
           : values.condition?.trim() || 'Tất cả thành viên';
 
       const cleanCapHour = values.capHour?.trim() || '10h';
-      const cleanTimeWindow = values.timeWindow?.trim() || 'Cả ngày';
       const cleanOpenHour =
         values.openHour?.trim() ||
-        getOfferOpenHour({ capHour: cleanCapHour, timeWindow: cleanTimeWindow });
+        getOfferOpenHour({ capHour: cleanCapHour, timeWindow: editingOffer?.timeWindow || '' });
+      const cleanTimeWindow = editingOffer?.timeWindow?.trim() || `${cleanCapHour} (${cleanOpenHour})`;
 
       const cleanFolderGroup = sanitizeFolderGroupName(values.folderGroup);
 
@@ -1082,7 +1080,7 @@ export default function CampaignsView({
         width={600}
       >
         <Form form={form} layout="vertical" className="mt-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4">
             <Form.Item
               name="code"
               label="ID"
@@ -1091,10 +1089,12 @@ export default function CampaignsView({
               <Input placeholder="Ví dụ: 1551" />
             </Form.Item>
             <Form.Item
-              name="timeWindow"
-              label="Thời gian thực hiện"
+              name="name"
+              label="Name"
+              className="sm:col-span-2"
+              rules={[{ required: true, message: 'Vui lòng nhập Name offer' }]}
             >
-              <Input placeholder="Ví dụ: 10h (Cả ngày)" />
+              <Input placeholder="Ví dụ: 21997905 - EverydayHealth - Diabetes Snacks" />
             </Form.Item>
           </div>
 
@@ -1114,14 +1114,6 @@ export default function CampaignsView({
               <Input placeholder="Ví dụ: 10h, 21h30, 23h" />
             </Form.Item>
           </div>
-
-          <Form.Item
-            name="name"
-            label="Name"
-            rules={[{ required: true, message: 'Vui lòng nhập Name offer' }]}
-          >
-            <Input placeholder="Ví dụ: 21997905 - EverydayHealth - Diabetes Snacks" />
-          </Form.Item>
 
           <Form.Item
             name="folderGroup"

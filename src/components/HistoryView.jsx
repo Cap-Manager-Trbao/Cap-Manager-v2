@@ -211,9 +211,6 @@ export default function HistoryView({
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
             Lịch sử phân chia CAP theo ngày
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
-            Xem lại chi tiết các ngày đã chia, sao chép tóm tắt hoặc xuất Excel trực tiếp.
-          </p>
         </div>
 
         {history.length > 0 ? (

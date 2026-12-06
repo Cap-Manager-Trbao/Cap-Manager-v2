@@ -239,9 +239,6 @@ export default function MonthlyShiftSummaryPanel({
             <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
               Tổng kết ca làm tháng {summary.monthLabel} – {activeGroup?.name}
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-0">
-              Làm 3 ca: đủ Ca1 + Ca2 + Ca3 · Làm Ca1, Ca3: gồm ngày làm Ca1 + Ca3 và ngày 3 ca · Nghỉ: nghỉ cả ngày = 1, chỉ làm 1 ca = 0,5.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full md:shrink-0">

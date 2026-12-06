@@ -36,7 +36,7 @@ import {
   getMemberEffectiveShiftsForDay,
   getOfferOpenHour,
   getOfferRuleCategory,
-  isEveningOnlyOffer,
+  isOfferShiftRestricted,
   isMemberAvailableForCapCycle,
   isMemberEligibleForOfferByShift,
   sortOffersByPointsDesc,
@@ -270,7 +270,7 @@ export default function DistributionView({
         useShiftMatching: false,
       });
       const baseEligibleIds = new Set(baseEligibleList.map((m) => m.id));
-      const eveningOnly = useShift && isEveningOnlyOffer(offer);
+      const eveningOnly = useShift && isOfferShiftRestricted(offer);
       const anyEligibleHasEveningShift = eveningOnly
         ? baseEligibleList.some((m) => isMemberEligibleForOfferByShift(m, offer, targetDate))
         : false;
@@ -511,7 +511,7 @@ export default function DistributionView({
             if (isShiftAutoExcluded && !isLocked && cellVal === 0) {
               const excludedCategory = getOfferRuleCategory(offer);
               const excludedTooltip =
-                excludedCategory === 'evening_20h_cap23h'
+                excludedCategory === 'evening_20h_cap23h' || excludedCategory === 'all_day_cap23h'
                   ? 'Chỉ làm Ca 1 mai (không có Ca 2, Ca 3 hôm nay — máy tự chia 0 CAP offer 23h; vẫn mở ô để chỉnh tay nếu tăng ca)'
                   : 'Không có Ca 3 hôm nay hoặc Ca 1 mai (máy tự chia 0 CAP offer mở 20h khác 23h; vẫn mở ô để chỉnh tay nếu tăng ca)';
               return <Tooltip title={excludedTooltip}>{cellEditor}</Tooltip>;
@@ -753,9 +753,6 @@ export default function DistributionView({
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
               Bảng kết quả phân chia CAP ngày {targetDateDisplay} – {activeGroup?.name}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
-              Offer mở cả ngày / 10h chia cả 3 ca (ưu tiên Ca 1 {nextDayLabel}); mở 20h – CAP 23h chia Ca 2 &amp; Ca 3 (ưu tiên Ca 3); mở 20h khác 23h (vd 21h30) chia Ca 3 &amp; Ca 1 {nextDayLabel}. Nhóm cùng bậc giữ chênh lệch điểm trong biên 5–10 điểm.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">

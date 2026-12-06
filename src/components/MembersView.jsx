@@ -467,11 +467,11 @@ export default function MembersView({
               </span>
             ))}
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 m-0">
-            {canEdit
-              ? 'Bấm trực tiếp Ca1 / Ca2 / Ca3 tại từng ngày để cập nhật lịch làm việc cho thành viên.'
-              : 'Bấm trực tiếp Ca1 / Ca2 / Ca3 trên dòng có chữ (Tôi) để đăng ký hoặc chỉnh sửa ca từ hôm nay.'}
-          </p>
+          {!canEdit && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 m-0">
+              Bấm trực tiếp Ca1 / Ca2 / Ca3 trên dòng có chữ (Tôi) để đăng ký hoặc chỉnh sửa ca từ hôm nay.
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full lg:shrink-0">
@@ -904,9 +904,6 @@ export default function MembersView({
             <h3 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
               Danh sách thành viên ({members.length})
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
-              Quản lý vai trò Nhóm trưởng, Thành viên mới, trạng thái hoạt động và mức ưu tiên chia CAP.
-            </p>
           </div>
           <Table
             dataSource={members}

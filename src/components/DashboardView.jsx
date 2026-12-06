@@ -826,7 +826,7 @@ export default function DashboardView({
               )}
             </div>
 
-            {focusedMember && focusedSummary ? (
+            {focusedMember && focusedSummary && (
               <div
                 aria-live="polite"
                 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300"
@@ -851,10 +851,6 @@ export default function DashboardView({
                 <span className="font-tabular text-slate-700 dark:text-slate-300">
                   {focusedSummary.offerCount} offer cần làm
                 </span>
-              </div>
-            ) : (
-              <div className="text-xs text-slate-400 dark:text-slate-500">
-                Mẹo: Bấm vào tên để lọc CAP cá nhân; bấm trực tiếp vào ô số CAP (✓) để đánh dấu đã làm xong theo thời gian thực.
               </div>
             )}
           </div>

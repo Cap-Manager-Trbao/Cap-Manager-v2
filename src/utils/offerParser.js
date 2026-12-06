@@ -1,5 +1,5 @@
 import { createId } from './storage.js';
-import { getOfferOpenHour } from './capAlgorithm.js';
+import { getOfferOpenHour, parseCapHour } from './capAlgorithm.js';
 
 function normalizeHourToken(raw) {
   const txt = String(raw || '').trim();
@@ -147,11 +147,13 @@ export function parseQuickPastedOffers(rawText, existingOffers = []) {
       else if (n0 !== null) totalCap = n0;
     }
 
-    const resolvedTimeWindow = existing?.timeWindow || `${capHour} (Cả ngày)`;
+    const parsedCapH = parseCapHour(capHour);
+    const defaultWindowSuffix = parsedCapH !== null && parsedCapH >= 19 ? 'Từ 20h' : 'Cả ngày';
+    const resolvedTimeWindow = existing?.timeWindow || `${capHour} (${defaultWindowSuffix})`;
     const openHour =
       explicitOpenHour ||
       existing?.openHour ||
-      getOfferOpenHour({ capHour, timeWindow: resolvedTimeWindow });
+      getOfferOpenHour({ capHour, timeWindow: existing?.timeWindow || '' });
 
     parsedOffers.push({
       id: existing?.id || createId('offer'),

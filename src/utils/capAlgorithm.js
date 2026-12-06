@@ -126,7 +126,7 @@ export function parseCapHour(capHourStr) {
   const text = String(capHourStr).trim().toLowerCase();
   if (!text) return null;
 
-  const match = text.match(/(\d{1,2})\s*(?:h|:)\s*(\d{1,2})?/);
+  const match = text.match(/(\d{1,2})\s*(?:h|:)\s*(\d{1,2})?/) || text.match(/^(\d{1,2})$/);
   if (!match) return null;
 
   const hour = Number(match[1]);
@@ -186,9 +186,11 @@ function isOpenHourAllDayOrDaytime(openHourStr) {
 }
 
 /**
- * Classify an offer into one of the 3 CAP distribution rules:
+ * Classify an offer into one of the CAP distribution shift rules:
  * - 'all_day_morning': Open all day / daytime OR shared morning CAP hour (e.g. 10h next day).
  *   All 3 cycle shifts eligible; prioritizes `Ca 1` tomorrow.
+ * - 'all_day_cap23h': Open all day / daytime, shared CAP hour is 23h tonight.
+ *   `Ca 2` and `Ca 3` today eligible; members working ONLY `Ca 1` tomorrow are excluded.
  * - 'evening_20h_cap23h': Opens ~20h+, shared CAP hour is 23h (e.g. Mylending).
  *   `Ca 2` and `Ca 3` today eligible (`Ca 3` prioritized first); `Ca 1`-only tomorrow excluded.
  * - 'evening_20h_other': Opens ~20h+, shared CAP hour != 23h (e.g. 21h30).
@@ -201,11 +203,11 @@ export function getOfferRuleCategory(campaign) {
   if (capH !== null && capH >= 5 && capH < 13.5) {
     return 'all_day_morning';
   }
+  if (capH !== null && (Math.floor(capH) === 23 || capH === 24)) {
+    return isOpenHourAllDayOrDaytime(openHour) ? 'all_day_cap23h' : 'evening_20h_cap23h';
+  }
   if (isOpenHourAllDayOrDaytime(openHour)) {
     return 'all_day_morning';
-  }
-  if (capH !== null && Math.floor(capH) === 23) {
-    return 'evening_20h_cap23h';
   }
   return 'evening_20h_other';
 }
@@ -214,6 +216,14 @@ export function getOfferRuleCategory(campaign) {
  * True if an offer opens in the evening (~20h+) rather than all-day / morning CAP hour.
  */
 export function isEveningOnlyOffer(campaign) {
+  const category = getOfferRuleCategory(campaign);
+  return category === 'evening_20h_cap23h' || category === 'evening_20h_other';
+}
+
+/**
+ * True if an offer excludes certain CAP-cycle shifts (evening 20h+ OR 23h tonight CAP cutoff).
+ */
+export function isOfferShiftRestricted(campaign) {
   return getOfferRuleCategory(campaign) !== 'all_day_morning';
 }
 
@@ -303,7 +313,7 @@ export function isMemberEligibleForOfferByShift(member, campaign, distributionDa
   const { todayShifts, nextDayShifts } = getMemberEffectiveShiftsForDay(member, distributionDate);
   const category = getOfferRuleCategory(campaign);
 
-  if (category === 'evening_20h_cap23h') {
+  if (category === 'evening_20h_cap23h' || category === 'all_day_cap23h') {
     return todayShifts.includes('ca3') || todayShifts.includes('ca2');
   }
   if (category === 'evening_20h_other') {
@@ -330,7 +340,10 @@ export function getMemberShiftTierInfo(member, distributionDate = null, campaign
   else if (cycleShiftCount === 1) tier = 'single_cycle';
 
   const workableCategories = new Set(['all_day_morning']);
-  if (hasTodayCa2 || hasTodayCa3) workableCategories.add('evening_20h_cap23h');
+  if (hasTodayCa2 || hasTodayCa3) {
+    workableCategories.add('evening_20h_cap23h');
+    workableCategories.add('all_day_cap23h');
+  }
   if (hasTodayCa3 || hasNextCa1) workableCategories.add('evening_20h_other');
 
   let workableOfferCap = 0;
@@ -402,6 +415,11 @@ export function getShiftAffinity(campaignOrHour, shiftsInput) {
     if (category === 'evening_20h_cap23h') {
       if (hasTodayCa3) return 1.0;
       if (hasTodayCa2) return 0.78;
+      return 0.05;
+    }
+    if (category === 'all_day_cap23h') {
+      if (hasTodayCa3) return 1.0;
+      if (hasTodayCa2) return 0.92;
       return 0.05;
     }
     if (category === 'evening_20h_other') {
@@ -484,7 +502,7 @@ export function getEligibleMembersForCampaign(
   }
 
   const useShiftMatching = options?.useShiftMatching !== false;
-  if (useShiftMatching && isEveningOnlyOffer(campaign)) {
+  if (useShiftMatching && isOfferShiftRestricted(campaign)) {
     const shiftEligible = eligible.filter((m) =>
       isMemberEligibleForOfferByShift(m, campaign, distributionDate)
     );
@@ -528,7 +546,7 @@ export function detectDistributionShiftConflicts(
 
   if (useShiftMatching) {
     for (const camp of campaigns) {
-      if (!isEveningOnlyOffer(camp)) continue;
+      if (!isOfferShiftRestricted(camp)) continue;
       const baseEligible = getEligibleMembersForCampaign(camp, participating, targetDate, {
         useShiftMatching: false,
       });
@@ -1124,7 +1142,14 @@ function prepareFastModel(
     cTotalCap[c] = totalCap;
     cIdeal[c] = totalCap / k;
     cSmallFlag[c] = totalCap <= 8 && k >= 4 ? 1 : 0;
-    cCat[c] = catStr === 'all_day_morning' ? 0 : catStr === 'evening_20h_cap23h' ? 1 : 2;
+    cCat[c] =
+      catStr === 'all_day_morning'
+        ? 0
+        : catStr === 'evening_20h_cap23h'
+          ? 1
+          : catStr === 'all_day_cap23h'
+            ? 3
+            : 2;
 
     const eligList = [];
     const unlockedList = [];
@@ -2270,7 +2295,7 @@ export function autoDistributeCaps(
     eligibleByCampaignId[camp.id] = eligible;
     totalCapAll += roundedCap;
     totalPointsAll += roundedCap * pts;
-    if (!isEveningOnlyOffer(camp)) {
+    if (!isOfferShiftRestricted(camp)) {
       allDayCapTotal += roundedCap;
       allDayPointsTotal += roundedCap * pts;
     }

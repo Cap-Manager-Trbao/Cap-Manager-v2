@@ -19,8 +19,7 @@ import {
   MoreHorizontal,
 } from 'lucide-react';
 import { formatVietnamRealtimeClock } from '../utils/storage.js';
-import { canShowPwaInstallFeature } from '../utils/pwaHelpers.js';
-import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton.jsx';
+import { OfflineIndicator } from './PWAInstallButton.jsx';
 
 function RealtimeHeaderClock({ mobile = false }) {
   const [clock, setClock] = useState(() => formatVietnamRealtimeClock());
@@ -110,10 +109,6 @@ export default function LayoutShell({
 
   const menuItems = canEditActiveGroup ? LEADER_MENU_ITEMS : VIEWER_MENU_ITEMS;
   const activeItem = menuItems.find((item) => item.key === activeTab) || menuItems[0];
-  const canShowPwaInstall = canShowPwaInstallFeature({
-    authSession,
-    activeGroupId: activeGroup?.id,
-  });
 
   const renderSidebarContent = (isMobile = false) => (
     <div className="flex flex-col h-full">
@@ -225,11 +220,6 @@ export default function LayoutShell({
                 <LogOut className="w-3.5 h-3.5" />
               </button>
             </div>
-            {canShowPwaInstall && (
-              <div className="pt-2">
-                <PWAInstallButton variant="sidebar" alwaysShowGuideFallback />
-              </div>
-            )}
           </div>
         ) : (
           <div className="flex flex-col gap-2">
@@ -318,7 +308,6 @@ export default function LayoutShell({
             <RealtimeHeaderClock />
 
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 justify-self-end">
-              {canShowPwaInstall && <PWAInstallButton variant="header" />}
               {onToggleTheme && (
                 <button
                   type="button"

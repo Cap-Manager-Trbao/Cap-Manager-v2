@@ -326,9 +326,6 @@ export default function GroupsView({
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
             Quản lý Nhóm &amp; Tài khoản Leader ({groups.length} nhóm)
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
-            Mỗi nhóm có danh sách thành viên, offer và tài khoản Leader riêng để phân quyền chỉnh sửa độc lập.
-          </p>
         </div>
         <Button
           type="primary"
