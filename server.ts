@@ -22,7 +22,17 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { hashPassword, verifyPassword } from './src/utils/passwordCrypto.js';
+import { hashPasswordScrypt, verifyPasswordServer } from './src/server/passwordServerCrypto.ts';
+import {
+  checkUsernameLockout,
+  clearUsernameLockout,
+  recordUsernameLoginFailure,
+} from './src/server/loginLockout.ts';
+import {
+  buildAuditLogPayloadWithTimestamp,
+  type AuditActionType,
+} from './src/server/auditLogHelpers.ts';
+import { evaluateVersionConflict } from './src/server/conflictHelpers.ts';
 import {
   decryptBotTokenFromStorage,
   encryptBotTokenForStorage,
@@ -448,6 +458,148 @@ async function verifyTelegramBotTokenWithTelegram(botToken: string): Promise<{
       username: '',
       firstName: '',
       error: msg.includes('abort') ? 'Kết nối Telegram API quá thời gian chờ.' : msg,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const lastMutationClientByGroup = new Map<string, { clientTabId: string; updatedAtMs: number }>();
+
+async function writeAuditLogEntry({
+  groupId,
+  actorUsername,
+  actorDisplayName,
+  action,
+  summary,
+  targetDate = '',
+}: {
+  groupId: string;
+  actorUsername: string;
+  actorDisplayName: string;
+  action: AuditActionType | string;
+  summary: string;
+  targetDate?: string;
+}): Promise<void> {
+  try {
+    const payload = buildAuditLogPayloadWithTimestamp({
+      groupId,
+      actorUsername,
+      actorDisplayName,
+      action,
+      summary,
+      targetDate,
+      timestampMs: Date.now(),
+      createdAtSentinel: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'groups', payload.groupId, 'auditLogs', payload.id), payload);
+
+    // Opportunistically keep auditLogs bounded to 120 newest entries per group
+    if (Math.random() < 0.15) {
+      const snap = await getDocs(
+        query(collection(db, 'groups', payload.groupId, 'auditLogs'), where('groupId', '==', payload.groupId), limit(160))
+      );
+      if (snap.docs.length > 120) {
+        const sorted = [...snap.docs].sort(
+          (a, b) => (Number(b.data()?.timestampMs) || 0) - (Number(a.data()?.timestampMs) || 0)
+        );
+        const stale = sorted.slice(120);
+        const batch = writeBatch(db);
+        for (const d of stale.slice(0, 40)) {
+          batch.delete(d.ref);
+        }
+        await batch.commit();
+      }
+    }
+  } catch (err) {
+    console.warn('[AuditLog] Failed to write audit entry:', err instanceof Error ? err.message : err);
+  }
+}
+
+interface BotHealthEntry {
+  fetchedAtMs: number;
+  health: {
+    checked: boolean;
+    ok: boolean;
+    chatAccessible: boolean;
+    error: string;
+  };
+}
+const botHealthCache = new Map<string, BotHealthEntry>();
+const BOT_HEALTH_CACHE_TTL_MS = 60_000;
+
+async function checkGroupTelegramBotHealth(
+  groupId: string,
+  groupName: string,
+  chatId: string
+): Promise<BotHealthEntry['health']> {
+  const cleanChatId = String(chatId || '').trim();
+  const cacheKey = `${groupId}:${cleanChatId}`;
+  const cached = botHealthCache.get(cacheKey);
+  const nowMs = Date.now();
+  if (cached && nowMs - cached.fetchedAtMs < BOT_HEALTH_CACHE_TTL_MS) {
+    return cached.health;
+  }
+
+  const botCfg = await resolveGroupTelegramConfig(groupId, groupName);
+  if (!botCfg.configured || !botCfg.token) {
+    const resHealth = {
+      checked: true,
+      ok: false,
+      chatAccessible: false,
+      error: botCfg.decryptError ? 'Lỗi giải mã Bot Token.' : 'Chưa cấu hình Bot Token.',
+    };
+    botHealthCache.set(cacheKey, { fetchedAtMs: nowMs, health: resHealth });
+    return resHealth;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_000);
+  try {
+    const meRes = await fetch(`https://api.telegram.org/bot${encodeURIComponent(botCfg.token)}/getMe`, {
+      signal: controller.signal,
+    });
+    const meData = (await meRes.json().catch(() => ({}))) as { ok?: boolean; description?: string };
+    if (!meRes.ok || !meData?.ok) {
+      const resHealth = {
+        checked: true,
+        ok: false,
+        chatAccessible: false,
+        error: meData?.description || 'Bot Token bị thu hồi hoặc không hợp lệ.',
+      };
+      botHealthCache.set(cacheKey, { fetchedAtMs: nowMs, health: resHealth });
+      return resHealth;
+    }
+
+    let chatAccessible = true;
+    let chatError = '';
+    if (cleanChatId) {
+      const chatRes = await fetch(
+        `https://api.telegram.org/bot${encodeURIComponent(botCfg.token)}/getChat?chat_id=${encodeURIComponent(cleanChatId)}`,
+        { signal: controller.signal }
+      );
+      const chatData = (await chatRes.json().catch(() => ({}))) as { ok?: boolean; description?: string };
+      if (!chatRes.ok || !chatData?.ok) {
+        chatAccessible = false;
+        chatError = chatData?.description || 'Bot chưa vào nhóm hoặc không có quyền truy cập Chat ID này.';
+      }
+    }
+
+    const resHealth = {
+      checked: true,
+      ok: chatAccessible,
+      chatAccessible,
+      error: chatError,
+    };
+    botHealthCache.set(cacheKey, { fetchedAtMs: nowMs, health: resHealth });
+    return resHealth;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Không kết nối được Telegram API.';
+    return {
+      checked: true,
+      ok: false,
+      chatAccessible: false,
+      error: msg.includes('abort') ? 'Kiểm tra Telegram API quá thời gian chờ.' : msg,
     };
   } finally {
     clearTimeout(timer);
@@ -1389,20 +1541,62 @@ async function startServer(): Promise<void> {
         return;
       }
 
+      const lockout = checkUsernameLockout(cleanUser);
+      if (lockout.locked) {
+        const mins = Math.max(1, Math.ceil(lockout.retryAfterSec / 60));
+        res.status(429).json({
+          ok: false,
+          error: `Tài khoản "${cleanUser}" tạm khóa do nhập sai quá 5 lần. Vui lòng thử lại sau khoảng ${mins} phút.`,
+        });
+        return;
+      }
+
       const q = query(collection(db, 'groupCredentials'), where('username', '==', cleanUser), limit(5));
       const snap = await getDocs(q);
       if (snap.empty) {
-        res.status(401).json({ ok: false, error: 'Sai tên đăng nhập hoặc mật khẩu Leader.' });
+        const failRes = recordUsernameLoginFailure(cleanUser);
+        res.status(failRes.locked ? 429 : 401).json({
+          ok: false,
+          error: failRes.locked
+            ? `Nhập sai quá nhiều lần. Tài khoản "${cleanUser}" bị tạm khóa 5 phút.`
+            : 'Sai tên đăng nhập hoặc mật khẩu Leader.',
+        });
         return;
       }
 
       const rememberMe = Boolean(req.body?.rememberMe);
       for (const docSnap of snap.docs) {
         const cred = docSnap.data();
-        const matched = await verifyPassword(password, cred.salt, cred.passwordHash);
-        if (matched) {
+        const verified = await verifyPasswordServer(password, cred.salt, cred.passwordHash);
+        if (verified.matched) {
+          clearUsernameLockout(cleanUser);
           const groupId = String(cred.groupId);
-          const ver = computeCredentialVersion(groupId, cred.salt, cred.passwordHash, SESSION_SECRET);
+          let effectiveSalt = String(cred.salt);
+          let effectiveHash = String(cred.passwordHash);
+
+          if (verified.needsUpgrade) {
+            try {
+              const upgraded = await hashPasswordScrypt(password);
+              await setDoc(
+                doc(db, 'groupCredentials', groupId),
+                {
+                  groupId,
+                  username: String(cred.username),
+                  displayName: String(cred.displayName || cred.username),
+                  salt: upgraded.salt,
+                  passwordHash: upgraded.passwordHash,
+                  updatedAt: serverTimestamp(),
+                },
+                { merge: true }
+              );
+              effectiveSalt = upgraded.salt;
+              effectiveHash = upgraded.passwordHash;
+            } catch (upgradeErr) {
+              console.warn('[API /api/auth/login] Password upgrade skipped:', upgradeErr);
+            }
+          }
+
+          const ver = computeCredentialVersion(groupId, effectiveSalt, effectiveHash, SESSION_SECRET);
           credVersionCache.set(groupId, { ver, fetchedAtMs: Date.now() });
           const baseSession = {
             username: String(cred.username),
@@ -1420,7 +1614,19 @@ async function startServer(): Promise<void> {
         }
       }
 
-      res.status(401).json({ ok: false, error: 'Sai tên đăng nhập hoặc mật khẩu Leader.' });
+      const failRes = recordUsernameLoginFailure(cleanUser);
+      if (failRes.locked) {
+        res.status(429).json({
+          ok: false,
+          error: `Nhập sai quá 5 lần. Tài khoản "${cleanUser}" bị tạm khóa 5 phút để bảo vệ.`,
+        });
+        return;
+      }
+      const hint =
+        failRes.attemptsLeft <= 2
+          ? ` (Còn ${failRes.attemptsLeft} lần thử trước khi tạm khóa 5 phút)`
+          : '';
+      res.status(401).json({ ok: false, error: `Sai tên đăng nhập hoặc mật khẩu Leader.${hint}` });
     } catch (err) {
       console.error('[API /api/auth/login] Error:', err);
       res.status(500).json({ ok: false, error: 'Lỗi máy chủ khi xác thực Leader.' });
@@ -1537,6 +1743,19 @@ async function startServer(): Promise<void> {
       }
     }
 
+    let botHealth: BotHealthEntry['health'] | null = null;
+    if (req.query?.checkHealth === '1' && requestedGroupId && isValidFirestoreId(requestedGroupId)) {
+      try {
+        const gDoc = await fetchSharedGroupDoc(requestedGroupId);
+        if (gDoc) {
+          const chatId = String(gDoc.settings?.telegramChatId || '').trim();
+          botHealth = await checkGroupTelegramBotHealth(requestedGroupId, gDoc.name || requestedGroupId, chatId);
+        }
+      } catch {
+        // ignore transient health check error
+      }
+    }
+
     const activeStatus = requestedGroupId ? byGroup[requestedGroupId] : null;
     res.json({
       ok: true,
@@ -1548,6 +1767,7 @@ async function startServer(): Promise<void> {
       sessionSecretPersistent: SESSION_SECRET_INFO.persistent,
       sessionSecretSource: SESSION_SECRET_INFO.source,
       cronSecretConfigured,
+      botHealth,
       publicBaseUrl: getAppBaseUrl(req),
       byGroup,
       serverDateVN: dateStr,
@@ -1673,8 +1893,16 @@ async function startServer(): Promise<void> {
         encrypted: stored.encrypted,
         updatedAt: serverTimestamp(),
       });
+      botHealthCache.clear();
       invalidateTelegramStatusCache();
       const schedulerState = await getGroupSchedulerState(groupId);
+      void writeAuditLogEntry({
+        groupId,
+        actorUsername: session.username,
+        actorDisplayName: session.displayName,
+        action: 'bot_token_update',
+        summary: `Cập nhật Bot Token riêng (@${verified.username || 'bot'})`,
+      });
 
       res.json({
         ok: true,
@@ -1736,11 +1964,19 @@ async function startServer(): Promise<void> {
 
     try {
       await deleteDoc(doc(db, 'groupTelegramBots', groupId));
+      botHealthCache.clear();
       invalidateTelegramStatusCache();
       const [fallbackStatus, schedulerState] = await Promise.all([
         resolveGroupTelegramConfig(groupId, groupDoc.name || groupId),
         getGroupSchedulerState(groupId),
       ]);
+      void writeAuditLogEntry({
+        groupId,
+        actorUsername: session.username,
+        actorDisplayName: session.displayName,
+        action: 'bot_token_update',
+        summary: 'Xóa Bot Token riêng, chuyển về Bot mặc định của máy chủ',
+      });
       res.json({
         ok: true,
         groupStatus: {
@@ -1976,6 +2212,18 @@ async function startServer(): Promise<void> {
         lastDistributionSentAt: new Date().toISOString().slice(0, 40),
       });
     }
+    if (result.ok) {
+      void writeAuditLogEntry({
+        groupId,
+        actorUsername: session.username,
+        actorDisplayName: session.displayName,
+        action: 'telegram_send',
+        summary: distributionDate
+          ? `Gửi ảnh bảng chia CAP ngày ${distributionDate} lên Telegram`
+          : 'Gửi ảnh bảng chia CAP lên Telegram',
+        targetDate: /^\d{4}-\d{2}-\d{2}$/.test(distributionDate) ? distributionDate : '',
+      });
+    }
     res.status(result.ok || !result.configured ? 200 : 400).json(result);
   });
 
@@ -2098,7 +2346,7 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      const { salt, passwordHash } = await hashPassword(plainPassword);
+      const { salt, passwordHash } = await hashPasswordScrypt(plainPassword);
       const credPayload = {
         groupId,
         username: groupPayload.leaderUsername,
@@ -2124,6 +2372,13 @@ async function startServer(): Promise<void> {
       const { token, exp } = signSessionToken({ ...sessionPayload, ver, rm: rememberMe });
       setSessionCookie(req, res, token, rememberMe);
       invalidateTelegramStatusCache();
+      void writeAuditLogEntry({
+        groupId,
+        actorUsername: groupPayload.leaderUsername,
+        actorDisplayName: groupPayload.leaderDisplayName,
+        action: 'group_update',
+        summary: `Tạo nhóm "${groupPayload.name}" và tài khoản Leader "${groupPayload.leaderUsername}"`,
+      });
 
       res.json({
         ok: true,
@@ -2168,6 +2423,7 @@ async function startServer(): Promise<void> {
     }
 
     const shouldSyncCredentials = Boolean(newPlainPassword) || Boolean(options.syncLeaderCredentials);
+    let conflictLatestMs = 0;
     try {
       let nextSession: {
         groupId: string;
@@ -2193,9 +2449,13 @@ async function startServer(): Promise<void> {
         }
       }
 
-      const newHashed = newPlainPassword ? await hashPassword(newPlainPassword) : null;
+      const newHashed = newPlainPassword ? await hashPasswordScrypt(newPlainPassword) : null;
       const groupRef = doc(db, 'groups', targetGroupId);
       const credRef = doc(db, 'groupCredentials', targetGroupId);
+      const clientTabId = String(options.clientTabId || '').trim().slice(0, 64);
+      const expectedUpdatedAtMs = Number(options.expectedUpdatedAtMs) || 0;
+      const enforceConflictCheck = Boolean(options.enforceConflictCheck);
+      const forceOverwrite = Boolean(options.forceOverwrite);
 
       await runTransaction(db, async (tx) => {
         const latestSnap = await tx.get(groupRef);
@@ -2204,6 +2464,21 @@ async function startServer(): Promise<void> {
         }
         const existingCredSnap = shouldSyncCredentials ? await tx.get(credRef) : null;
         const latestData = latestSnap.data() as Record<string, any>;
+        const latestUpdatedAtMs = Number(latestData.updatedAt?.toMillis?.() || 0);
+        const lastMeta = lastMutationClientByGroup.get(targetGroupId);
+        const conflictCheck = evaluateVersionConflict({
+          expectedUpdatedAtMs,
+          latestUpdatedAtMs,
+          clientTabId,
+          lastClientTabId: lastMeta?.clientTabId,
+          lastMutationAtMs: lastMeta?.updatedAtMs,
+          enforceConflictCheck,
+          forceOverwrite,
+        });
+        if (conflictCheck.conflict) {
+          conflictLatestMs = conflictCheck.latestUpdatedAtMs;
+          throw new Error('VERSION_CONFLICT');
+        }
 
         const mergedPayload = buildMergedGroupUpdatePayload({
           groupId: targetGroupId,
@@ -2242,6 +2517,14 @@ async function startServer(): Promise<void> {
         }
       });
 
+      const committedAtMs = Date.now();
+      if (clientTabId) {
+        lastMutationClientByGroup.set(targetGroupId, {
+          clientTabId,
+          updatedAtMs: committedAtMs,
+        });
+      }
+
       const syncedSession = nextSession as {
         groupId: string;
         username: string;
@@ -2257,7 +2540,7 @@ async function startServer(): Promise<void> {
       } | null = null;
       if (syncedSession) {
         invalidateCredVersionCache(targetGroupId);
-        credVersionCache.set(targetGroupId, { ver: syncedSession.ver, fetchedAtMs: Date.now() });
+        credVersionCache.set(targetGroupId, { ver: syncedSession.ver, fetchedAtMs: committedAtMs });
         const rememberMe = Boolean(session?.rm);
         const signed = signSessionToken({ ...syncedSession, rm: rememberMe });
         nextToken = signed.token;
@@ -2270,15 +2553,38 @@ async function startServer(): Promise<void> {
         };
         setSessionCookie(req, res, nextToken, rememberMe);
       }
+      botHealthCache.clear();
       invalidateTelegramStatusCache();
+
+      if (options.auditAction || options.auditSummary) {
+        void writeAuditLogEntry({
+          groupId: targetGroupId,
+          actorUsername: session!.username,
+          actorDisplayName: session!.displayName,
+          action: String(options.auditAction || 'group_update'),
+          summary: String(options.auditSummary || 'Cập nhật dữ liệu nhóm'),
+          targetDate: typeof options.auditDate === 'string' ? options.auditDate : '',
+        });
+      }
 
       res.json({
         ok: true,
+        updatedAtMs: committedAtMs,
         ...(nextSessionWithExp ? { session: nextSessionWithExp, token: nextToken } : {}),
       });
     } catch (err) {
       if (err instanceof Error && err.message === 'NOT_FOUND') {
         res.status(404).json({ ok: false, error: `Không tìm thấy nhóm ${targetGroupId}.` });
+        return;
+      }
+      if (err instanceof Error && err.message === 'VERSION_CONFLICT') {
+        res.status(409).json({
+          ok: false,
+          code: 'VERSION_CONFLICT',
+          latestUpdatedAtMs: conflictLatestMs,
+          error:
+            'Dữ liệu nhóm vừa được cập nhật từ thiết bị hoặc tab khác. Vui lòng chọn tải bản mới hoặc ghi đè.',
+        });
         return;
       }
       console.error('[API /api/leader/groups PATCH] Error:', err);
@@ -2350,10 +2656,11 @@ async function startServer(): Promise<void> {
     }
 
     try {
-      const historySnap = await getDocs(
-        query(collection(db, 'groups', targetGroupId, 'history'), where('groupId', '==', targetGroupId))
-      );
-      const subRefs = historySnap.docs.map((d) => d.ref);
+      const [historySnap, auditSnap] = await Promise.all([
+        getDocs(query(collection(db, 'groups', targetGroupId, 'history'), where('groupId', '==', targetGroupId))),
+        getDocs(query(collection(db, 'groups', targetGroupId, 'auditLogs'), where('groupId', '==', targetGroupId))),
+      ]);
+      const subRefs = [...historySnap.docs.map((d) => d.ref), ...auditSnap.docs.map((d) => d.ref)];
       const BATCH_LIMIT = 400;
       for (let i = 0; i < subRefs.length; i += BATCH_LIMIT) {
         const subBatch = writeBatch(db);
@@ -2408,13 +2715,13 @@ async function startServer(): Promise<void> {
         return;
       }
       const cred = credSnap.data();
-      const matched = await verifyPassword(currentPassword, cred.salt, cred.passwordHash);
-      if (!matched) {
+      const verified = await verifyPasswordServer(currentPassword, cred.salt, cred.passwordHash);
+      if (!verified.matched) {
         res.status(400).json({ ok: false, error: 'Mật khẩu hiện tại không chính xác.' });
         return;
       }
 
-      const { salt, passwordHash } = await hashPassword(newPassword);
+      const { salt, passwordHash } = await hashPasswordScrypt(newPassword);
       await runTransaction(db, async (tx) => {
         tx.update(credRef, {
           salt,
@@ -2436,6 +2743,14 @@ async function startServer(): Promise<void> {
       const signed = signSessionToken({ ...baseSession, ver: newVer, rm: rememberMe });
       setSessionCookie(req, res, signed.token, rememberMe);
 
+      void writeAuditLogEntry({
+        groupId: targetGroupId,
+        actorUsername: baseSession.username,
+        actorDisplayName: baseSession.displayName,
+        action: 'change_password',
+        summary: 'Đổi mật khẩu Leader & tự động đăng xuất mọi thiết bị khác',
+      });
+
       res.json({
         ok: true,
         session: { ...baseSession, rememberMe, expiresAt: signed.exp },
@@ -2444,6 +2759,132 @@ async function startServer(): Promise<void> {
     } catch (err) {
       console.error('[API /api/leader/change-password POST] Error:', err);
       res.status(500).json({ ok: false, error: 'Lỗi hệ thống khi cập nhật mật khẩu.' });
+    }
+  });
+
+  app.post('/api/leader/groups/:groupId/reset-password', async (req: Request, res: Response) => {
+    const session = await getAuthenticatedSession(req);
+    const targetGroupId = String(req.params?.groupId || '').trim();
+    const authCheck = assertGroupOneLeaderSession(
+      session,
+      'Chỉ Leader Nhóm 1 mới có quyền đặt lại mật khẩu cho nhóm khác.'
+    );
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ ok: false, error: authCheck.error });
+      return;
+    }
+    if (!isValidFirestoreId(targetGroupId)) {
+      res.status(400).json({ ok: false, error: 'Mã nhóm không hợp lệ.' });
+      return;
+    }
+    if (targetGroupId === 'group-1') {
+      res.status(400).json({
+        ok: false,
+        error: 'Nhóm 1 vui lòng dùng chức năng Đổi mật khẩu trên thanh tài khoản.',
+      });
+      return;
+    }
+    if (!checkRateLimit(`leader-reset-pwd:${targetGroupId}`, 10, 60_000)) {
+      res.status(429).json({ ok: false, error: 'Thao tác đặt lại mật khẩu quá nhanh. Vui lòng đợi.' });
+      return;
+    }
+
+    const newPassword = String(req.body?.newPassword ?? '');
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      res.status(400).json({ ok: false, error: 'Mật khẩu mới cần từ 6 đến 128 ký tự.' });
+      return;
+    }
+
+    try {
+      const credRef = doc(db, 'groupCredentials', targetGroupId);
+      const credSnap = await getDoc(credRef);
+      if (!credSnap.exists()) {
+        res.status(404).json({ ok: false, error: 'Không tìm thấy tài khoản Leader của nhóm này.' });
+        return;
+      }
+      const cred = credSnap.data();
+      const { salt, passwordHash } = await hashPasswordScrypt(newPassword);
+      await runTransaction(db, async (tx) => {
+        tx.update(credRef, {
+          salt,
+          passwordHash,
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      clearUsernameLockout(String(cred.username || ''));
+      invalidateCredVersionCache(targetGroupId);
+      const newVer = computeCredentialVersion(targetGroupId, salt, passwordHash, SESSION_SECRET);
+      credVersionCache.set(targetGroupId, { ver: newVer, fetchedAtMs: Date.now() });
+
+      void writeAuditLogEntry({
+        groupId: targetGroupId,
+        actorUsername: session!.username,
+        actorDisplayName: session!.displayName,
+        action: 'reset_password',
+        summary: `Leader Nhóm 1 (${session!.username}) đã đặt lại mật khẩu cho nhóm này`,
+      });
+
+      res.json({ ok: true, groupId: targetGroupId });
+    } catch (err) {
+      console.error('[API /api/leader/reset-password POST] Error:', err);
+      res.status(500).json({ ok: false, error: 'Lỗi hệ thống khi đặt lại mật khẩu nhóm.' });
+    }
+  });
+
+  app.get('/api/leader/groups/:groupId/audit-logs', async (req: Request, res: Response) => {
+    const session = await getAuthenticatedSession(req, { requireCsrfCheck: false });
+    const targetGroupId = String(req.params?.groupId || '').trim();
+    if (!isValidFirestoreId(targetGroupId)) {
+      res.status(400).json({ ok: false, error: 'Mã nhóm không hợp lệ.' });
+      return;
+    }
+    if (!session) {
+      res.status(401).json({
+        ok: false,
+        error: 'Vui lòng đăng nhập Leader để xem nhật ký thao tác.',
+      });
+      return;
+    }
+    if (session.groupId !== targetGroupId && session.groupId !== 'group-1') {
+      res.status(403).json({
+        ok: false,
+        error: 'Chỉ Leader của nhóm này hoặc Nhóm 1 mới được xem nhật ký thao tác.',
+      });
+      return;
+    }
+    if (!checkRateLimit(`leader-audit-read:${targetGroupId}`, 40, 60_000)) {
+      res.status(429).json({ ok: false, error: 'Tải nhật ký quá nhanh. Vui lòng đợi một lát.' });
+      return;
+    }
+
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, 'groups', targetGroupId, 'auditLogs'),
+          where('groupId', '==', targetGroupId),
+          limit(150)
+        )
+      );
+      const logs = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: String(data.id || d.id),
+            groupId: String(data.groupId || targetGroupId),
+            actorUsername: String(data.actorUsername || ''),
+            actorDisplayName: String(data.actorDisplayName || ''),
+            action: String(data.action || 'group_update'),
+            summary: String(data.summary || ''),
+            targetDate: String(data.targetDate || ''),
+            timestampMs: Number(data.timestampMs) || 0,
+          };
+        })
+        .sort((a, b) => b.timestampMs - a.timestampMs);
+      res.json({ ok: true, logs });
+    } catch (err) {
+      console.error('[API /api/leader/audit-logs GET] Error:', err);
+      res.status(500).json({ ok: false, error: 'Không thể tải nhật ký thao tác.' });
     }
   });
 
@@ -2475,6 +2916,16 @@ async function startServer(): Promise<void> {
       }
       batch.set(doc(db, 'groups', targetGroupId, 'history', payload.id), payload);
       await batch.commit();
+      void writeAuditLogEntry({
+        groupId: targetGroupId,
+        actorUsername: session!.username,
+        actorDisplayName: session!.displayName,
+        action: 'save_history',
+        summary: overwriteHistoryId
+          ? `Cập nhật bản lưu bảng CAP ngày ${payload.date} (${payload.stats.assignedTotalCap} CAP)`
+          : `Lưu bảng CAP ngày ${payload.date} (${payload.stats.assignedTotalCap} CAP)`,
+        targetDate: payload.date,
+      });
       res.json({ ok: true, historyId: payload.id });
     } catch (err) {
       console.error('[API /api/leader/history POST] Error:', err);
@@ -2502,6 +2953,13 @@ async function startServer(): Promise<void> {
 
     try {
       await deleteDoc(doc(db, 'groups', targetGroupId, 'history', historyId));
+      void writeAuditLogEntry({
+        groupId: targetGroupId,
+        actorUsername: session!.username,
+        actorDisplayName: session!.displayName,
+        action: 'delete_history',
+        summary: `Xóa bản lưu lịch sử (${historyId})`,
+      });
       res.json({ ok: true });
     } catch (err) {
       console.error('[API /api/leader/history DELETE] Error:', err);
@@ -2546,6 +3004,13 @@ async function startServer(): Promise<void> {
           members: updatedMembers,
           updatedAt: serverTimestamp(),
         });
+      });
+      void writeAuditLogEntry({
+        groupId: targetGroupId,
+        actorUsername: session!.username,
+        actorDisplayName: session!.displayName,
+        action: 'shifts_batch',
+        summary: `Đồng bộ lịch ca hàng loạt (${Object.keys(memberDateShiftsMap).length} thành viên)`,
       });
       res.json({ ok: true });
     } catch (err) {

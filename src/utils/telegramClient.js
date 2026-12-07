@@ -2,6 +2,31 @@
 // Holds any issued Bearer token strictly in JS memory (never in localStorage/sessionStorage).
 
 let inMemorySessionToken = '';
+let cachedClientTabId = '';
+
+export function getClientTabId() {
+  if (cachedClientTabId) return cachedClientTabId;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const existing = window.sessionStorage.getItem('cap_manager_client_tab_id');
+      if (existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing)) {
+        cachedClientTabId = existing;
+        return cachedClientTabId;
+      }
+      const generated =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? `tab_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`
+          : `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      window.sessionStorage.setItem('cap_manager_client_tab_id', generated);
+      cachedClientTabId = generated;
+      return cachedClientTabId;
+    }
+  } catch {
+    // ignore sessionStorage failure
+  }
+  cachedClientTabId = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  return cachedClientTabId;
+}
 
 export function setInMemorySessionToken(token) {
   inMemorySessionToken = typeof token === 'string' ? token : '';
@@ -119,10 +144,13 @@ export async function checkServerAuthSession() {
   }
 }
 
-export async function fetchTelegramServerStatus(groupId = '') {
+export async function fetchTelegramServerStatus(groupId = '', { checkHealth = false } = {}) {
   try {
-    const query = groupId ? `?groupId=${encodeURIComponent(groupId)}` : '';
-    const res = await fetchWithColdStartRetry(`/api/telegram/status${query}`, {
+    const params = new URLSearchParams();
+    if (groupId) params.set('groupId', String(groupId));
+    if (checkHealth) params.set('checkHealth', '1');
+    const queryStr = params.toString();
+    const res = await fetchWithColdStartRetry(`/api/telegram/status${queryStr ? `?${queryStr}` : ''}`, {
       method: 'GET',
       credentials: 'same-origin',
     });
@@ -135,7 +163,9 @@ export async function fetchTelegramServerStatus(groupId = '') {
       encryptionKeySource: String(data?.encryptionKeySource || 'none'),
       encryptionKeyFingerprint: String(data?.encryptionKeyFingerprint || ''),
       sessionSecretPersistent: Boolean(data?.sessionSecretPersistent),
+      sessionSecretSource: String(data?.sessionSecretSource || 'ephemeral'),
       cronSecretConfigured: Boolean(data?.cronSecretConfigured),
+      botHealth: data?.botHealth || null,
       publicBaseUrl: data?.publicBaseUrl || '',
       byGroup: data?.byGroup && typeof data.byGroup === 'object' ? data.byGroup : {},
       serverDateVN: data?.serverDateVN || '',
@@ -150,11 +180,15 @@ export async function fetchTelegramServerStatus(groupId = '') {
       encryptionEnvConfigured: false,
       encryptionKeySource: 'none',
       encryptionKeyFingerprint: '',
+      sessionSecretPersistent: false,
+      sessionSecretSource: 'ephemeral',
       cronSecretConfigured: false,
+      botHealth: null,
       publicBaseUrl: '',
       byGroup: {},
       serverDateVN: '',
       serverTimeVN: '',
+      serverNowMs: 0,
     };
   }
 }
@@ -407,11 +441,15 @@ export async function createGroupOnServer(group, leaderPassword) {
 
 export async function updateGroupOnServer(groupId, group, newPassword = '', options = {}) {
   try {
+    const mergedOptions = {
+      ...(options && typeof options === 'object' ? options : {}),
+      clientTabId: (options && options.clientTabId) || getClientTabId(),
+    };
     const res = await fetchWithColdStartRetry(`/api/leader/groups/${encodeURIComponent(groupId)}`, {
       method: 'PATCH',
       credentials: 'same-origin',
       headers: buildHeaders(),
-      body: JSON.stringify({ group, newPassword, options }),
+      body: JSON.stringify({ group, newPassword, options: mergedOptions }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data?.ok && data?.token) {
@@ -420,6 +458,9 @@ export async function updateGroupOnServer(groupId, group, newPassword = '', opti
     return {
       ok: Boolean(res.ok && data?.ok),
       status: res.status,
+      code: data?.code || '',
+      updatedAtMs: Number(data?.updatedAtMs) || 0,
+      latestUpdatedAtMs: Number(data?.latestUpdatedAtMs) || 0,
       session: data?.session || null,
       error: data?.error || '',
     };
@@ -427,6 +468,9 @@ export async function updateGroupOnServer(groupId, group, newPassword = '', opti
     return {
       ok: false,
       status: 0,
+      code: '',
+      updatedAtMs: 0,
+      latestUpdatedAtMs: 0,
       session: null,
       error: 'Không thể kết nối máy chủ để đồng bộ thay đổi.',
     };
@@ -485,6 +529,61 @@ export async function changeLeaderPasswordOnServer(groupId, currentPassword, new
       status: 0,
       session: null,
       error: 'Không thể kết nối máy chủ để đổi mật khẩu.',
+    };
+  }
+}
+
+export async function resetGroupPasswordByGroupOneOnServer(groupId, newPassword) {
+  try {
+    const res = await fetchWithColdStartRetry(
+      `/api/leader/groups/${encodeURIComponent(groupId)}/reset-password`,
+      {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: buildHeaders(),
+        body: JSON.stringify({ newPassword }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      groupId: data?.groupId || '',
+      error: data?.error || '',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      groupId: '',
+      error: 'Không thể kết nối máy chủ để đặt lại mật khẩu.',
+    };
+  }
+}
+
+export async function fetchGroupAuditLogsOnServer(groupId) {
+  try {
+    const res = await fetchWithColdStartRetry(
+      `/api/leader/groups/${encodeURIComponent(groupId)}/audit-logs`,
+      {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: buildHeaders(),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      logs: Array.isArray(data?.logs) ? data.logs : [],
+      error: data?.error || '',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      logs: [],
+      error: 'Không thể kết nối máy chủ để tải nhật ký thao tác.',
     };
   }
 }

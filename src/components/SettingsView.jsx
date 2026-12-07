@@ -600,6 +600,52 @@ export default function SettingsView({
             />
           )}
 
+          {canEdit && telegramStatus.botHealth?.checked && !telegramStatus.botHealth.ok && (
+            <Alert
+              type="error"
+              showIcon
+              title="Cảnh báo kết nối Bot Telegram của nhóm"
+              description={
+                <span className="text-xs">
+                  {telegramStatus.botHealth.error || 'Bot không thể truy cập hoặc đã bị xóa khỏi Group Telegram.'}
+                </span>
+              }
+            />
+          )}
+
+          {canManageCron &&
+            telegramStatus.checked &&
+            typeof window !== 'undefined' &&
+            !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname) &&
+            (!telegramStatus.sessionSecretPersistent ||
+              !telegramStatus.encryptionEnvConfigured ||
+              !telegramStatus.cronSecretConfigured) && (
+              <Alert
+                type="info"
+                showIcon
+                title="Kiểm tra biến môi trường máy chủ (Production Env)"
+                description={
+                  <div className="text-xs leading-relaxed">
+                    {!telegramStatus.sessionSecretPersistent && (
+                      <div>
+                        • Thiếu <code className="font-mono">SESSION_SECRET</code> cố định (khi máy chủ khởi động lại, phiên đăng nhập phải xác nhận lại).
+                      </div>
+                    )}
+                    {!telegramStatus.encryptionEnvConfigured && (
+                      <div>
+                        • Thiếu <code className="font-mono">TELEGRAM_ENCRYPTION_KEY</code> (nên đặt cố định để giải mã Bot Token ổn định khi nâng cấp server).
+                      </div>
+                    )}
+                    {!telegramStatus.cronSecretConfigured && (
+                      <div>
+                        • Chưa đặt <code className="font-mono">CRON_SECRET</code> bảo vệ endpoint <code className="font-mono">/api/telegram/cron</code>.
+                      </div>
+                    )}
+                  </div>
+                }
+              />
+            )}
+
           {/* Main Telegram Connection & Schedule Card */}
           <section className="cap-card divide-y divide-slate-100 dark:divide-slate-800">
             {/* Row 1: Toggle */}

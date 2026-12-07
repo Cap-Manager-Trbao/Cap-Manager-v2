@@ -33,6 +33,7 @@ import {
   Plus,
   ChevronDown,
   ChevronUp,
+  Undo2,
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
 import {
@@ -99,6 +100,9 @@ export default function DistributionView({
   lockedCells = {},
   onToggleLockCell,
   onUnlockAllCells,
+  canUndo = false,
+  undoLabel = '',
+  onUndo,
   rolloverInfo = null,
   onNavigateMembers,
   onNotify,
@@ -631,6 +635,19 @@ export default function DistributionView({
             >
               TỰ ĐỘNG CHIA CAP
             </Button>
+            {canEdit && onUndo && (
+              <Tooltip title={canUndo ? `Hoàn tác: ${undoLabel}` : 'Chưa có thao tác nào để hoàn tác'}>
+                <Button
+                  size="large"
+                  disabled={!canUndo}
+                  icon={<Undo2 className="w-4 h-4" />}
+                  onClick={onUndo}
+                  className="whitespace-nowrap"
+                >
+                  Hoàn tác
+                </Button>
+              </Tooltip>
+            )}
             {canEdit && lockedCount > 0 && (
               <Button
                 size="large"

@@ -109,14 +109,61 @@ export function generateSalt(byteLength = 12) {
   return `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 14)}`.slice(0, 24);
 }
 
+const PBKDF2_PREFIX = 'pbkdf2:';
+const DEFAULT_PBKDF2_ITERATIONS = 100_000;
+
+async function pbkdf2Sha256Hex(password, hexSalt, iterations = DEFAULT_PBKDF2_ITERATIONS) {
+  if (typeof globalThis.crypto !== 'undefined' && globalThis.crypto.subtle) {
+    const enc = new TextEncoder();
+    const baseKey = await globalThis.crypto.subtle.importKey(
+      'raw',
+      enc.encode(String(password ?? '')),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveBits']
+    );
+    const derived = await globalThis.crypto.subtle.deriveBits(
+      {
+        name: 'PBKDF2',
+        hash: 'SHA-256',
+        salt: enc.encode(String(hexSalt)),
+        iterations,
+      },
+      baseKey,
+      256
+    );
+    return Array.from(new Uint8Array(derived))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return sha256HexFallback(`${hexSalt}:${String(password ?? '')}`);
+}
+
 export async function hashPassword(password, salt = generateSalt()) {
-  const cleanSalt = String(salt || generateSalt());
-  const passwordHash = await sha256Hex(`${cleanSalt}:${String(password ?? '')}`);
-  return { salt: cleanSalt, passwordHash };
+  const rawSalt = String(salt || generateSalt());
+  if (typeof globalThis.crypto !== 'undefined' && globalThis.crypto.subtle) {
+    const cleanHexSalt = rawSalt.startsWith(PBKDF2_PREFIX)
+      ? rawSalt.split(':')[2] || generateSalt()
+      : rawSalt;
+    const fullSalt = `${PBKDF2_PREFIX}${DEFAULT_PBKDF2_ITERATIONS}:${cleanHexSalt}`;
+    const passwordHash = await pbkdf2Sha256Hex(password, cleanHexSalt, DEFAULT_PBKDF2_ITERATIONS);
+    return { salt: fullSalt, passwordHash };
+  }
+  const passwordHash = await sha256Hex(`${rawSalt}:${String(password ?? '')}`);
+  return { salt: rawSalt, passwordHash };
 }
 
 export async function verifyPassword(password, salt, expectedHash) {
   if (!salt || !expectedHash) return false;
-  const computed = await sha256Hex(`${salt}:${String(password ?? '')}`);
+  const cleanSalt = String(salt);
+  if (cleanSalt.startsWith(PBKDF2_PREFIX)) {
+    const parts = cleanSalt.split(':');
+    const iterations = Math.max(10_000, Math.min(500_000, Number(parts[1]) || DEFAULT_PBKDF2_ITERATIONS));
+    const hexSalt = parts.slice(2).join(':');
+    if (!hexSalt) return false;
+    const computed = await pbkdf2Sha256Hex(password, hexSalt, iterations);
+    return computed === expectedHash;
+  }
+  const computed = await sha256Hex(`${cleanSalt}:${String(password ?? '')}`);
   return computed === expectedHash;
 }

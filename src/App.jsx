@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { ConfigProvider, Spin, message, theme as antdThemeConfig } from 'antd';
+import { ConfigProvider, Modal, Spin, message, theme as antdThemeConfig } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import dayjs from 'dayjs';
 import 'dayjs/locale/vi';
@@ -76,9 +76,11 @@ import {
   deleteGroupOnServer,
   deleteGroupTelegramBotToken,
   deleteHistoryRecordOnServer,
+  fetchGroupAuditLogsOnServer,
   fetchTelegramServerStatus,
   loginLeaderOnServer,
   logoutLeaderOnServer,
+  resetGroupPasswordByGroupOneOnServer,
   saveGroupTelegramBotToken,
   saveHistoryRecordOnServer,
   sendTelegramNotification,
@@ -88,6 +90,7 @@ import {
   triggerManualCronCheck,
   updateGroupOnServer,
 } from './utils/telegramClient.js';
+import { useUndoHistory } from './hooks/useUndoHistory.ts';
 import { isValidTelegramBotToken } from './utils/telegramBotConfig.js';
 import {
   chooseAuthStorageTarget,
@@ -209,7 +212,10 @@ export default function App() {
     encryptionEnvConfigured: false,
     encryptionKeySource: 'none',
     encryptionKeyFingerprint: '',
+    sessionSecretPersistent: false,
+    sessionSecretSource: 'ephemeral',
     cronSecretConfigured: false,
+    botHealth: null,
     publicBaseUrl: '',
     byGroup: {},
     serverDateVN: '',
@@ -232,8 +238,20 @@ export default function App() {
   const pendingGroupEditsRef = useRef(new Map());
   const pendingCompletionEditsRef = useRef(new Map());
   const pendingCellFlushRef = useRef(null);
+  const lastKnownUpdatedAtByGroupRef = useRef(new Map());
+  const cellUndoBurstRef = useRef({ key: '', atMs: 0 });
+  const conflictPromptActiveRef = useRef(false);
   const [isPublishingDistribution, setIsPublishingDistribution] = useState(false);
   const [deliveredMatrixHashes, setDeliveredMatrixHashes] = useState({});
+  const [auditLogsByGroup, setAuditLogsByGroup] = useState({});
+  const [auditLoadingByGroup, setAuditLoadingByGroup] = useState({});
+  const [auditErrorByGroup, setAuditErrorByGroup] = useState({});
+  const {
+    pushUndoSnapshot,
+    popUndoSnapshot,
+    peekUndoSnapshot,
+    clearUndoForGroup,
+  } = useUndoHistory();
 
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [loginPreselectGroup, setLoginPreselectGroup] = useState(null);
@@ -316,6 +334,14 @@ export default function App() {
               pendingIds.add(pendingCellFlushRef.current.groupId);
             }
             const pendingCompIds = getPendingIdsSet(pendingCompletionEditsRef);
+            for (const sg of syncedGroups) {
+              if (!pendingIds.has(sg.id) && sg.updatedAtMs) {
+                const prevTs = lastKnownUpdatedAtByGroupRef.current.get(sg.id) || 0;
+                if (sg.updatedAtMs >= prevTs) {
+                  lastKnownUpdatedAtByGroupRef.current.set(sg.id, sg.updatedAtMs);
+                }
+              }
+            }
             commitGroupsState((current) =>
               reconcileSyncedGroups(current, syncedGroups, pendingIds, pendingCompIds)
             );
@@ -344,19 +370,22 @@ export default function App() {
           setDistributionDate((prev) => (prev === preSyncToday ? syncedToday : prev));
         }
       }
-      setTelegramStatus({
+      setTelegramStatus((prev) => ({
+        ...prev,
         checked: true,
         configured: status.configured,
         defaultConfigured: status.defaultConfigured,
         encryptionEnvConfigured: status.encryptionEnvConfigured,
         encryptionKeySource: status.encryptionKeySource || 'none',
         encryptionKeyFingerprint: status.encryptionKeyFingerprint || '',
+        sessionSecretPersistent: Boolean(status.sessionSecretPersistent),
+        sessionSecretSource: status.sessionSecretSource || 'ephemeral',
         cronSecretConfigured: Boolean(status.cronSecretConfigured),
         publicBaseUrl: status.publicBaseUrl || '',
         byGroup: status.byGroup || {},
         serverDateVN: status.serverDateVN || '',
         serverTimeVN: status.serverTimeVN,
-      });
+      }));
     });
     let lastSessionSyncMs = Date.now();
     const syncServerAuthSession = async ({ showExpiredNotice = true } = {}) => {
@@ -414,19 +443,22 @@ export default function App() {
         if (status.serverNowMs) {
           setVietnamServerTimeOffsetMs(status.serverNowMs);
         }
-        setTelegramStatus({
+        setTelegramStatus((prev) => ({
+          ...prev,
           checked: true,
           configured: status.configured,
           defaultConfigured: status.defaultConfigured,
           encryptionEnvConfigured: status.encryptionEnvConfigured,
           encryptionKeySource: status.encryptionKeySource || 'none',
           encryptionKeyFingerprint: status.encryptionKeyFingerprint || '',
+          sessionSecretPersistent: Boolean(status.sessionSecretPersistent),
+          sessionSecretSource: status.sessionSecretSource || 'ephemeral',
           cronSecretConfigured: Boolean(status.cronSecretConfigured),
           publicBaseUrl: status.publicBaseUrl || '',
           byGroup: status.byGroup || {},
           serverDateVN: status.serverDateVN || '',
           serverTimeVN: status.serverTimeVN,
-        });
+        }));
       });
     };
     const statusHeartbeatTimer = setInterval(() => {
@@ -543,9 +575,9 @@ export default function App() {
 
   useEffect(() => {
     if (activeTab === 'settings' && activeGroup?.id) {
-      void refreshTelegramStatus(activeGroup.id);
+      void refreshTelegramStatus(activeGroup.id, { checkHealth: canEditActiveGroup });
     }
-  }, [activeTab, activeGroup?.id]);
+  }, [activeTab, activeGroup?.id, canEditActiveGroup]);
 
   useEffect(() => {
     if (activeGroup?.id) {
@@ -707,25 +739,32 @@ export default function App() {
   );
   const telegramSentAtForCurrentDate = deliveredEntryForCurrentDate?.sentAt || '';
 
-  const refreshTelegramStatus = async (targetGroupId = activeGroup?.id || '') => {
-    const status = await fetchTelegramServerStatus(targetGroupId);
+  const refreshTelegramStatus = async (
+    targetGroupId = activeGroup?.id || '',
+    { checkHealth = false } = {}
+  ) => {
+    const status = await fetchTelegramServerStatus(targetGroupId, { checkHealth });
     if (!status.ok) return;
     if (status.serverNowMs) {
       setVietnamServerTimeOffsetMs(status.serverNowMs);
     }
-    setTelegramStatus({
+    setTelegramStatus((prev) => ({
+      ...prev,
       checked: true,
       configured: status.configured,
       defaultConfigured: status.defaultConfigured,
       encryptionEnvConfigured: status.encryptionEnvConfigured,
       encryptionKeySource: status.encryptionKeySource || 'none',
       encryptionKeyFingerprint: status.encryptionKeyFingerprint || '',
+      sessionSecretPersistent: Boolean(status.sessionSecretPersistent),
+      sessionSecretSource: status.sessionSecretSource || 'ephemeral',
       cronSecretConfigured: Boolean(status.cronSecretConfigured),
+      botHealth: checkHealth ? status.botHealth : prev.botHealth,
       publicBaseUrl: status.publicBaseUrl || '',
       byGroup: status.byGroup || {},
       serverDateVN: status.serverDateVN || '',
       serverTimeVN: status.serverTimeVN,
-    });
+    }));
   };
 
   const formatSyncErrorMessage = (error, fallbackMsg) => {
@@ -778,6 +817,33 @@ export default function App() {
     };
   }, []);
 
+  const showVersionConflictModal = (targetId, latestMs, onForceOverwrite) => {
+    if (conflictPromptActiveRef.current) return;
+    conflictPromptActiveRef.current = true;
+    Modal.confirm({
+      title: 'Phát hiện thay đổi từ thiết bị hoặc tab khác',
+      content:
+        'Dữ liệu nhóm vừa được chỉnh sửa ở nơi khác trước khi bạn lưu. Bạn muốn giữ bản mới nhất từ máy chủ hay ghi đè bằng bản đang chỉnh?',
+      okText: 'Vẫn ghi đè bản của tôi',
+      cancelText: 'Tải bản mới nhất',
+      centered: true,
+      onOk: async () => {
+        conflictPromptActiveRef.current = false;
+        if (latestMs) {
+          lastKnownUpdatedAtByGroupRef.current.set(targetId, latestMs);
+        }
+        await onForceOverwrite();
+      },
+      onCancel: () => {
+        conflictPromptActiveRef.current = false;
+        if (latestMs) {
+          lastKnownUpdatedAtByGroupRef.current.set(targetId, latestMs);
+        }
+        messageApi.info('Đã tải lại dữ liệu mới nhất từ máy chủ.');
+      },
+    });
+  };
+
   const updateActiveGroup = async (updater, newPassword = '', options = {}) => {
     const targetId = activeGroup?.id;
     if (!targetId) return false;
@@ -786,23 +852,40 @@ export default function App() {
         groupsRef.current.find((g) => g.id === targetId) || activeGroup;
       if (!currentGroup) return false;
       const nextGroup = updater(currentGroup);
+      const expectedUpdatedAtMs =
+        options.expectedUpdatedAtMs ??
+        (lastKnownUpdatedAtByGroupRef.current.get(targetId) || currentGroup.updatedAtMs || 0);
+      const requestOptions = {
+        ...options,
+        expectedUpdatedAtMs,
+        enforceConflictCheck: options.forceOverwrite
+          ? false
+          : options.enforceConflictCheck !== false,
+      };
 
       commitGroupsState((prev) =>
         prev.map((g) => (g.id === targetId ? nextGroup : g))
       );
-      const res = await updateGroupOnServer(targetId, nextGroup, newPassword, options);
+      const res = await updateGroupOnServer(targetId, nextGroup, newPassword, requestOptions);
       if (!res.ok) {
         commitGroupsState((prev) =>
           prev.map((g) => (g.id === targetId ? currentGroup : g))
         );
         if (res.status === 401) {
           promptLeaderReauthOn401(currentGroup);
+        } else if (res.status === 409 && res.code === 'VERSION_CONFLICT') {
+          showVersionConflictModal(targetId, res.latestUpdatedAtMs, () =>
+            updateActiveGroup(updater, newPassword, { ...options, forceOverwrite: true })
+          );
         } else {
           messageApi.error(
             res.error || 'Không thể đồng bộ thay đổi lên máy chủ. Vui lòng thử lại.'
           );
         }
         return false;
+      }
+      if (res.updatedAtMs) {
+        lastKnownUpdatedAtByGroupRef.current.set(targetId, res.updatedAtMs);
       }
       if (res.session && authSession?.groupId === targetId) {
         setAuthSession(res.session);
@@ -1038,6 +1121,51 @@ export default function App() {
     }
   };
 
+  const handleResetGroupPassword = async (targetGroupId, newPassword) => {
+    if (!authSession || authSession.groupId !== 'group-1') {
+      return { ok: false, error: 'Chỉ Leader Nhóm 1 mới có quyền đặt lại mật khẩu cho nhóm khác.' };
+    }
+    try {
+      const res = await resetGroupPasswordByGroupOneOnServer(targetGroupId, newPassword);
+      if (res?.ok) {
+        const targetGrp = groupsRef.current.find((g) => g.id === targetGroupId);
+        messageApi.success(
+          `Đã đặt lại mật khẩu Leader cho ${targetGrp?.name || targetGroupId}.`
+        );
+        return { ok: true };
+      }
+      if (res?.status === 401) {
+        promptLeaderReauthOn401(groupsRef.current.find((g) => g.id === 'group-1') || activeGroup);
+      }
+      return { ok: false, error: res?.error || 'Không thể đặt lại mật khẩu cho nhóm này.' };
+    } catch {
+      return { ok: false, error: 'Lỗi hệ thống khi đặt lại mật khẩu nhóm.' };
+    }
+  };
+
+  const handleFetchAuditLogs = async (targetGroupId = activeGroup?.id || '') => {
+    const cleanId = String(targetGroupId || '').trim();
+    if (!cleanId) return;
+    setAuditLoadingByGroup((prev) => ({ ...prev, [cleanId]: true }));
+    setAuditErrorByGroup((prev) => ({ ...prev, [cleanId]: '' }));
+    try {
+      const res = await fetchGroupAuditLogsOnServer(cleanId);
+      if (res.ok) {
+        setAuditLogsByGroup((prev) => ({ ...prev, [cleanId]: res.logs || [] }));
+      } else {
+        if (res.status === 401) {
+          promptLeaderReauthOn401(groupsRef.current.find((g) => g.id === cleanId) || activeGroup);
+        }
+        setAuditErrorByGroup((prev) => ({
+          ...prev,
+          [cleanId]: res.error || 'Không thể tải nhật ký thao tác.',
+        }));
+      }
+    } finally {
+      setAuditLoadingByGroup((prev) => ({ ...prev, [cleanId]: false }));
+    }
+  };
+
   // Group CRUD (persisted through authenticated server gateway -> Firestore)
   const handleCreateGroup = async ({
     name,
@@ -1174,6 +1302,9 @@ export default function App() {
           preserveLatestMembers: true,
           preserveLatestWorkspace: true,
           syncLeaderCredentials: true,
+          enforceConflictCheck: false,
+          auditAction: 'group_update',
+          auditSummary: `Cập nhật thông tin ${nextGroup.name || groupId}`,
         });
         if (!res.ok) {
           commitGroupsState((prev) => prev.map((g) => (g.id === groupId ? existingGroup : g)));
@@ -1183,6 +1314,9 @@ export default function App() {
             messageApi.error(res.error || 'Không thể cập nhật thông tin nhóm.');
           }
           return false;
+        }
+        if (res.updatedAtMs) {
+          lastKnownUpdatedAtByGroupRef.current.set(groupId, res.updatedAtMs);
         }
         updatedSession = res.session || null;
         return true;
@@ -1222,6 +1356,13 @@ export default function App() {
   const pruneGroupScopedCaches = (groupId) => {
     if (!groupId) return;
     const prefix = `${groupId}:`;
+    clearUndoForGroup(groupId);
+    setAuditLogsByGroup((prev) => {
+      if (!prev[groupId]) return prev;
+      const next = { ...prev };
+      delete next[groupId];
+      return next;
+    });
     setLockedCellsByGroup((prev) => {
       const next = {};
       for (const [k, v] of Object.entries(prev || {})) {
@@ -1972,10 +2113,25 @@ export default function App() {
       return;
     }
 
+    if (activeGroup?.id) {
+      pushUndoSnapshot(activeGroup.id, {
+        label: 'Chia CAP tự động',
+        date: targetDate,
+        campaigns,
+        matrix,
+        members,
+      });
+    }
+
     const synced = await updateActiveGroup(
       (g) => applyDateDraftUpdate(g, targetDate, campaigns, res.matrix),
       '',
-      { preserveLatestMembers: true }
+      {
+        preserveLatestMembers: true,
+        auditAction: 'auto_distribute',
+        auditSummary: `Tự động chia ${res.stats.assignedTotalCap} CAP (${res.stats.assignedTotalPoints.toLocaleString('vi-VN')} point)`,
+        auditDate: targetDate,
+      }
     );
     if (!synced) return;
     setAlternativesByGroup((prev) => ({
@@ -2008,11 +2164,25 @@ export default function App() {
     if (!requireLeaderPermission()) return;
     await flushPendingCellEdits();
     const targetDate = distributionDate || getTodayDateString();
+    if (activeGroup?.id) {
+      pushUndoSnapshot(activeGroup.id, {
+        label: 'Đổi phương án gợi ý',
+        date: targetDate,
+        campaigns,
+        matrix,
+        members,
+      });
+    }
     const normalized = normalizeMatrix(altMatrix, campaigns, members);
     const synced = await updateActiveGroup(
       (g) => applyDateDraftUpdate(g, targetDate, campaigns, normalized),
       '',
-      { preserveLatestMembers: true }
+      {
+        preserveLatestMembers: true,
+        auditAction: 'auto_distribute',
+        auditSummary: `Chọn phương án gợi ý chia CAP ngày ${formatIsoToDdMmYyyy(targetDate)}`,
+        auditDate: targetDate,
+      }
     );
     if (!synced) return;
     messageApi.success('Đã chuyển sang phương án phân chia được chọn.');
@@ -2024,6 +2194,22 @@ export default function App() {
     if (!targetGroupId) return;
     const targetDate = distributionDate || getTodayDateString();
     const cleanVal = Math.max(0, Math.min(10000, Math.floor(Number(value) || 0)));
+
+    const burstKey = `${targetGroupId}:${targetDate}`;
+    const nowMs = Date.now();
+    if (
+      cellUndoBurstRef.current.key !== burstKey ||
+      nowMs - cellUndoBurstRef.current.atMs > 4000
+    ) {
+      pushUndoSnapshot(targetGroupId, {
+        label: 'Sửa ô CAP thủ công',
+        date: targetDate,
+        campaigns,
+        matrix,
+        members,
+      });
+    }
+    cellUndoBurstRef.current = { key: burstKey, atMs: nowMs };
 
     // Apply optimistic state immediately on the freshest group snapshot
     commitGroupsState((prev) =>
@@ -2059,18 +2245,38 @@ export default function App() {
       const actionPromise = enqueueGroupAction(targetGroupId, async () => {
         const latestGroup = groupsRef.current.find((g) => g.id === targetGroupId);
         if (!latestGroup) return false;
-        const res = await updateGroupOnServer(targetGroupId, latestGroup, '', {
-          preserveLatestMembers: true,
-        });
+        const expectedUpdatedAtMs =
+          lastKnownUpdatedAtByGroupRef.current.get(targetGroupId) || latestGroup.updatedAtMs || 0;
+        const sendCellPatch = async (forceOverwrite = false) =>
+          updateGroupOnServer(targetGroupId, latestGroup, '', {
+            preserveLatestMembers: true,
+            expectedUpdatedAtMs,
+            enforceConflictCheck: !forceOverwrite,
+            forceOverwrite,
+            auditAction: 'manual_matrix_edit',
+            auditSummary: `Chỉnh sửa tay số CAP ngày ${formatIsoToDdMmYyyy(targetDate)}`,
+            auditDate: targetDate,
+          });
+        const res = await sendCellPatch(false);
         if (!res.ok) {
           if (res.status === 401) {
             promptLeaderReauthOn401(latestGroup);
+          } else if (res.status === 409 && res.code === 'VERSION_CONFLICT') {
+            showVersionConflictModal(targetGroupId, res.latestUpdatedAtMs, async () => {
+              const forced = await sendCellPatch(true);
+              if (forced.ok && forced.updatedAtMs) {
+                lastKnownUpdatedAtByGroupRef.current.set(targetGroupId, forced.updatedAtMs);
+              }
+            });
           } else {
             messageApi.error(
               res.error || 'Không thể đồng bộ thay đổi lên máy chủ. Vui lòng thử lại.'
             );
           }
           return false;
+        }
+        if (res.updatedAtMs) {
+          lastKnownUpdatedAtByGroupRef.current.set(targetGroupId, res.updatedAtMs);
         }
         return true;
       });
@@ -2089,6 +2295,41 @@ export default function App() {
     };
   };
 
+  const handleUndo = async () => {
+    if (!requireLeaderPermission() || !activeGroup?.id) return false;
+    await flushPendingCellEdits();
+    const targetGroupId = activeGroup.id;
+    const snap = popUndoSnapshot(targetGroupId);
+    if (!snap) {
+      messageApi.info('Không còn thao tác nào để hoàn tác.');
+      return false;
+    }
+    const restoreDate = snap.date || distributionDate || getTodayDateString();
+    if (restoreDate !== distributionDate) {
+      setDistributionDate(restoreDate);
+    }
+    const synced = await updateActiveGroup(
+      (g) => {
+        const nextBase = {
+          ...g,
+          ...(Array.isArray(snap.members) && snap.members.length > 0 ? { members: snap.members } : {}),
+          ...(Array.isArray(snap.masterCampaigns) ? { campaigns: snap.masterCampaigns } : {}),
+        };
+        return applyDateDraftUpdate(nextBase, restoreDate, snap.campaigns, snap.matrix);
+      },
+      '',
+      {
+        preserveLatestMembers: false,
+        auditAction: 'undo_restore',
+        auditSummary: `Hoàn tác: ${snap.label}`,
+        auditDate: restoreDate,
+      }
+    );
+    if (!synced) return false;
+    messageApi.success(`Đã hoàn tác: ${snap.label}`);
+    return true;
+  };
+
   const handleApplyDailyOffers = async (
     dateStr,
     nextOffers,
@@ -2099,6 +2340,16 @@ export default function App() {
     await flushPendingCellEdits();
     const targetDate = dateStr || distributionDate || getTodayDateString();
     const todayStr = getTodayDateString();
+    if (activeGroup?.id) {
+      pushUndoSnapshot(activeGroup.id, {
+        label: 'Chọn offer ngày',
+        date: targetDate,
+        campaigns,
+        masterCampaigns: activeGroup.campaigns || [],
+        matrix,
+        members,
+      });
+    }
     const synced = await updateActiveGroup(
       (g) => {
         const preservedGroup =
@@ -2125,7 +2376,12 @@ export default function App() {
         return applyDateDraftUpdate(nextGroupWithCatalog, targetDate, nextOffers, nextMatrix);
       },
       '',
-      { preserveLatestMembers: true }
+      {
+        preserveLatestMembers: true,
+        auditAction: 'daily_offers_update',
+        auditSummary: `Cập nhật ${nextOffers.length} offer cho ngày ${formatIsoToDdMmYyyy(targetDate)}`,
+        auditDate: targetDate,
+      }
     );
     if (!synced) return false;
     setAlternativesByGroup((prev) => ({
@@ -2210,22 +2466,36 @@ export default function App() {
   // Member CRUD + Atomic Multi-Day Shift Management
   const handleAddMember = async (member) => {
     if (!requireLeaderPermission()) return false;
-    return updateActiveGroup((g) => {
-      const nextMembers = [...g.members, member];
-      return {
-        ...g,
-        members: nextMembers,
-        matrix: normalizeMatrix(g.matrix, g.campaigns, nextMembers),
-      };
-    });
+    return updateActiveGroup(
+      (g) => {
+        const nextMembers = [...g.members, member];
+        return {
+          ...g,
+          members: nextMembers,
+          matrix: normalizeMatrix(g.matrix, g.campaigns, nextMembers),
+        };
+      },
+      '',
+      {
+        auditAction: 'member_update',
+        auditSummary: `Thêm thành viên "${member?.name || 'mới'}"`,
+      }
+    );
   };
 
   const handleUpdateMember = async (updated) => {
     if (!requireLeaderPermission()) return false;
-    return updateActiveGroup((g) => ({
-      ...g,
-      members: g.members.map((m) => (m.id === updated.id ? updated : m)),
-    }));
+    return updateActiveGroup(
+      (g) => ({
+        ...g,
+        members: g.members.map((m) => (m.id === updated.id ? updated : m)),
+      }),
+      '',
+      {
+        auditAction: 'member_update',
+        auditSummary: `Cập nhật thông tin thành viên "${updated?.name || ''}"`,
+      }
+    );
   };
 
   const handleUpdateMemberMultiDateShifts = async (memberId, dateShiftsMap) => {
@@ -2383,15 +2653,32 @@ export default function App() {
       messageApi.warning('Nhóm cần giữ lại ít nhất 1 thành viên.');
       return false;
     }
-    const synced = await updateActiveGroup((g) => {
-      const nextMembers = g.members.filter((m) => m.id !== memberId);
-      return {
-        ...g,
-        members: nextMembers,
-        matrix: normalizeMatrix(g.matrix, g.campaigns, nextMembers),
-        dailyDrafts: sanitizeDailyDraftsMap(g.dailyDrafts, nextMembers),
-      };
-    });
+    const targetMember = members.find((m) => m.id === memberId);
+    if (activeGroup?.id) {
+      pushUndoSnapshot(activeGroup.id, {
+        label: `Xóa thành viên "${targetMember?.name || ''}"`,
+        date: distributionDate || getTodayDateString(),
+        campaigns,
+        matrix,
+        members,
+      });
+    }
+    const synced = await updateActiveGroup(
+      (g) => {
+        const nextMembers = g.members.filter((m) => m.id !== memberId);
+        return {
+          ...g,
+          members: nextMembers,
+          matrix: normalizeMatrix(g.matrix, g.campaigns, nextMembers),
+          dailyDrafts: sanitizeDailyDraftsMap(g.dailyDrafts, nextMembers),
+        };
+      },
+      '',
+      {
+        auditAction: 'member_delete',
+        auditSummary: `Xóa thành viên "${targetMember?.name || memberId}"`,
+      }
+    );
     if (synced) messageApi.success('Đã xóa thành viên.');
     return synced;
   };
@@ -2445,7 +2732,11 @@ export default function App() {
         };
       },
       '',
-      { preserveLatestMembers: true }
+      {
+        preserveLatestMembers: true,
+        auditAction: 'campaign_update',
+        auditSummary: `Thêm offer "${offer?.code || ''} - ${offer?.name || ''}"`,
+      }
     );
   };
 
@@ -2467,13 +2758,28 @@ export default function App() {
         };
       },
       '',
-      { preserveLatestMembers: true }
+      {
+        preserveLatestMembers: true,
+        auditAction: 'campaign_update',
+        auditSummary: `Cập nhật offer "${updated?.code || ''} - ${updated?.name || ''}"`,
+      }
     );
   };
 
   const handleDeleteCampaign = async (offerId) => {
     if (!requireLeaderPermission()) return false;
     await flushPendingCellEdits();
+    const targetOffer = allCampaigns.find((c) => c.id === offerId);
+    if (activeGroup?.id) {
+      pushUndoSnapshot(activeGroup.id, {
+        label: `Xóa offer "${targetOffer?.code || ''}"`,
+        date: distributionDate || getTodayDateString(),
+        campaigns,
+        masterCampaigns: activeGroup.campaigns || [],
+        matrix,
+        members,
+      });
+    }
     const synced = await updateActiveGroup(
       (g) => {
         const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
@@ -2486,7 +2792,11 @@ export default function App() {
         };
       },
       '',
-      { preserveLatestMembers: true }
+      {
+        preserveLatestMembers: true,
+        auditAction: 'campaign_update',
+        auditSummary: `Xóa offer "${targetOffer?.code || offerId}" khỏi Kho offer`,
+      }
     );
     if (synced) messageApi.success('Đã xóa offer khỏi Kho offer.');
     return synced;
@@ -2507,7 +2817,11 @@ export default function App() {
         };
       },
       '',
-      { preserveLatestMembers: true }
+      {
+        preserveLatestMembers: true,
+        auditAction: 'campaign_update',
+        auditSummary: `Đồng bộ lại danh sách ${sorted.length} offer`,
+      }
     );
   };
 
@@ -2670,7 +2984,11 @@ export default function App() {
         return { ...g, settings: nextSettings };
       },
       '',
-      { preserveLatestMembers: true }
+      {
+        preserveLatestMembers: true,
+        auditAction: 'settings_update',
+        auditSummary: 'Cập nhật cấu hình nhóm',
+      }
     );
     if (ok && activeGroup?.id) {
       void refreshTelegramStatus(activeGroup.id);
@@ -2860,6 +3178,9 @@ export default function App() {
               lockedCells={lockedCellsByGroup[currentLockKey] || {}}
               onToggleLockCell={handleToggleLockCell}
               onUnlockAllCells={handleUnlockAllCells}
+              canUndo={Boolean(peekUndoSnapshot(activeGroup?.id || ''))}
+              undoLabel={peekUndoSnapshot(activeGroup?.id || '')?.label || ''}
+              onUndo={handleUndo}
               rolloverInfo={rolloverInfo}
               onNavigateMembers={() => setActiveTab('members')}
               onNotify={notify}
@@ -2931,6 +3252,7 @@ export default function App() {
                 setLoginPreselectGroup(g || activeGroup);
                 setLoginModalOpen(true);
               }}
+              onResetGroupPassword={handleResetGroupPassword}
               onNotify={notify}
             />
           )}
@@ -2938,7 +3260,13 @@ export default function App() {
           {safeTab === 'history' && canEditActiveGroup && (
             <HistoryView
               groupName={activeGroup?.name || 'Nhóm'}
+              activeGroupId={activeGroup?.id || ''}
               history={history}
+              canViewAuditLogs={Boolean(canEditActiveGroup || authSession?.groupId === 'group-1')}
+              auditLogs={auditLogsByGroup[activeGroup?.id] || []}
+              auditLoading={Boolean(auditLoadingByGroup[activeGroup?.id])}
+              auditError={auditErrorByGroup[activeGroup?.id] || ''}
+              onFetchAuditLogs={handleFetchAuditLogs}
               onDeleteHistory={handleDeleteHistory}
               onNotify={notify}
             />

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { isValidTelegramChatId } from '../utils/telegramMessages.js';
 import { isValidTelegramBotToken } from '../utils/telegramBotConfig.js';
+import ResetGroupPasswordModal from './ResetGroupPasswordModal.jsx';
 
 export default function GroupsView({
   groups,
@@ -40,16 +41,19 @@ export default function GroupsView({
   onDeleteTelegramBotToken,
   onOpenLoginForGroup,
   onReauthenticateTelegram,
+  onResetGroupPassword,
   onNotify,
 }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState(null);
+  const [resetPwdTargetGroup, setResetPwdTargetGroup] = useState(null);
   const [saving, setSaving] = useState(false);
   const [testingTelegram, setTestingTelegram] = useState(false);
   const [deletingToken, setDeletingToken] = useState(false);
   const [editingBotTokenField, setEditingBotTokenField] = useState(false);
   const [mobileGroupsLayout, setMobileGroupsLayout] = useState('cards');
   const [form] = Form.useForm();
+  const isGroupOneLeader = authSession?.groupId === 'group-1';
 
   const openCreateModal = () => {
     setEditingGroup(null);
@@ -299,6 +303,16 @@ export default function GroupsView({
                 Sửa
               </Button>
             )}
+            {isGroupOneLeader && g.id !== 'group-1' && onResetGroupPassword && (
+              <Button
+                size="small"
+                aria-label={`Đặt lại mật khẩu ${g.name}`}
+                icon={<KeyRound className="w-3.5 h-3.5" />}
+                onClick={() => setResetPwdTargetGroup(g)}
+              >
+                Đặt lại MK
+              </Button>
+            )}
             {groups.length > 1 && isThisLeader && (
               <Popconfirm
                 title={`Xóa ${g.name}?`}
@@ -500,6 +514,17 @@ export default function GroupsView({
                       className="flex-1 min-w-[96px]"
                     >
                       Sửa nhóm
+                    </Button>
+                  )}
+                  {isGroupOneLeader && g.id !== 'group-1' && onResetGroupPassword && (
+                    <Button
+                      size="middle"
+                      aria-label={`Đặt lại mật khẩu ${g.name}`}
+                      icon={<KeyRound className="w-3.5 h-3.5" />}
+                      onClick={() => setResetPwdTargetGroup(g)}
+                      className="flex-1 min-w-[116px]"
+                    >
+                      Đặt lại MK
                     </Button>
                   )}
                   {groups.length > 1 && isThisLeader && (
@@ -883,6 +908,13 @@ export default function GroupsView({
 
         </Form>
       </Modal>
+
+      <ResetGroupPasswordModal
+        open={Boolean(resetPwdTargetGroup)}
+        targetGroup={resetPwdTargetGroup}
+        onClose={() => setResetPwdTargetGroup(null)}
+        onSubmit={onResetGroupPassword}
+      />
     </div>
   );
 }

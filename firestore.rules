@@ -262,6 +262,41 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidAuditLog(data, groupId, logId) {
+      return data is map
+        && data.keys().hasAll([
+          'id',
+          'groupId',
+          'actorUsername',
+          'actorDisplayName',
+          'action',
+          'summary',
+          'targetDate',
+          'timestampMs',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'groupId',
+          'actorUsername',
+          'actorDisplayName',
+          'action',
+          'summary',
+          'targetDate',
+          'timestampMs',
+          'createdAt'
+        ])
+        && data.id is string && data.id == logId && isValidId(data.id)
+        && data.groupId is string && data.groupId == groupId && isValidId(data.groupId)
+        && data.actorUsername is string && data.actorUsername.size() >= 1 && data.actorUsername.size() <= 64
+        && data.actorDisplayName is string && data.actorDisplayName.size() >= 1 && data.actorDisplayName.size() <= 120
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 48
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240
+        && isValidDateOrEmpty(data.targetDate)
+        && data.timestampMs is number && data.timestampMs >= 0
+        && data.createdAt is timestamp;
+    }
+
     match /groups/{groupId} {
       allow get: if isValidId(groupId);
       allow list: if resource.data.visibility == 'shared';
@@ -321,6 +356,22 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isValidId(groupId) && isValidId(historyId)
           && exists(/databases/$(database)/documents/groups/$(groupId));
+      }
+
+      match /auditLogs/{logId} {
+        allow get: if isValidId(groupId) && isValidId(logId)
+          && exists(/databases/$(database)/documents/groups/$(groupId));
+        allow list: if resource.data.groupId == groupId;
+        allow create: if isValidId(groupId) && isValidId(logId)
+          && isValidAuditLog(incoming(), groupId, logId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/groups/$(groupId));
+        allow update: if false;
+        allow delete: if isValidId(groupId) && isValidId(logId)
+          && (
+            !existsAfter(/databases/$(database)/documents/groups/$(groupId))
+            || exists(/databases/$(database)/documents/groups/$(groupId))
+          );
       }
     }
 

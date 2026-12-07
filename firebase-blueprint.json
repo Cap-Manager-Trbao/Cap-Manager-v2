@@ -359,6 +359,76 @@
       },
       "required": ["groupId", "updatedAt"]
     },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable leader action audit log entry for a group.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique audit log ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupId": {
+          "type": "string",
+          "description": "Parent group ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUsername": {
+          "type": "string",
+          "description": "Username of the Leader who performed the action",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "actorDisplayName": {
+          "type": "string",
+          "description": "Display name of the Leader who performed the action",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "action": {
+          "type": "string",
+          "description": "Categorized action key",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "summary": {
+          "type": "string",
+          "description": "Plain-language Vietnamese action description",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "targetDate": {
+          "type": "string",
+          "description": "Optional affected CAP date YYYY-MM-DD or empty string",
+          "maxLength": 10
+        },
+        "timestampMs": {
+          "type": "number",
+          "description": "Epoch milliseconds of action"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "groupId",
+        "actorUsername",
+        "actorDisplayName",
+        "action",
+        "summary",
+        "targetDate",
+        "timestampMs",
+        "createdAt"
+      ]
+    },
     "ConnectionTest": {
       "title": "ConnectionTest",
       "description": "Health check document for Firestore startup connectivity check.",
@@ -378,6 +448,10 @@
     "/groups/{groupId}/history/{historyId}": {
       "schema": { "$ref": "#/entities/HistoryRecord" },
       "description": "Per-group daily CAP distribution history snapshots."
+    },
+    "/groups/{groupId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Per-group immutable leader action audit logs."
     },
     "/groupCredentials/{groupId}": {
       "schema": { "$ref": "#/entities/GroupCredential" },

@@ -109,6 +109,7 @@ function mapGroupDoc(docSnap) {
     dailyDrafts: sanitizeDailyDraftsMap(data.dailyDrafts, members),
     settings: sanitizeSettings(data.settings),
     createdAtMs: data.createdAt?.toMillis?.() || 0,
+    updatedAtMs: data.updatedAt?.toMillis?.() || 0,
   };
 }
 
