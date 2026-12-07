@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyBatchShiftScheduleToMembers,
+  assertGroupOneLeaderSession,
   assertLeaderSessionForGroup,
   buildMergedGroupUpdatePayload,
   isValidFirestoreId,
@@ -33,6 +34,27 @@ describe('leaderHelpers', () => {
     assert.deepEqual(
       assertLeaderSessionForGroup({ groupId: 'group-2', username: 'leader2' }, 'group-2'),
       { ok: true, groupId: 'group-2' }
+    );
+
+    assert.deepEqual(assertGroupOneLeaderSession(null, 'Chỉ Nhóm 1'), {
+      ok: false,
+      status: 401,
+      error:
+        'Phiên đăng nhập Leader trên máy chủ chưa kích hoạt hoặc đã hết hạn. Vui lòng đăng nhập lại Leader.',
+    });
+
+    assert.deepEqual(
+      assertGroupOneLeaderSession({ groupId: 'group-2', username: 'leader2' }, 'Chỉ Nhóm 1'),
+      {
+        ok: false,
+        status: 403,
+        error: 'Chỉ Nhóm 1',
+      }
+    );
+
+    assert.deepEqual(
+      assertGroupOneLeaderSession({ groupId: 'group-1', username: 'leader1' }, 'Chỉ Nhóm 1'),
+      { ok: true, groupId: 'group-1' }
     );
   });
 

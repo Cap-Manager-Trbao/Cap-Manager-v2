@@ -12,8 +12,11 @@ import {
   createId,
   formatIsoToDdMmYyyy,
   getTodayDateString,
+  loadFromSessionStorage,
   loadFromStorage,
+  removeFromSessionStorage,
   removeFromStorage,
+  saveToSessionStorage,
   saveToStorage,
   setVietnamServerTimeOffsetMs,
 } from './utils/storage.js';
@@ -45,6 +48,7 @@ import {
   sanitizeDailyDraftsMap,
   syncCatalogFromDailySelection,
 } from './utils/dailyDrafts.js';
+import { reconcileSyncedGroups } from './utils/groupSync.js';
 import {
   buildDashboardShareLink,
   computeDistributionDiff,
@@ -67,6 +71,7 @@ import {
   changeLeaderPasswordOnServer,
   checkLeaderUsernameOnServer,
   checkServerAuthSession,
+  clearInMemorySessionToken,
   createGroupOnServer,
   deleteGroupOnServer,
   deleteGroupTelegramBotToken,
@@ -84,6 +89,11 @@ import {
   updateGroupOnServer,
 } from './utils/telegramClient.js';
 import { isValidTelegramBotToken } from './utils/telegramBotConfig.js';
+import {
+  chooseAuthStorageTarget,
+  normalizeStoredAuthSession,
+  reconcileAuthWithServer,
+} from './utils/authSession.js';
 import { testConnection } from './firebase.js';
 import {
   seedInitialGroupsIfEmpty,
@@ -133,11 +143,28 @@ function getAntdTheme(isDark) {
 }
 
 function loadSavedAuthSession() {
-  const saved = loadFromStorage(STORAGE_KEYS.AUTH_SESSION, null);
-  if (!saved || typeof saved !== 'object' || !saved.groupId || !saved.username) {
-    return null;
+  const savedLocal = loadFromStorage(STORAGE_KEYS.AUTH_SESSION, null);
+  const normalizedLocal = normalizeStoredAuthSession(savedLocal, Date.now(), {
+    defaultRememberMe: true,
+  });
+  if (savedLocal && !normalizedLocal) {
+    removeFromStorage(STORAGE_KEYS.AUTH_SESSION);
   }
-  return saved;
+  if (normalizedLocal && normalizedLocal.rememberMe) {
+    return normalizedLocal;
+  }
+  if (normalizedLocal && !normalizedLocal.rememberMe) {
+    removeFromStorage(STORAGE_KEYS.AUTH_SESSION);
+  }
+
+  const savedSession = loadFromSessionStorage(STORAGE_KEYS.AUTH_SESSION, null);
+  const normalizedSession = normalizeStoredAuthSession(savedSession, Date.now(), {
+    defaultRememberMe: false,
+  });
+  if (savedSession && !normalizedSession) {
+    removeFromSessionStorage(STORAGE_KEYS.AUTH_SESSION);
+  }
+  return normalizedSession;
 }
 
 const VIEWER_ALLOWED_TABS = new Set(['dashboard', 'members', 'groups']);
@@ -195,10 +222,15 @@ export default function App() {
     return savedId || 'group-1';
   });
   const [authSession, setAuthSession] = useState(() => loadSavedAuthSession());
+  const authSessionRef = useRef(authSession);
+  authSessionRef.current = authSession;
+  const expiredNoticeShownRef = useRef(false);
   const [serverAuthGroupId, setServerAuthGroupId] = useState(null);
   const pendingTelegramActionRef = useRef(null);
   const publishingRef = useRef(false);
   const groupActionQueuesRef = useRef(new Map());
+  const pendingGroupEditsRef = useRef(new Map());
+  const pendingCompletionEditsRef = useRef(new Map());
   const pendingCellFlushRef = useRef(null);
   const [isPublishingDistribution, setIsPublishingDistribution] = useState(false);
   const [deliveredMatrixHashes, setDeliveredMatrixHashes] = useState({});
@@ -228,6 +260,30 @@ export default function App() {
     setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
+  const beginPendingCount = (mapRef, groupId) => {
+    const key = String(groupId || 'default');
+    const prevCount = mapRef.current.get(key) || 0;
+    mapRef.current.set(key, prevCount + 1);
+  };
+
+  const endPendingCount = (mapRef, groupId) => {
+    const key = String(groupId || 'default');
+    const prevCount = mapRef.current.get(key) || 0;
+    if (prevCount <= 1) {
+      mapRef.current.delete(key);
+    } else {
+      mapRef.current.set(key, prevCount - 1);
+    }
+  };
+
+  const getPendingIdsSet = (mapRef) => {
+    const ids = new Set();
+    for (const [key, count] of mapRef.current.entries()) {
+      if (count > 0) ids.add(key);
+    }
+    return ids;
+  };
+
   const commitGroupsState = (updaterOrList) => {
     const nextList =
       typeof updaterOrList === 'function' ? updaterOrList(groupsRef.current) : updaterOrList;
@@ -255,7 +311,14 @@ export default function App() {
         unsubscribe = subscribeGroups(
           (syncedGroups) => {
             if (!active) return;
-            commitGroupsState(syncedGroups);
+            const pendingIds = getPendingIdsSet(pendingGroupEditsRef);
+            if (pendingCellFlushRef.current?.groupId) {
+              pendingIds.add(pendingCellFlushRef.current.groupId);
+            }
+            const pendingCompIds = getPendingIdsSet(pendingCompletionEditsRef);
+            commitGroupsState((current) =>
+              reconcileSyncedGroups(current, syncedGroups, pendingIds, pendingCompIds)
+            );
             setGroupsLoaded(true);
           },
           (err) => {
@@ -295,12 +358,53 @@ export default function App() {
         serverTimeVN: status.serverTimeVN,
       });
     });
-    checkServerAuthSession().then((res) => {
-      if (!active) return;
-      if (res.authenticated && res.groupId) {
-        setServerAuthGroupId(res.groupId);
+    let lastSessionSyncMs = Date.now();
+    const syncServerAuthSession = async ({ showExpiredNotice = true } = {}) => {
+      lastSessionSyncMs = Date.now();
+      const res = await checkServerAuthSession();
+      if (!active || !res.ok) return;
+      const currentAuth = authSessionRef.current;
+      const matchedGroup = res.groupId
+        ? groupsRef.current.find((g) => g.id === res.groupId) || null
+        : null;
+      const reconciled = reconcileAuthWithServer({
+        currentAuthSession: currentAuth,
+        serverResult: res,
+        matchedGroup,
+      });
+      if (reconciled.nextServerAuthGroupId !== undefined) {
+        setServerAuthGroupId(reconciled.nextServerAuthGroupId);
       }
-    });
+      if (reconciled.status === 'authenticated') {
+        expiredNoticeShownRef.current = false;
+        setAuthSession((prev) => {
+          const next = reconciled.nextAuthSession;
+          if (
+            prev &&
+            next &&
+            prev.groupId === next.groupId &&
+            prev.username === next.username &&
+            prev.displayName === next.displayName &&
+            prev.rememberMe === next.rememberMe &&
+            prev.expiresAt === next.expiresAt
+          ) {
+            return prev;
+          }
+          return next;
+        });
+      } else if (reconciled.status === 'unauthenticated' && reconciled.shouldNotifyExpired) {
+        setAuthSession(null);
+        if (showExpiredNotice && !expiredNoticeShownRef.current) {
+          expiredNoticeShownRef.current = true;
+          messageApi.info(
+            'Phiên đăng nhập Leader đã hết hạn hoặc máy chủ vừa khởi động lại. Bạn đang ở chế độ người xem.'
+          );
+        }
+      }
+    };
+
+    void syncServerAuthSession({ showExpiredNotice: true });
+
     let lastStatusPingMs = Date.now();
     const runStatusHeartbeat = () => {
       if (!active) return;
@@ -329,15 +433,32 @@ export default function App() {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       runStatusHeartbeat();
     }, 90_000);
-    const handleVisibilityChange = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        if (Date.now() - lastStatusPingMs >= 60_000) {
-          runStatusHeartbeat();
-        }
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (Date.now() - lastStatusPingMs >= 60_000) {
+        runStatusHeartbeat();
+      }
+      if (Date.now() - lastSessionSyncMs >= 60_000) {
+        void syncServerAuthSession({ showExpiredNotice: true });
+      }
+    };
+    const handleStorageSync = (e) => {
+      if (e.key !== STORAGE_KEYS.AUTH_SESSION) return;
+      const parsed = loadSavedAuthSession();
+      setAuthSession(parsed);
+      if (parsed) {
+        void syncServerAuthSession({ showExpiredNotice: false });
+      } else {
+        clearInMemorySessionToken();
+        setServerAuthGroupId(null);
       }
     };
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibilityChange);
+      document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleVisibilityOrFocus);
+      window.addEventListener('storage', handleStorageSync);
     }
 
     let lastKnownTodayVN = getTodayDateString();
@@ -355,7 +476,11 @@ export default function App() {
       clearInterval(statusHeartbeatTimer);
       clearInterval(midnightTimer);
       if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleVisibilityOrFocus);
+        window.removeEventListener('storage', handleStorageSync);
       }
       unsubscribe();
     };
@@ -429,10 +554,16 @@ export default function App() {
   }, [activeGroup?.id]);
 
   useEffect(() => {
-    if (authSession) {
+    const target = chooseAuthStorageTarget(authSession);
+    if (target === 'local') {
       saveToStorage(STORAGE_KEYS.AUTH_SESSION, authSession);
+      removeFromSessionStorage(STORAGE_KEYS.AUTH_SESSION);
+    } else if (target === 'session') {
+      saveToSessionStorage(STORAGE_KEYS.AUTH_SESSION, authSession);
+      removeFromStorage(STORAGE_KEYS.AUTH_SESSION);
     } else {
       removeFromStorage(STORAGE_KEYS.AUTH_SESSION);
+      removeFromSessionStorage(STORAGE_KEYS.AUTH_SESSION);
     }
   }, [authSession]);
 
@@ -614,8 +745,14 @@ export default function App() {
 
   const enqueueGroupAction = (groupId, taskFn) => {
     const key = String(groupId || 'default');
+    beginPendingCount(pendingGroupEditsRef, key);
     const prev = groupActionQueuesRef.current.get(key) || Promise.resolve();
-    const next = prev.catch(() => false).then(() => taskFn());
+    const next = prev
+      .catch(() => false)
+      .then(() => taskFn())
+      .finally(() => {
+        endPendingCount(pendingGroupEditsRef, key);
+      });
     const cleanup = next.finally(() => {
       if (groupActionQueuesRef.current.get(key) === cleanup) {
         groupActionQueuesRef.current.delete(key);
@@ -707,9 +844,9 @@ export default function App() {
   };
 
   // Auth Handlers (verified authoritatively via server /api/auth/login)
-  const handleLogin = async (username, password) => {
+  const handleLogin = async (username, password, rememberMe = false) => {
     try {
-      const serverRes = await loginLeaderOnServer(username, password);
+      const serverRes = await loginLeaderOnServer(username, password, rememberMe);
       if (!serverRes.ok || !serverRes.session) {
         messageApi.error(
           serverRes.status === 0
@@ -720,6 +857,7 @@ export default function App() {
       }
 
       const matchedGroup = groups.find((g) => g.id === serverRes.session.groupId);
+      expiredNoticeShownRef.current = false;
       setAuthSession(serverRes.session);
       setActiveGroupId(serverRes.session.groupId);
       setServerAuthGroupId(serverRes.session.groupId);
@@ -882,7 +1020,13 @@ export default function App() {
         newPassword
       );
       if (res?.ok) {
-        messageApi.success(`Đã đổi mật khẩu Leader cho ${activeGroup.name}.`);
+        if (res.session) {
+          setAuthSession(res.session);
+          setServerAuthGroupId(activeGroup.id);
+        }
+        messageApi.success(
+          `Đã đổi mật khẩu Leader cho ${activeGroup.name} và tự động đăng xuất mọi thiết bị khác.`
+        );
         return { ok: true };
       }
       if (res?.status === 401) {
@@ -1797,6 +1941,7 @@ export default function App() {
       })
     );
 
+    beginPendingCount(pendingCompletionEditsRef, targetId);
     try {
       await toggleCapCompletionInFirestore(targetId, targetDate, offerId, memberId, nextDone);
     } catch (err) {
@@ -1806,6 +1951,8 @@ export default function App() {
       messageApi.error(
         formatSyncErrorMessage(err, 'Không thể đồng bộ trạng thái hoàn thành lên máy chủ.')
       );
+    } finally {
+      endPendingCount(pendingCompletionEditsRef, targetId);
     }
   };
 
@@ -1909,8 +2056,7 @@ export default function App() {
     }
 
     const flushFn = () => {
-      pendingCellFlushRef.current = null;
-      return enqueueGroupAction(targetGroupId, async () => {
+      const actionPromise = enqueueGroupAction(targetGroupId, async () => {
         const latestGroup = groupsRef.current.find((g) => g.id === targetGroupId);
         if (!latestGroup) return false;
         const res = await updateGroupOnServer(targetGroupId, latestGroup, '', {
@@ -1928,6 +2074,8 @@ export default function App() {
         }
         return true;
       });
+      pendingCellFlushRef.current = null;
+      return actionPromise;
     };
 
     const timer = setTimeout(() => {
@@ -1935,6 +2083,7 @@ export default function App() {
     }, 280);
 
     pendingCellFlushRef.current = {
+      groupId: targetGroupId,
       timer,
       flush: flushFn,
     };
@@ -2480,6 +2629,10 @@ export default function App() {
     if (!activeGroup?.id || !requireLeaderPermission()) {
       return { ok: false };
     }
+    if (activeGroup.id !== 'group-1') {
+      messageApi.error('Chỉ Leader Nhóm 1 mới có quyền chạy kiểm tra Cron chống ngủ server.');
+      return { ok: false };
+    }
     const res = await triggerManualCronCheck(activeGroup.id);
     if (res.ok) {
       setServerAuthGroupId(activeGroup.id);
@@ -2505,10 +2658,17 @@ export default function App() {
     return res;
   };
 
-  const handleUpdateSettings = async (nextSettings) => {
+  const handleUpdateSettings = async (patchOrUpdater) => {
     if (!requireLeaderPermission()) return false;
     const ok = await updateActiveGroup(
-      (g) => ({ ...g, settings: nextSettings }),
+      (g) => {
+        const baseSettings = g.settings || DEFAULT_SETTINGS;
+        const nextSettings =
+          typeof patchOrUpdater === 'function'
+            ? patchOrUpdater(baseSettings)
+            : { ...baseSettings, ...(patchOrUpdater || {}) };
+        return { ...g, settings: nextSettings };
+      },
       '',
       { preserveLatestMembers: true }
     );
@@ -2611,7 +2771,10 @@ export default function App() {
       {contextHolder}
       <LayoutShell
         activeTab={safeTab}
-        onTabChange={setActiveTab}
+        onTabChange={(nextTab) => {
+          void flushPendingCellEdits();
+          setActiveTab(nextTab);
+        }}
         groups={groups}
         activeGroup={activeGroup}
         onSelectGroup={handleSelectGroup}
@@ -2643,7 +2806,10 @@ export default function App() {
               if (dateStr) setDistributionDate(dateStr);
               setActiveTab('distribute');
             }}
-            onNavigate={setActiveTab}
+            onNavigate={(nextTab) => {
+              void flushPendingCellEdits();
+              setActiveTab(nextTab);
+            }}
             onExportRecord={handleExportRecordToExcel}
             onNotify={notify}
           />
@@ -2673,7 +2839,10 @@ export default function App() {
               stats={stats}
               settings={settings}
               distributionDate={distributionDate}
-              onChangeDistributionDate={setDistributionDate}
+              onChangeDistributionDate={(nextDate) => {
+                void flushPendingCellEdits();
+                setDistributionDate(nextDate);
+              }}
               alternatives={alternativesByGroup[currentAlternativesKey] || []}
               onUpdateSettings={handleUpdateSettings}
               onAutoDistribute={handleAutoDistribute}
@@ -2816,7 +2985,7 @@ export default function App() {
       <LoginModal
         open={loginModalOpen}
         groups={groups}
-        preselectedGroup={loginPreselectGroup}
+        preselectedGroup={loginPreselectGroup || activeGroup}
         onClose={() => {
           pendingTelegramActionRef.current = null;
           setLoginModalOpen(false);

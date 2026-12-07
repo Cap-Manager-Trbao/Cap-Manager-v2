@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Button, Drawer, Select } from 'antd';
+import { Button, Drawer } from 'antd';
+import SafeSelect from './SafeSelect.jsx';
 import {
   LayoutDashboard,
   SlidersHorizontal,
@@ -117,7 +118,7 @@ export default function LayoutShell({
         <label htmlFor={isMobile ? 'group-select-mobile' : 'group-select-desktop'} className="block text-[11px] font-medium text-slate-400 mb-1.5">
           Nhóm đang xem
         </label>
-        <Select
+        <SafeSelect
           id={isMobile ? 'group-select-mobile' : 'group-select-desktop'}
           value={activeGroup?.id}
           onChange={(val) => {

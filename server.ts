@@ -37,6 +37,7 @@ import {
 } from './src/utils/groupSanitizers.js';
 import {
   applyBatchShiftScheduleToMembers,
+  assertGroupOneLeaderSession,
   assertLeaderSessionForGroup,
   buildMergedGroupUpdatePayload,
   isValidFirestoreId,
@@ -85,6 +86,18 @@ import {
   classifyTelegramPhotoFailure,
   parseTelegramImagePayload,
 } from './src/server/telegramPhotoHelpers.ts';
+import {
+  buildSessionCookieHeader,
+  computeCredentialVersion,
+  resolveSessionSecretInfo,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_MS,
+  type SessionPayload,
+  shouldRenewSessionToken,
+  signSessionTokenWithSecret,
+  verifyCredentialVersion,
+  verifySessionTokenWithSecret,
+} from './src/server/sessionHelpers.ts';
 
 function resolveCliPortAndHost(): { port: number; host: string } {
   const args = process.argv.slice(2);
@@ -115,28 +128,8 @@ function resolveCliPortAndHost(): { port: number; host: string } {
 const { port: PORT, host: HOST } = resolveCliPortAndHost();
 const IS_PROD = process.env.NODE_ENV === 'production';
 const IS_TEST = process.env.NODE_ENV === 'test';
-const SESSION_COOKIE_NAME = 'cap_leader_session';
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
-// Signing secret stays strictly in server memory / env or tmp key file (never in app source or client)
-function resolvePersistentSessionSecret(): string {
-  const fromEnv = String(process.env.SESSION_SECRET || '').trim();
-  if (fromEnv.length >= 16) return fromEnv;
-  const keyFile = path.join(os.tmpdir(), 'cap-manager-session-v1.key');
-  try {
-    if (fs.existsSync(keyFile)) {
-      const existing = fs.readFileSync(keyFile, 'utf8').trim();
-      if (existing.length >= 32) return existing;
-    }
-    const generated = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(keyFile, generated, { mode: 0o600 });
-    return generated;
-  } catch {
-    return crypto.randomBytes(32).toString('hex');
-  }
-}
-
-const SESSION_SECRET = resolvePersistentSessionSecret();
+const SESSION_SECRET_INFO = resolveSessionSecretInfo(process.env);
+const SESSION_SECRET = SESSION_SECRET_INFO.secret;
 
 const firebaseConfigPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
 const firebaseConfig = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf8'));
@@ -147,13 +140,6 @@ const dbConfig =
     : JSON.parse(fs.readFileSync(firestoreFallbackPath, 'utf8'));
 const firebaseApp = initializeApp(dbConfig, 'cap-server');
 const db = getFirestore(firebaseApp, dbConfig.firestoreDatabaseId);
-
-interface SessionPayload {
-  groupId: string;
-  username: string;
-  displayName: string;
-  exp: number;
-}
 
 function getAppBaseUrl(req?: Request, groupSettings?: Record<string, unknown>): string {
   const configuredRaw =
@@ -173,57 +159,12 @@ function getAppBaseUrl(req?: Request, groupSettings?: Record<string, unknown>): 
   });
 }
 
-function base64UrlEncode(input: string): string {
-  return Buffer.from(input, 'utf8').toString('base64url');
-}
-
-function base64UrlDecode(input: string): string {
-  return Buffer.from(input, 'base64url').toString('utf8');
-}
-
-function signSessionToken(payload: Omit<SessionPayload, 'exp'>): string {
-  const fullPayload: SessionPayload = {
-    ...payload,
-    exp: Date.now() + SESSION_TTL_MS,
-  };
-  const encoded = base64UrlEncode(JSON.stringify(fullPayload));
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
-  return `${encoded}.${sig}`;
+function signSessionToken(payload: Omit<SessionPayload, 'exp'>): { token: string; exp: number } {
+  return signSessionTokenWithSecret(payload, SESSION_SECRET);
 }
 
 function verifySessionToken(token: string | undefined | null): SessionPayload | null {
-  if (!token || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [encoded, sig] = parts;
-  if (!encoded || !sig) return null;
-
-  const expectedSig = crypto
-    .createHmac('sha256', SESSION_SECRET)
-    .update(encoded)
-    .digest('base64url');
-
-  const sigBuf = Buffer.from(sig);
-  const expectedBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(base64UrlDecode(encoded)) as SessionPayload;
-    if (
-      !parsed ||
-      typeof parsed.groupId !== 'string' ||
-      typeof parsed.username !== 'string' ||
-      typeof parsed.exp !== 'number' ||
-      parsed.exp < Date.now()
-    ) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
+  return verifySessionTokenWithSecret(token, SESSION_SECRET);
 }
 
 function parseCookies(cookieHeader: string | undefined): Record<string, string> {
@@ -260,35 +201,63 @@ function isHttpsRequest(req: Request): boolean {
   );
 }
 
-function setSessionCookie(req: Request, res: Response, token: string): void {
-  const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
-  const https = isHttpsRequest(req);
-  const attrs = [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
-    'Path=/',
-    'HttpOnly',
-    `Max-Age=${maxAgeSec}`,
-    https ? 'SameSite=None' : 'SameSite=Lax',
-  ];
-  if (https) {
-    attrs.push('Secure', 'Partitioned');
-  }
-  res.setHeader('Set-Cookie', attrs.join('; '));
+function setSessionCookie(req: Request, res: Response, token: string, persistent = true): void {
+  res.setHeader(
+    'Set-Cookie',
+    buildSessionCookieHeader({
+      name: SESSION_COOKIE_NAME,
+      token,
+      maxAgeSec: Math.floor(SESSION_TTL_MS / 1000),
+      isHttps: isHttpsRequest(req),
+      persistent,
+      clear: false,
+    })
+  );
 }
 
 function clearSessionCookie(req: Request, res: Response): void {
-  const https = isHttpsRequest(req);
-  const attrs = [
-    `${SESSION_COOKIE_NAME}=`,
-    'Path=/',
-    'HttpOnly',
-    'Max-Age=0',
-    https ? 'SameSite=None' : 'SameSite=Lax',
-  ];
-  if (https) {
-    attrs.push('Secure', 'Partitioned');
+  res.setHeader(
+    'Set-Cookie',
+    buildSessionCookieHeader({
+      name: SESSION_COOKIE_NAME,
+      isHttps: isHttpsRequest(req),
+      clear: true,
+    })
+  );
+}
+
+const credVersionCache = new Map<string, { ver: string; fetchedAtMs: number }>();
+const CRED_VERSION_CACHE_TTL_MS = 5000;
+
+function invalidateCredVersionCache(groupId?: string): void {
+  if (groupId) {
+    credVersionCache.delete(groupId);
+  } else {
+    credVersionCache.clear();
   }
-  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+async function getGroupCredentialVersion(groupId: string): Promise<string | null> {
+  const cleanId = String(groupId || '').trim();
+  if (!cleanId) return null;
+  const cached = credVersionCache.get(cleanId);
+  const nowMs = Date.now();
+  if (cached && nowMs - cached.fetchedAtMs < CRED_VERSION_CACHE_TTL_MS) {
+    return cached.ver;
+  }
+  try {
+    const snap = await getDoc(doc(db, 'groupCredentials', cleanId));
+    if (!snap.exists()) {
+      credVersionCache.delete(cleanId);
+      return null;
+    }
+    const data = snap.data();
+    const ver = computeCredentialVersion(cleanId, data.salt, data.passwordHash, SESSION_SECRET);
+    credVersionCache.set(cleanId, { ver, fetchedAtMs: nowMs });
+    return ver;
+  } catch {
+    return cached?.ver || null;
+  }
 }
 
 function hasValidSameOriginOrAjaxHeader(req: Request): boolean {
@@ -309,12 +278,20 @@ function hasValidSameOriginOrAjaxHeader(req: Request): boolean {
   }
 }
 
-function getAuthenticatedSession(req: Request, { requireCsrfCheck = true } = {}): SessionPayload | null {
+async function getAuthenticatedSessionWithRawToken(
+  req: Request,
+  { requireCsrfCheck = true } = {}
+): Promise<{ session: SessionPayload; rawToken: string; hadCookie?: boolean } | null> {
   const authHeader = String(req.headers.authorization || '').trim();
   if (authHeader.toLowerCase().startsWith('bearer ')) {
     const bearer = authHeader.slice(7).trim();
     const parsed = verifySessionToken(bearer);
-    if (parsed) return parsed;
+    if (parsed) {
+      const liveVer = await getGroupCredentialVersion(parsed.groupId);
+      if (liveVer && verifyCredentialVersion(parsed.ver, liveVer)) {
+        return { session: parsed, rawToken: bearer };
+      }
+    }
   }
 
   const cookies = parseCookies(req.headers.cookie);
@@ -323,10 +300,24 @@ function getAuthenticatedSession(req: Request, { requireCsrfCheck = true } = {})
     if (requireCsrfCheck && !hasValidSameOriginOrAjaxHeader(req)) {
       return null;
     }
-    return verifySessionToken(cookieToken);
+    const parsed = verifySessionToken(cookieToken);
+    if (parsed) {
+      const liveVer = await getGroupCredentialVersion(parsed.groupId);
+      if (liveVer && verifyCredentialVersion(parsed.ver, liveVer)) {
+        return { session: parsed, rawToken: cookieToken, hadCookie: true };
+      }
+    }
   }
 
   return null;
+}
+
+async function getAuthenticatedSession(
+  req: Request,
+  { requireCsrfCheck = true } = {}
+): Promise<SessionPayload | null> {
+  const res = await getAuthenticatedSessionWithRawToken(req, { requireCsrfCheck });
+  return res?.session || null;
 }
 
 // Simple in-memory sliding-window rate limiter per key
@@ -1405,18 +1396,26 @@ async function startServer(): Promise<void> {
         return;
       }
 
+      const rememberMe = Boolean(req.body?.rememberMe);
       for (const docSnap of snap.docs) {
         const cred = docSnap.data();
         const matched = await verifyPassword(password, cred.salt, cred.passwordHash);
         if (matched) {
-          const session = {
+          const groupId = String(cred.groupId);
+          const ver = computeCredentialVersion(groupId, cred.salt, cred.passwordHash, SESSION_SECRET);
+          credVersionCache.set(groupId, { ver, fetchedAtMs: Date.now() });
+          const baseSession = {
             username: String(cred.username),
             displayName: String(cred.displayName || cred.username),
-            groupId: String(cred.groupId),
+            groupId,
           };
-          const token = signSessionToken(session);
-          setSessionCookie(req, res, token);
-          res.json({ ok: true, session, token });
+          const { token, exp } = signSessionToken({ ...baseSession, ver, rm: rememberMe });
+          setSessionCookie(req, res, token, rememberMe);
+          res.json({
+            ok: true,
+            session: { ...baseSession, rememberMe, expiresAt: exp },
+            token,
+          });
           return;
         }
       }
@@ -1433,13 +1432,51 @@ async function startServer(): Promise<void> {
     res.json({ ok: true });
   });
 
-  app.get('/api/auth/session', (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req, { requireCsrfCheck: false });
+  app.get('/api/auth/session', async (req: Request, res: Response) => {
+    const auth = await getAuthenticatedSessionWithRawToken(req, { requireCsrfCheck: false });
+    if (!auth) {
+      const cookies = parseCookies(req.headers.cookie);
+      if (cookies[SESSION_COOKIE_NAME]) {
+        clearSessionCookie(req, res);
+      }
+      res.json({
+        ok: true,
+        authenticated: false,
+        groupId: null,
+        username: null,
+        displayName: null,
+        rememberMe: false,
+        expiresAt: null,
+      });
+      return;
+    }
+
+    const allowTokenHydration = hasValidSameOriginOrAjaxHeader(req);
+    let responseToken = auth.rawToken;
+    let responseExp = auth.session.exp;
+
+    if (allowTokenHydration && shouldRenewSessionToken(auth.session)) {
+      const renewed = signSessionToken({
+        groupId: auth.session.groupId,
+        username: auth.session.username,
+        displayName: auth.session.displayName,
+        ver: auth.session.ver,
+        rm: auth.session.rm,
+      });
+      responseToken = renewed.token;
+      responseExp = renewed.exp;
+      setSessionCookie(req, res, renewed.token, auth.session.rm);
+    }
+
     res.json({
       ok: true,
-      authenticated: Boolean(session),
-      groupId: session?.groupId || null,
-      username: session?.username || null,
+      authenticated: true,
+      groupId: auth.session.groupId,
+      username: auth.session.username,
+      displayName: auth.session.displayName,
+      rememberMe: auth.session.rm,
+      expiresAt: responseExp,
+      ...(allowTokenHydration ? { token: responseToken } : {}),
     });
   });
 
@@ -1508,6 +1545,8 @@ async function startServer(): Promise<void> {
       encryptionEnvConfigured,
       encryptionKeySource: encCfg.source,
       encryptionKeyFingerprint: encCfg.fingerprint,
+      sessionSecretPersistent: SESSION_SECRET_INFO.persistent,
+      sessionSecretSource: SESSION_SECRET_INFO.source,
       cronSecretConfigured,
       publicBaseUrl: getAppBaseUrl(req),
       byGroup,
@@ -1547,11 +1586,21 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/telegram/cron-run', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
     const groupId = String(req.body?.groupId || '').trim();
-    const authCheck = assertLeaderSessionForGroup(session, groupId);
+    const authCheck = assertGroupOneLeaderSession(
+      session,
+      'Chỉ Leader Nhóm 1 mới có quyền chạy kiểm tra Cron chống ngủ server.'
+    );
     if (!authCheck.ok) {
       res.status(authCheck.status).json({ ok: false, error: authCheck.error });
+      return;
+    }
+    if (groupId && groupId !== 'group-1') {
+      res.status(403).json({
+        ok: false,
+        error: 'Chỉ Leader Nhóm 1 mới có quyền chạy kiểm tra Cron chống ngủ server.',
+      });
       return;
     }
     if (!checkRateLimit(`tg-cron-manual:${authCheck.groupId}`, 6, 60_000)) {
@@ -1573,7 +1622,7 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/telegram/bot-token', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
     const groupId = String(req.body?.groupId || '').trim();
     const rawToken = String(req.body?.botToken || '').trim();
 
@@ -1652,7 +1701,7 @@ async function startServer(): Promise<void> {
   });
 
   app.delete('/api/telegram/bot-token', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
     const groupId = String(req.body?.groupId || req.query?.groupId || '').trim();
 
     if (!session) {
@@ -1714,7 +1763,7 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/telegram/test', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
     const groupId = String(req.body?.groupId || '').trim();
     const chatId = String(req.body?.chatId || '').trim();
     const draftBotToken = String(req.body?.botToken || '').trim();
@@ -1802,7 +1851,7 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/telegram/send', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
     const groupId = String(req.body?.groupId || '').trim();
     const messageText = String(req.body?.message || '').trim();
     const replyMarkup = req.body?.replyMarkup;
@@ -1866,7 +1915,7 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/telegram/send-photo', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
     const groupId = String(req.body?.groupId || '').trim();
     const imageBase64 = String(req.body?.imageBase64 || '');
     const caption = String(req.body?.caption || '').trim();
@@ -1931,7 +1980,7 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/sheets/fetch-public', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
     const groupId = String(req.body?.groupId || '').trim();
     const spreadsheetId = String(req.body?.spreadsheetId || '').trim();
     const gid = req.body?.gid ?? null;
@@ -2064,13 +2113,16 @@ async function startServer(): Promise<void> {
       batch.set(doc(db, 'groupCredentials', groupId), credPayload);
       await batch.commit();
 
+      const rememberMe = Boolean(req.body?.rememberMe);
+      const ver = computeCredentialVersion(groupId, salt, passwordHash, SESSION_SECRET);
+      credVersionCache.set(groupId, { ver, fetchedAtMs: Date.now() });
       const sessionPayload = {
         groupId,
         username: groupPayload.leaderUsername,
         displayName: groupPayload.leaderDisplayName,
       };
-      const token = signSessionToken(sessionPayload);
-      setSessionCookie(req, res, token);
+      const { token, exp } = signSessionToken({ ...sessionPayload, ver, rm: rememberMe });
+      setSessionCookie(req, res, token, rememberMe);
       invalidateTelegramStatusCache();
 
       res.json({
@@ -2080,7 +2132,7 @@ async function startServer(): Promise<void> {
           username: groupPayload.leaderUsername,
           displayName: groupPayload.leaderDisplayName,
         },
-        session: sessionPayload,
+        session: { ...sessionPayload, rememberMe, expiresAt: exp },
         token,
       });
     } catch (err) {
@@ -2090,7 +2142,7 @@ async function startServer(): Promise<void> {
   });
 
   app.patch('/api/leader/groups/:groupId', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
     const targetGroupId = String(req.params?.groupId || '').trim();
     const authCheck = assertLeaderSessionForGroup(session, targetGroupId);
     if (!authCheck.ok) {
@@ -2117,7 +2169,12 @@ async function startServer(): Promise<void> {
 
     const shouldSyncCredentials = Boolean(newPlainPassword) || Boolean(options.syncLeaderCredentials);
     try {
-      let nextSession: { groupId: string; username: string; displayName: string } | null = null;
+      let nextSession: {
+        groupId: string;
+        username: string;
+        displayName: string;
+        ver: string;
+      } | null = null;
       let nextToken = '';
 
       if (shouldSyncCredentials) {
@@ -2179,20 +2236,45 @@ async function startServer(): Promise<void> {
               groupId: targetGroupId,
               username: mergedPayload.leaderUsername,
               displayName: mergedPayload.leaderDisplayName,
+              ver: computeCredentialVersion(targetGroupId, salt, passwordHash, SESSION_SECRET),
             };
           }
         }
       });
 
-      if (nextSession) {
-        nextToken = signSessionToken(nextSession);
-        setSessionCookie(req, res, nextToken);
+      const syncedSession = nextSession as {
+        groupId: string;
+        username: string;
+        displayName: string;
+        ver: string;
+      } | null;
+      let nextSessionWithExp: {
+        groupId: string;
+        username: string;
+        displayName: string;
+        rememberMe: boolean;
+        expiresAt: number;
+      } | null = null;
+      if (syncedSession) {
+        invalidateCredVersionCache(targetGroupId);
+        credVersionCache.set(targetGroupId, { ver: syncedSession.ver, fetchedAtMs: Date.now() });
+        const rememberMe = Boolean(session?.rm);
+        const signed = signSessionToken({ ...syncedSession, rm: rememberMe });
+        nextToken = signed.token;
+        nextSessionWithExp = {
+          groupId: syncedSession.groupId,
+          username: syncedSession.username,
+          displayName: syncedSession.displayName,
+          rememberMe,
+          expiresAt: signed.exp,
+        };
+        setSessionCookie(req, res, nextToken, rememberMe);
       }
       invalidateTelegramStatusCache();
 
       res.json({
         ok: true,
-        ...(nextSession ? { session: nextSession, token: nextToken } : {}),
+        ...(nextSessionWithExp ? { session: nextSessionWithExp, token: nextToken } : {}),
       });
     } catch (err) {
       if (err instanceof Error && err.message === 'NOT_FOUND') {
@@ -2205,19 +2287,13 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/leader/public-app-url/sync', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
-    if (!session) {
-      res.status(401).json({
-        ok: false,
-        error: 'Phiên đăng nhập Leader trên máy chủ chưa kích hoạt hoặc đã hết hạn. Vui lòng đăng nhập lại Leader.',
-      });
-      return;
-    }
-    if (session.groupId !== 'group-1') {
-      res.status(403).json({
-        ok: false,
-        error: 'Chỉ Leader Nhóm 1 mới có quyền chỉnh sửa và đồng bộ link web công khai cho các nhóm.',
-      });
+    const session = await getAuthenticatedSession(req);
+    const authCheck = assertGroupOneLeaderSession(
+      session,
+      'Chỉ Leader Nhóm 1 mới có quyền chỉnh sửa và đồng bộ link web công khai cho các nhóm.'
+    );
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ ok: false, error: authCheck.error });
       return;
     }
     if (!checkRateLimit('leader-sync-public-url', 20, 60_000)) {
@@ -2257,7 +2333,7 @@ async function startServer(): Promise<void> {
   });
 
   app.delete('/api/leader/groups/:groupId', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
     const targetGroupId = String(req.params?.groupId || '').trim();
     const authCheck = assertLeaderSessionForGroup(session, targetGroupId);
     if (!authCheck.ok) {
@@ -2295,6 +2371,7 @@ async function startServer(): Promise<void> {
       await finalBatch.commit();
 
       clearSessionCookie(req, res);
+      invalidateCredVersionCache(targetGroupId);
       invalidateTelegramStatusCache();
       res.json({ ok: true });
     } catch (err) {
@@ -2304,7 +2381,7 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/leader/groups/:groupId/change-password', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
     const targetGroupId = String(req.params?.groupId || '').trim();
     const authCheck = assertLeaderSessionForGroup(session, targetGroupId);
     if (!authCheck.ok) {
@@ -2345,7 +2422,25 @@ async function startServer(): Promise<void> {
           updatedAt: serverTimestamp(),
         });
       });
-      res.json({ ok: true });
+
+      const newVer = computeCredentialVersion(targetGroupId, salt, passwordHash, SESSION_SECRET);
+      invalidateCredVersionCache(targetGroupId);
+      credVersionCache.set(targetGroupId, { ver: newVer, fetchedAtMs: Date.now() });
+
+      const rememberMe = Boolean(session?.rm);
+      const baseSession = {
+        groupId: targetGroupId,
+        username: String(cred.username || session?.username || ''),
+        displayName: String(cred.displayName || session?.displayName || cred.username || ''),
+      };
+      const signed = signSessionToken({ ...baseSession, ver: newVer, rm: rememberMe });
+      setSessionCookie(req, res, signed.token, rememberMe);
+
+      res.json({
+        ok: true,
+        session: { ...baseSession, rememberMe, expiresAt: signed.exp },
+        token: signed.token,
+      });
     } catch (err) {
       console.error('[API /api/leader/change-password POST] Error:', err);
       res.status(500).json({ ok: false, error: 'Lỗi hệ thống khi cập nhật mật khẩu.' });
@@ -2353,7 +2448,7 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/leader/groups/:groupId/history', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
     const targetGroupId = String(req.params?.groupId || '').trim();
     const authCheck = assertLeaderSessionForGroup(session, targetGroupId);
     if (!authCheck.ok) {
@@ -2388,7 +2483,7 @@ async function startServer(): Promise<void> {
   });
 
   app.delete('/api/leader/groups/:groupId/history/:historyId', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
     const targetGroupId = String(req.params?.groupId || '').trim();
     const historyId = String(req.params?.historyId || '').trim();
     const authCheck = assertLeaderSessionForGroup(session, targetGroupId);
@@ -2415,7 +2510,7 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/leader/groups/:groupId/shifts-batch', async (req: Request, res: Response) => {
-    const session = getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
     const targetGroupId = String(req.params?.groupId || '').trim();
     const authCheck = assertLeaderSessionForGroup(session, targetGroupId);
     if (!authCheck.ok) {

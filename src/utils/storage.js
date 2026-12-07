@@ -37,6 +37,45 @@ export function removeFromStorage(key) {
   }
 }
 
+export function loadFromSessionStorage(key, fallback) {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) {
+      return fallback;
+    }
+    const raw = window.sessionStorage.getItem(key);
+    if (raw === null) {
+      return fallback;
+    }
+    const parsed = JSON.parse(raw);
+    return parsed === undefined ? fallback : parsed;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveToSessionStorage(key, value) {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) {
+      return false;
+    }
+    window.sessionStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function removeFromSessionStorage(key) {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) {
+      return;
+    }
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 let vietnamServerTimeOffsetMs = 0;
 
 export function setVietnamServerTimeOffsetMs(serverNowMs) {

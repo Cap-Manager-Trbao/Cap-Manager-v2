@@ -7,10 +7,10 @@ import {
   Input,
   Modal,
   Popconfirm,
-  Select,
   Switch,
   Table,
 } from 'antd';
+import SafeSelect from './SafeSelect.jsx';
 import dayjs from 'dayjs';
 import {
   UserPlus,
@@ -401,7 +401,7 @@ export default function MembersView({
       key: 'priority',
       width: 165,
       render: (priority, m) => (
-        <Select
+        <SafeSelect
           disabled={!canEdit}
           value={priority || 'normal'}
           size="middle"
@@ -767,7 +767,7 @@ export default function MembersView({
                   <UserCheck className="w-4 h-4 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
                   Tôi là:
                 </label>
-                <Select
+                <SafeSelect
                   id="viewer-member-select"
                   size="large"
                   showSearch
@@ -1036,7 +1036,7 @@ export default function MembersView({
 
                     <div className="flex items-center justify-between gap-2 pt-2.5 mt-2.5 border-t border-slate-100 dark:border-slate-800">
                       <span className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên CAP</span>
-                      <Select
+                      <SafeSelect
                         disabled={!canEdit}
                         value={m.priority || 'normal'}
                         size="small"
@@ -1113,7 +1113,7 @@ export default function MembersView({
           </Form.Item>
 
           <Form.Item name="priority" label="Mức ưu tiên phân chia CAP">
-            <Select
+            <SafeSelect
               options={[
                 { value: 'low', label: 'Thấp (-8%)' },
                 { value: 'normal', label: 'Bình thường' },

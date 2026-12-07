@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Form, Input, Modal } from 'antd';
+import React, { useEffect, useRef, useState } from 'react';
+import { Checkbox, Form, Input, Modal } from 'antd';
 import { KeyRound } from 'lucide-react';
 
 export default function LoginModal({
@@ -11,24 +11,32 @@ export default function LoginModal({
 }) {
   const [form] = Form.useForm();
   const [submitting, setSubmitting] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
+  const passwordInputRef = useRef(null);
 
   useEffect(() => {
     if (open) {
       form.resetFields();
+      setRememberMe(false);
       if (preselectedGroup?.leaderAccount?.username) {
         form.setFieldsValue({
           username: preselectedGroup.leaderAccount.username,
           password: '',
         });
+        const focusTimer = setTimeout(() => {
+          passwordInputRef.current?.focus?.();
+        }, 80);
+        return () => clearTimeout(focusTimer);
       }
     }
+    return undefined;
   }, [open, preselectedGroup, form]);
 
   const handleSubmit = async () => {
     try {
       const values = await form.validateFields();
       setSubmitting(true);
-      const ok = await onLogin(values.username.trim(), values.password);
+      const ok = await onLogin(values.username.trim(), values.password, rememberMe);
       if (ok) {
         onClose();
       }
@@ -56,10 +64,6 @@ export default function LoginModal({
       width={440}
     >
       <div className="pt-2 flex flex-col gap-3">
-        <p className="text-xs text-slate-600 dark:text-slate-300 m-0">
-          Mỗi nhóm có tài khoản Leader riêng để quản lý ca làm, offer, lịch sử và phân chia CAP của nhóm đó.
-        </p>
-
         <Form form={form} layout="vertical" onFinish={handleSubmit}>
           <Form.Item
             name="username"
@@ -73,9 +77,24 @@ export default function LoginModal({
             name="password"
             label="Mật khẩu"
             rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}
+            className="mb-2"
           >
-            <Input.Password placeholder="Nhập mật khẩu" autoComplete="current-password" />
+            <Input.Password
+              ref={passwordInputRef}
+              placeholder="Nhập mật khẩu"
+              autoComplete="current-password"
+            />
           </Form.Item>
+
+          <div className="mb-1">
+            <Checkbox
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+              className="text-xs font-medium text-slate-700 dark:text-slate-200"
+            >
+              Ghi nhớ đăng nhập
+            </Checkbox>
+          </div>
         </Form>
 
         <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80 text-xs text-slate-600 dark:text-slate-300">

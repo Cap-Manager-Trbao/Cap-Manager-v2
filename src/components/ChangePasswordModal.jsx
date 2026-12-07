@@ -55,9 +55,14 @@ export default function ChangePasswordModal({
       width={430}
     >
       <div className="pt-2 flex flex-col gap-3">
-        <div className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80 rounded-lg px-3 py-2">
-          Nhóm: <strong className="text-slate-900 dark:text-slate-100">{groupName}</strong> · Tài khoản:{' '}
-          <strong className="font-tabular text-slate-900 dark:text-slate-100">{username}</strong>
+        <div className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80 rounded-lg px-3 py-2 flex flex-col gap-1">
+          <div>
+            Nhóm: <strong className="text-slate-900 dark:text-slate-100">{groupName}</strong> · Tài khoản:{' '}
+            <strong className="font-tabular text-slate-900 dark:text-slate-100">{username}</strong>
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            Sau khi đổi mật khẩu, mọi phiên đăng nhập cũ trên các thiết bị khác sẽ tự động bị đăng xuất.
+          </div>
         </div>
 
         {errorMsg && <Alert type="error" showIcon title={errorMsg} />}

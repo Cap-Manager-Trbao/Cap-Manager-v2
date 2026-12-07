@@ -195,10 +195,10 @@ export default function TelegramMessageCustomizer({
     });
     setSaving(true);
     try {
-      const ok = await onUpdateSettings({
-        ...settings,
+      const ok = await onUpdateSettings((prev) => ({
+        ...prev,
         telegramTemplates: sanitizedNext,
-      });
+      }));
       if (ok === false) return;
       setClearedKeys((prev) => ({ ...prev, [selectedType]: false }));
       onNotify?.(
@@ -227,10 +227,10 @@ export default function TelegramMessageCustomizer({
       });
       setSaving(true);
       try {
-        const ok = await onUpdateSettings({
-          ...settings,
+        const ok = await onUpdateSettings((prev) => ({
+          ...prev,
           telegramTemplates: nextSaved,
-        });
+        }));
         if (ok === false) return;
         onNotify?.('success', `Đã khôi phục mẫu mặc định cho "${meta.label}".`);
       } finally {

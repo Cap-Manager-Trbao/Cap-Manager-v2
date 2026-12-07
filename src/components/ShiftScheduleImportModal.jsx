@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, DatePicker, Input, Modal, Radio, Select, Tag } from 'antd';
+import { Alert, Button, DatePicker, Input, Modal, Radio, Tag } from 'antd';
+import SafeSelect from './SafeSelect.jsx';
 import dayjs from 'dayjs';
 import {
   CheckCircle2,
@@ -919,7 +920,7 @@ export default function ShiftScheduleImportModal({
                     {parsedResult.unmatchedGroupMembers.map((mem) => (
                       <div key={mem.id} className="flex items-center gap-2 text-xs">
                         <span className="font-semibold text-slate-800 dark:text-slate-200 w-28 truncate">{mem.name}:</span>
-                        <Select
+                        <SafeSelect
                           size="small"
                           showSearch
                           optionFilterProp="label"

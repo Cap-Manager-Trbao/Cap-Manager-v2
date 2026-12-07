@@ -5,13 +5,13 @@ import {
   Checkbox,
   DatePicker,
   Input,
-  InputNumber,
   Modal,
-  Select,
   Table,
   Tooltip,
 } from 'antd';
 import dayjs from 'dayjs';
+import SafeSelect from './SafeSelect.jsx';
+import CapMatrixCellInput from './CapMatrixCellInput.jsx';
 import {
   Sparkles,
   Save,
@@ -482,15 +482,13 @@ export default function DistributionView({
                       : ''
                 }`}
               >
-                <InputNumber
+                <CapMatrixCellInput
                   min={0}
                   max={999}
-                  precision={0}
                   value={cellVal}
-                  aria-label={`CAP của ${mem.name} cho offer ${offer.code}`}
-                  onChange={(nextVal) => onCellChange(offer.id, mem.id, nextVal ?? 0)}
-                  className="w-12 cap-matrix-cell-input"
-                  size="small"
+                  ariaLabel={`CAP của ${mem.name} cho offer ${offer.code}`}
+                  onCommit={(nextVal) => onCellChange(offer.id, mem.id, nextVal)}
+                  className="cap-matrix-cell-input"
                 />
                 <button
                   type="button"
@@ -589,11 +587,11 @@ export default function DistributionView({
               <label htmlFor="cfg-leader-priority" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5 whitespace-nowrap">
                 Ưu tiên nhóm trưởng
               </label>
-              <Select
+              <SafeSelect
                 id="cfg-leader-priority"
                 disabled={!canEdit}
                 value={settings.leaderPriority}
-                onChange={(val) => onUpdateSettings({ ...settings, leaderPriority: val })}
+                onChange={(val) => onUpdateSettings((prev) => ({ ...prev, leaderPriority: val }))}
                 className="w-full"
                 options={[
                   { value: 'normal', label: 'Bình thường' },
@@ -608,11 +606,11 @@ export default function DistributionView({
               <label htmlFor="cfg-new-member" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5 whitespace-nowrap">
                 Thành viên mới
               </label>
-              <Select
+              <SafeSelect
                 id="cfg-new-member"
                 disabled={!canEdit}
                 value={settings.newMemberMode}
-                onChange={(val) => onUpdateSettings({ ...settings, newMemberMode: val })}
+                onChange={(val) => onUpdateSettings((prev) => ({ ...prev, newMemberMode: val }))}
                 className="w-full"
                 options={[
                   { value: 'less', label: 'Ít hơn' },
@@ -1082,15 +1080,14 @@ export default function DistributionView({
                                       >
                                         <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                                       </button>
-                                      <span
-                                        className={`w-7 text-center text-sm font-bold font-tabular ${
-                                          cellVal > 0
-                                            ? 'text-[#1D4ED8] dark:text-blue-400'
-                                            : 'text-slate-400 dark:text-slate-500'
-                                        }`}
-                                      >
-                                        {cellVal}
-                                      </span>
+                                      <CapMatrixCellInput
+                                        compact
+                                        min={0}
+                                        max={999}
+                                        value={cellVal}
+                                        ariaLabel={`CAP của ${mem.name} cho offer ${offer.code}`}
+                                        onCommit={(nextVal) => onCellChange(offer.id, mem.id, nextVal)}
+                                      />
                                       <button
                                         type="button"
                                         aria-label={`Tăng CAP ${mem.name}`}
@@ -1228,15 +1225,14 @@ export default function DistributionView({
                                       >
                                         <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                                       </button>
-                                      <span
-                                        className={`w-7 text-center text-sm font-bold font-tabular ${
-                                          cellVal > 0
-                                            ? 'text-[#1D4ED8] dark:text-blue-400'
-                                            : 'text-slate-400 dark:text-slate-500'
-                                        }`}
-                                      >
-                                        {cellVal}
-                                      </span>
+                                      <CapMatrixCellInput
+                                        compact
+                                        min={0}
+                                        max={999}
+                                        value={cellVal}
+                                        ariaLabel={`CAP của ${mem.name} cho offer ${offer.code}`}
+                                        onCommit={(nextVal) => onCellChange(offer.id, mem.id, nextVal)}
+                                      />
                                       <button
                                         type="button"
                                         aria-label={`Tăng CAP ${offer.code}`}
@@ -1666,16 +1662,13 @@ export default function DistributionView({
                 width: 118,
                 align: 'right',
                 render: (_, row) => (
-                  <InputNumber
+                  <CapMatrixCellInput
                     min={0}
                     max={9999}
-                    precision={0}
-                    size="small"
                     disabled={!row.checked}
-                    aria-label={`Số CAP ngày ${todayLabel} cho ${row.code}`}
+                    ariaLabel={`Số CAP ngày ${todayLabel} cho ${row.code}`}
                     value={row.totalCap}
-                    onChange={(val) => {
-                      const nextCap = Math.max(0, Math.round(Number(val) || 0));
+                    onCommit={(nextCap) => {
                       setDailyOfferItems((prev) =>
                         prev.map((it) =>
                           it.id === row.id ? { ...it, totalCap: nextCap } : it

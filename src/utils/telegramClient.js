@@ -46,13 +46,13 @@ async function fetchWithColdStartRetry(url, options = {}, maxRetries = 2) {
   throw lastError || new Error('Network error');
 }
 
-export async function loginLeaderOnServer(username, password) {
+export async function loginLeaderOnServer(username, password, rememberMe = false) {
   try {
     const res = await fetchWithColdStartRetry('/api/auth/login', {
       method: 'POST',
       credentials: 'same-origin',
       headers: buildHeaders(),
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, rememberMe: Boolean(rememberMe) }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data?.ok && data?.token) {
@@ -90,14 +90,32 @@ export async function checkServerAuthSession() {
       headers: buildHeaders(),
     });
     const data = await res.json().catch(() => ({}));
+    const ok = Boolean(res.ok && data?.ok);
+    const authenticated = Boolean(ok && data?.authenticated);
+    if (authenticated && data?.token) {
+      setInMemorySessionToken(data.token);
+    } else if (ok && !authenticated) {
+      clearInMemorySessionToken();
+    }
     return {
-      ok: Boolean(res.ok && data?.ok),
-      authenticated: Boolean(data?.authenticated),
-      groupId: data?.groupId || null,
-      username: data?.username || null,
+      ok,
+      authenticated,
+      groupId: authenticated ? data?.groupId || null : null,
+      username: authenticated ? data?.username || null : null,
+      displayName: authenticated ? data?.displayName || null : null,
+      rememberMe: Boolean(authenticated && data?.rememberMe),
+      expiresAt: authenticated && data?.expiresAt ? Number(data.expiresAt) || null : null,
     };
   } catch {
-    return { ok: false, authenticated: false, groupId: null, username: null };
+    return {
+      ok: false,
+      authenticated: false,
+      groupId: null,
+      username: null,
+      displayName: null,
+      rememberMe: false,
+      expiresAt: null,
+    };
   }
 }
 
@@ -116,6 +134,7 @@ export async function fetchTelegramServerStatus(groupId = '') {
       encryptionEnvConfigured: Boolean(data?.encryptionEnvConfigured),
       encryptionKeySource: String(data?.encryptionKeySource || 'none'),
       encryptionKeyFingerprint: String(data?.encryptionKeyFingerprint || ''),
+      sessionSecretPersistent: Boolean(data?.sessionSecretPersistent),
       cronSecretConfigured: Boolean(data?.cronSecretConfigured),
       publicBaseUrl: data?.publicBaseUrl || '',
       byGroup: data?.byGroup && typeof data.byGroup === 'object' ? data.byGroup : {},
@@ -451,15 +470,20 @@ export async function changeLeaderPasswordOnServer(groupId, currentPassword, new
       }
     );
     const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.ok && data?.token) {
+      setInMemorySessionToken(data.token);
+    }
     return {
       ok: Boolean(res.ok && data?.ok),
       status: res.status,
+      session: data?.session || null,
       error: data?.error || '',
     };
   } catch {
     return {
       ok: false,
       status: 0,
+      session: null,
       error: 'Không thể kết nối máy chủ để đổi mật khẩu.',
     };
   }

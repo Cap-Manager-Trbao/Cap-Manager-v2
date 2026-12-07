@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Input, InputNumber, Popconfirm, Select, Switch } from 'antd';
+import { Alert, Button, Input, Popconfirm, Switch } from 'antd';
+import SafeSelect from './SafeSelect.jsx';
+import CapMatrixCellInput from './CapMatrixCellInput.jsx';
 import {
   RotateCcw,
   Download,
@@ -139,6 +141,7 @@ export default function SettingsView({
   const botLabel = getDefaultBotLabel(activeGroup?.id);
   const isGroupOne = activeGroup?.id === 'group-1';
   const canEditPublicAppUrl = Boolean(canEdit && isGroupOne);
+  const canManageCron = Boolean(canEdit && isGroupOne);
   const trimmedChatId = String(chatIdDraft || '').trim();
   const isChatIdValid = isValidTelegramChatId(trimmedChatId, { allowEmpty: true });
   const isChatIdDirty = trimmedChatId !== String(settings.telegramChatId || '').trim();
@@ -198,7 +201,7 @@ export default function SettingsView({
     if (!canEditPublicAppUrl) return;
     const resolved = resolveValidatedPublicUrl(overrideUrl);
     if (!resolved.ok) return;
-    await onUpdateSettings({ ...settings, publicAppUrl: resolved.url });
+    await onUpdateSettings((prev) => ({ ...prev, publicAppUrl: resolved.url }));
     setPublicUrlDraft(resolved.url);
     onNotify?.(
       'success',
@@ -236,7 +239,7 @@ export default function SettingsView({
       onNotify?.('error', 'Telegram Group Chat ID không hợp lệ (ví dụ: -1001234567890).');
       return;
     }
-    await onUpdateSettings({ ...settings, telegramChatId: trimmedChatId });
+    await onUpdateSettings((prev) => ({ ...prev, telegramChatId: trimmedChatId }));
     onNotify?.('success', `Đã lưu Telegram Group Chat ID cho ${activeGroup?.name || 'nhóm'}.`);
   };
 
@@ -308,6 +311,7 @@ export default function SettingsView({
     : `${cronBaseUrl}/api/telegram/cron`;
 
   const handleCopyCronUrl = async () => {
+    if (!canManageCron) return;
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(cronEndpointUrl);
@@ -321,7 +325,7 @@ export default function SettingsView({
   };
 
   const handleManualCronCheck = async () => {
-    if (!canEdit || !onRunCronCheck) return;
+    if (!canManageCron || !onRunCronCheck) return;
     setRunningCronCheck(true);
     try {
       await onRunCronCheck();
@@ -351,7 +355,7 @@ export default function SettingsView({
     }
     setSavingScheduleField(fieldKey);
     try {
-      const ok = await onUpdateSettings({ ...settings, [fieldKey]: clean });
+      const ok = await onUpdateSettings((prev) => ({ ...prev, [fieldKey]: clean }));
       if (ok) {
         if (clean) {
           onNotify?.('success', `Đã lưu lịch ${label} lúc ${clean} (giờ VN).`);
@@ -614,7 +618,7 @@ export default function SettingsView({
                 checked={Boolean(settings.telegramEnabled)}
                 aria-label="Bật gửi thông báo về Group Telegram"
                 onChange={(checked) =>
-                  onUpdateSettings({ ...settings, telegramEnabled: checked })
+                  onUpdateSettings((prev) => ({ ...prev, telegramEnabled: checked }))
                 }
                 className="shrink-0"
               />
@@ -821,7 +825,7 @@ export default function SettingsView({
                     Nhắc CAP chưa xong
                   </label>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Select
+                    <SafeSelect
                       id="settings-tg-deadline-hour"
                       aria-label="Giờ nhắc CAP chưa xong (VN)"
                       size="small"
@@ -838,7 +842,7 @@ export default function SettingsView({
                       className="w-[72px] font-tabular"
                     />
                     <span className="text-xs font-semibold text-slate-400">:</span>
-                    <Select
+                    <SafeSelect
                       id="settings-tg-deadline-minute"
                       aria-label="Phút nhắc CAP chưa xong (VN)"
                       size="small"
@@ -899,7 +903,7 @@ export default function SettingsView({
                     Tổng kết cuối ngày
                   </label>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Select
+                    <SafeSelect
                       id="settings-tg-summary-hour"
                       aria-label="Giờ tổng kết cuối ngày (VN)"
                       size="small"
@@ -916,7 +920,7 @@ export default function SettingsView({
                       className="w-[72px] font-tabular"
                     />
                     <span className="text-xs font-semibold text-slate-400">:</span>
-                    <Select
+                    <SafeSelect
                       id="settings-tg-summary-minute"
                       aria-label="Phút tổng kết cuối ngày (VN)"
                       size="small"
@@ -1030,7 +1034,7 @@ export default function SettingsView({
                 <div className="min-w-0">
                   <div className="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                     <Link2 className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
-                    <span>Link web công khai &amp; Cron giữ máy chủ</span>
+                    <span>{canManageCron ? 'Link web công khai & Cron giữ máy chủ' : 'Link web công khai'}</span>
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 font-tabular truncate mt-0.5">
                     {publicShareBaseUrl || DEFAULT_PUBLIC_APP_URL}
@@ -1112,44 +1116,46 @@ export default function SettingsView({
                     </div>
                     {!isGroupOne && (
                       <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Liên hệ Leader Nhóm 1 nếu cần đổi hoặc đồng bộ link web chung cho toàn bộ các nhóm.
+                        Liên hệ Leader Nhóm 1 nếu cần đổi link web công khai hoặc cấu hình Link Cron chống ngủ server (Render Free).
                       </span>
                     )}
                   </div>
 
-                  <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                        Link Cron chống ngủ server (Render Free)
-                      </span>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {telegramStatus.cronSecretConfigured ? 'Đang bật CRON_SECRET' : 'Chưa đặt CRON_SECRET'}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Input
-                        readOnly
-                        aria-label="Đường dẫn Cron giữ thức máy chủ"
-                        value={cronEndpointUrl}
-                        className="w-full sm:flex-1 font-mono text-xs"
-                      />
-                      <Button size="small" icon={<Copy className="w-3.5 h-3.5" />} onClick={handleCopyCronUrl}>
-                        Copy link Cron
-                      </Button>
-                      {canEdit && onRunCronCheck && (
-                        <Button
-                          size="small"
-                          type="primary"
-                          ghost
-                          icon={<RefreshCw className="w-3.5 h-3.5" />}
-                          loading={runningCronCheck}
-                          onClick={handleManualCronCheck}
-                        >
-                          Quét lịch ngay
+                  {canManageCron && (
+                    <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                          Link Cron chống ngủ server (Render Free)
+                        </span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {telegramStatus.cronSecretConfigured ? 'Đang bật CRON_SECRET' : 'Chưa đặt CRON_SECRET'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Input
+                          readOnly
+                          aria-label="Đường dẫn Cron giữ thức máy chủ"
+                          value={cronEndpointUrl}
+                          className="w-full sm:flex-1 font-mono text-xs"
+                        />
+                        <Button size="small" icon={<Copy className="w-3.5 h-3.5" />} onClick={handleCopyCronUrl}>
+                          Copy link Cron
                         </Button>
-                      )}
+                        {onRunCronCheck && (
+                          <Button
+                            size="small"
+                            type="primary"
+                            ghost
+                            icon={<RefreshCw className="w-3.5 h-3.5" />}
+                            loading={runningCronCheck}
+                            onClick={handleManualCronCheck}
+                          >
+                            Quét lịch ngay
+                          </Button>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1174,11 +1180,11 @@ export default function SettingsView({
               <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Ưu tiên nhóm trưởng</div>
               <div className="text-xs text-slate-500 dark:text-slate-400">Giữ chênh lệch điểm nhóm cùng bậc tối đa 5–10 điểm</div>
             </div>
-            <Select
+            <SafeSelect
               disabled={!canEdit}
               aria-label="Ưu tiên nhóm trưởng"
               value={settings.leaderPriority}
-              onChange={(val) => onUpdateSettings({ ...settings, leaderPriority: val })}
+              onChange={(val) => onUpdateSettings((prev) => ({ ...prev, leaderPriority: val }))}
               className="w-full sm:w-44 shrink-0"
               options={[
                 { value: 'normal', label: 'Bình thường' },
@@ -1194,11 +1200,11 @@ export default function SettingsView({
               <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Chế độ thành viên mới</div>
               <div className="text-xs text-slate-500 dark:text-slate-400">Điều chỉnh tỷ lệ nhận CAP cho thành viên mới</div>
             </div>
-            <Select
+            <SafeSelect
               disabled={!canEdit}
               aria-label="Chế độ thành viên mới"
               value={settings.newMemberMode}
-              onChange={(val) => onUpdateSettings({ ...settings, newMemberMode: val })}
+              onChange={(val) => onUpdateSettings((prev) => ({ ...prev, newMemberMode: val }))}
               className="w-full sm:w-44 shrink-0"
               options={[
                 { value: 'less', label: 'Ít hơn' },
@@ -1213,22 +1219,22 @@ export default function SettingsView({
               <div className="text-xs text-slate-500 dark:text-slate-400">Mức độ ưu tiên đồng đều số CAP và tổng điểm</div>
             </div>
             <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
-              <Select
+              <SafeSelect
                 disabled={!canEdit}
                 aria-label="Cân bằng CAP"
                 value={settings.capBalanceLevel}
-                onChange={(val) => onUpdateSettings({ ...settings, capBalanceLevel: val })}
+                onChange={(val) => onUpdateSettings((prev) => ({ ...prev, capBalanceLevel: val }))}
                 className="w-full sm:w-32"
                 options={[
                   { value: 'high', label: 'CAP: Cao' },
                   { value: 'medium', label: 'CAP: Vừa' },
                 ]}
               />
-              <Select
+              <SafeSelect
                 disabled={!canEdit}
                 aria-label="Cân bằng điểm"
                 value={settings.pointBalanceLevel}
-                onChange={(val) => onUpdateSettings({ ...settings, pointBalanceLevel: val })}
+                onChange={(val) => onUpdateSettings((prev) => ({ ...prev, pointBalanceLevel: val }))}
                 className="w-full sm:w-32"
                 options={[
                   { value: 'high', label: 'Điểm: Cao' },
@@ -1243,17 +1249,16 @@ export default function SettingsView({
               <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Số phương án tìm kiếm mỗi lần chia</div>
               <div className="text-xs text-slate-500 dark:text-slate-400">Chạy nhiều phương án (1–40) để chọn bản tối ưu nhất</div>
             </div>
-            <InputNumber
+            <CapMatrixCellInput
               disabled={!canEdit}
-              aria-label="Số phương án tìm kiếm mỗi lần chia"
+              ariaLabel="Số phương án tìm kiếm mỗi lần chia"
               min={1}
               max={40}
-              precision={0}
               value={settings.optimizationTrials || 15}
-              onChange={(val) =>
-                onUpdateSettings({ ...settings, optimizationTrials: val || 15 })
+              onCommit={(val) =>
+                onUpdateSettings((prev) => ({ ...prev, optimizationTrials: val || 15 }))
               }
-              className="w-full sm:w-44 shrink-0 font-tabular"
+              className="w-full sm:w-44 h-8 shrink-0"
             />
           </div>
 
@@ -1267,7 +1272,7 @@ export default function SettingsView({
               checked={settings.useShiftMatching !== false}
               aria-label="Theo ca và giờ CAP chung"
               onChange={(checked) =>
-                onUpdateSettings({ ...settings, useShiftMatching: checked })
+                onUpdateSettings((prev) => ({ ...prev, useShiftMatching: checked }))
               }
               className="shrink-0"
             />
@@ -1283,7 +1288,7 @@ export default function SettingsView({
               aria-label="Bù lệch điểm ngày trước"
               checked={Boolean(settings.useRolloverFairness)}
               onChange={(checked) =>
-                onUpdateSettings({ ...settings, useRolloverFairness: checked })
+                onUpdateSettings((prev) => ({ ...prev, useRolloverFairness: checked }))
               }
               className="shrink-0"
             />

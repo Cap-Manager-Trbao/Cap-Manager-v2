@@ -69,6 +69,28 @@ export function assertLeaderSessionForGroup(
   return { ok: true, groupId: cleanTarget };
 }
 
+export function assertGroupOneLeaderSession(
+  session: { groupId?: string; username?: string; displayName?: string } | null | undefined,
+  deniedMessage = 'Chỉ Leader Nhóm 1 mới có quyền thực hiện thao tác này.'
+): { ok: true; groupId: 'group-1' } | { ok: false; status: number; error: string } {
+  if (!session) {
+    return {
+      ok: false,
+      status: 401,
+      error:
+        'Phiên đăng nhập Leader trên máy chủ chưa kích hoạt hoặc đã hết hạn. Vui lòng đăng nhập lại Leader.',
+    };
+  }
+  if (session.groupId !== 'group-1') {
+    return {
+      ok: false,
+      status: 403,
+      error: deniedMessage,
+    };
+  }
+  return { ok: true, groupId: 'group-1' };
+}
+
 export interface LeaderGroupMergeOptions {
   preserveLatestMembers?: boolean;
   preserveLatestWorkspace?: boolean;

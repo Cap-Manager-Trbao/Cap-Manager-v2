@@ -8,10 +8,10 @@ import {
   InputNumber,
   Modal,
   Popconfirm,
-  Select,
   Switch,
   Table,
 } from 'antd';
+import SafeSelect from './SafeSelect.jsx';
 import {
   Plus,
   Pencil,
@@ -1471,7 +1471,7 @@ export default function CampaignsView({
           </div>
 
           <Form.Item name="eligibilityType" label="Điều kiện tham gia">
-            <Select
+            <SafeSelect
               options={[
                 { value: 'all', label: 'Tất cả thành viên đang hoạt động' },
                 { value: 'exclude_new', label: 'Không áp dụng cho thành viên mới' },
@@ -1493,7 +1493,7 @@ export default function CampaignsView({
                 },
               ]}
             >
-              <Select
+              <SafeSelect
                 mode="multiple"
                 placeholder="Chọn thành viên..."
                 options={members.map((m) => ({

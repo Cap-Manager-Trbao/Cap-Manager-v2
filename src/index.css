@@ -198,12 +198,16 @@ html.dark .ant-table-wrapper .ant-table-summary > tr > td.cap-col-focused {
 }
 
 html.dark .ant-table-wrapper .ant-table-cell-fix-left,
-html.dark .ant-table-wrapper .ant-table-cell-fix-right {
+html.dark .ant-table-wrapper .ant-table-cell-fix-right,
+html.dark .ant-table-wrapper .ant-table-cell-fix-start,
+html.dark .ant-table-wrapper .ant-table-cell-fix-end {
   background-color: #0f172a;
 }
 
 html.dark .ant-table-wrapper .ant-table-thead th.ant-table-cell-fix-left,
-html.dark .ant-table-wrapper .ant-table-thead th.ant-table-cell-fix-right {
+html.dark .ant-table-wrapper .ant-table-thead th.ant-table-cell-fix-right,
+html.dark .ant-table-wrapper .ant-table-thead th.ant-table-cell-fix-start,
+html.dark .ant-table-wrapper .ant-table-thead th.ant-table-cell-fix-end {
   background-color: #131f35;
 }
 
@@ -252,7 +256,9 @@ html.dark .cap-card-hover:hover {
 
 @media (max-width: 767px) {
   .ant-table-wrapper .ant-table-cell-fix-left,
-  .ant-table-wrapper .ant-table-cell-fix-right {
+  .ant-table-wrapper .ant-table-cell-fix-right,
+  .ant-table-wrapper .ant-table-cell-fix-start,
+  .ant-table-wrapper .ant-table-cell-fix-end {
     position: static !important;
   }
 }
