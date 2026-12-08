@@ -67,7 +67,7 @@ test('computeCapTableImageLayout computes accurate offer/member CAP & point tota
   assert.equal(layout.memberHeaders[2].shiftTag, 'Nghỉ');
   assert.equal(layout.memberHeaders[2].todayShiftLine, '23/11: Nghỉ');
   assert.equal(layout.memberHeaders[2].nextShiftLine, '24/11: Nghỉ');
-  assert.equal(layout.memberHeaders[2].statusLine, 'Không chia CAP');
+  assert.equal(layout.memberHeaders[2].statusLine, 'Không chia cap');
   assert.equal(layout.tableHeaderHeight, 76);
   assert.ok(layout.canvasWidth >= 720);
   assert.ok(layout.canvasHeight > 240);
@@ -133,11 +133,11 @@ test('computeCapTableImageLayout accurately reflects CAP-cycle shifts across tod
   assert.equal(layout.memberHeaders[1].todayShiftLine, '30/11: Ca2,3');
   assert.equal(layout.memberHeaders[1].nextShiftLine, '01/12: Ca1');
 
-  // Ca 1 today only, off tomorrow => NOT in cycle ('Không chia CAP')
+  // Ca 1 today only, off tomorrow => NOT in cycle ('Không chia cap')
   assert.equal(layout.memberHeaders[2].isAvailableForCycle, false);
   assert.equal(layout.memberHeaders[2].todayShiftLine, '30/11: Ca1');
   assert.equal(layout.memberHeaders[2].nextShiftLine, '01/12: Nghỉ');
-  assert.equal(layout.memberHeaders[2].statusLine, 'Không chia CAP');
+  assert.equal(layout.memberHeaders[2].statusLine, 'Không chia cap');
   assert.equal(layout.memberHeaders[2].shiftTag, 'Nghỉ');
 
   // Inactive member => Tạm nghỉ

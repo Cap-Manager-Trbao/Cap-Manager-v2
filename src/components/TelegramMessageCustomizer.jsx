@@ -65,13 +65,13 @@ function TelegramPreviewBubble({ botTitle, htmlText, previewImageBase64 = '', is
           {previewImageBase64 ? (
             <img
               src={`data:image/png;base64,${previewImageBase64}`}
-              alt="Ảnh bảng chia CAP gửi kèm Telegram"
+              alt="Ảnh bảng chia cap gửi kèm Telegram"
               className="w-full h-auto block max-h-44 object-contain bg-white"
             />
           ) : (
             <div className="px-3 py-4 flex items-center justify-center gap-2 text-xs text-slate-600 bg-slate-100">
               <ImageIcon className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
-              <span>Ảnh bảng chia CAP (PNG tự động đính kèm)</span>
+              <span>Ảnh bảng chia cap (PNG tự động đính kèm)</span>
             </div>
           )}
         </div>
@@ -513,7 +513,7 @@ export default function TelegramMessageCustomizer({
           </div>
 
           <div className="text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-200/80 dark:border-slate-700/80 pt-2">
-            {meta.maxPreviewHint} Nếu không chèn sẵn <code className="font-mono text-slate-700 dark:text-slate-200">{'{link}'}</code>, hệ thống tự gắn đường dẫn mở CAP Manager ở cuối tin nhắn.
+            {meta.maxPreviewHint} Nếu không chèn sẵn <code className="font-mono text-slate-700 dark:text-slate-200">{'{link}'}</code>, hệ thống tự gắn đường dẫn mở Cap Manager ở cuối tin nhắn.
           </div>
         </div>
       </div>

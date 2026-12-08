@@ -280,7 +280,7 @@ export default function DashboardView({
       onNotify(
         ok ? 'success' : 'error',
         ok
-          ? `Đã sao chép lịch CAP của ${focusedMember.name} để gửi Zalo/Telegram.`
+          ? `Đã sao chép lịch cap của ${focusedMember.name} để gửi Zalo/Telegram.`
           : 'Trình duyệt chặn tự động sao chép. Vui lòng thử lại.'
       );
     }
@@ -292,7 +292,7 @@ export default function DashboardView({
       value: `${activeCount}/${members.length}`,
       sub:
         participatingCount < activeCount
-          ? `${participatingCount} TV có ca chia CAP`
+          ? `${participatingCount} TV có ca chia cap`
           : 'Thành viên hoạt động',
       icon: Users,
     },
@@ -300,8 +300,8 @@ export default function DashboardView({
       label: `Offer ngày ${dateHeaderInfo.shortDate}`,
       value: savedRecord ? sortedOffers.length : 0,
       sub: savedRecord
-        ? `Tổng ${recordStats.expectedTotalCap} CAP`
-        : 'Nhóm trưởng chưa chia CAP',
+        ? `Tổng ${recordStats.expectedTotalCap} cap`
+        : 'Nhóm trưởng chưa chia cap',
       icon: Briefcase,
     },
     {
@@ -311,16 +311,16 @@ export default function DashboardView({
         : '0 point',
       sub: savedRecord
         ? `Độ lệch: ${recordStats.pointSpread} point`
-        : 'Chưa lưu bảng chia CAP',
+        : 'Chưa lưu bảng chia cap',
       icon: Award,
     },
     {
-      label: 'Nhiều CAP nhất',
+      label: 'Nhiều cap nhất',
       value: savedRecord && recordStats.maxCapMember ? recordStats.maxCapMember.name : '—',
       sub:
         savedRecord && recordStats.maxCapMember
-          ? `${recordStats.maxCapMember.totalCap} CAP · ${recordStats.maxCapMember.totalPoints.toLocaleString('vi-VN')} point`
-          : 'Nhóm trưởng chưa chia CAP',
+          ? `${recordStats.maxCapMember.totalCap} cap · ${recordStats.maxCapMember.totalPoints.toLocaleString('vi-VN')} point`
+          : 'Nhóm trưởng chưa chia cap',
       icon: Target,
     },
   ];
@@ -371,7 +371,7 @@ export default function DashboardView({
       },
     },
     {
-      title: 'Giờ CAP chung',
+      title: 'Giờ cap chung',
       dataIndex: 'capHour',
       key: 'capHour',
       fixed: 'left',
@@ -394,7 +394,7 @@ export default function DashboardView({
       },
     },
     {
-      title: 'Tổng CAP',
+      title: 'Tổng cap',
       dataIndex: 'totalCap',
       key: 'totalCap',
       align: 'right',
@@ -404,7 +404,7 @@ export default function DashboardView({
       ),
     },
     {
-      title: 'Điểm/CAP',
+      title: 'Điểm/cap',
       dataIndex: 'pointsPerCap',
       key: 'pointsPerCap',
       align: 'right',
@@ -429,11 +429,11 @@ export default function DashboardView({
             data-member-col={mem.id}
             onClick={() => toggleFocusMember(mem.id)}
             aria-pressed={isFocused}
-            aria-label={`Xem CAP của ${mem.name}`}
+            aria-label={`Xem cap của ${mem.name}`}
             title={
               isFocused
-                ? `Đang làm nổi bật CAP của ${mem.name}. Bấm lại để xem tất cả.`
-                : `Bấm để xem nhanh các CAP của ${mem.name}`
+                ? `Đang làm nổi bật cap của ${mem.name}. Bấm lại để xem tất cả.`
+                : `Bấm để xem nhanh các cap của ${mem.name}`
             }
             className={`w-full px-1 py-1 rounded-md text-center leading-tight cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#2563EB] ${
               isFocused
@@ -460,7 +460,7 @@ export default function DashboardView({
             </div>
             {!isAvailable && mem.active !== false && (
               <div className="text-[10px] font-semibold text-red-500 dark:text-red-400 whitespace-nowrap">
-                Không chia CAP
+                Không chia cap
               </div>
             )}
           </button>
@@ -492,11 +492,11 @@ export default function DashboardView({
               type="button"
               onClick={() => onToggleCompletion && onToggleCompletion(camp.id, mem.id, !isDone)}
               aria-pressed={isDone}
-              aria-label={`${isDone ? 'Bỏ đánh dấu xong' : 'Đánh dấu đã xong'} ${val} CAP của ${mem.name} ở offer ${camp.code}`}
+              aria-label={`${isDone ? 'Bỏ đánh dấu xong' : 'Đánh dấu đã xong'} ${val} cap của ${mem.name} ở offer ${camp.code}`}
               title={
                 isDone
-                  ? 'Đã làm xong CAP này (đồng bộ theo thời gian thực). Bấm để bỏ đánh dấu.'
-                  : 'Bấm để tích dấu đã làm xong CAP này'
+                  ? 'Đã làm xong cap này (đồng bộ theo thời gian thực). Bấm để bỏ đánh dấu.'
+                  : 'Bấm để tích dấu đã làm xong cap này'
               }
               className={`inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-md border text-xs font-tabular transition-colors cursor-pointer ${
                 isDone
@@ -539,7 +539,7 @@ export default function DashboardView({
             className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
           >
             <CalendarDays className="w-4 h-4 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
-            Xem CAP theo ngày:
+            Xem cap theo ngày:
           </label>
           <div className="inline-flex items-center gap-1">
             <Button
@@ -602,7 +602,7 @@ export default function DashboardView({
           ) : (
             <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
               <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              Nhóm trưởng chưa chia CAP
+              Nhóm trưởng chưa chia cap
             </span>
           )}
         </div>
@@ -637,18 +637,18 @@ export default function DashboardView({
         <Alert
           type="warning"
           showIcon
-          title="Lịch ca làm vừa thay đổi so với bảng chia CAP đã lưu"
+          title="Lịch ca làm vừa thay đổi so với bảng chia cap đã lưu"
           description={
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
               <span>
                 {shiftConflicts.unavailableWithCap.length > 0 &&
-                  `Có thành viên đang nghỉ chu kỳ vẫn giữ CAP (${shiftConflicts.unavailableWithCap.map((x) => `${x.name}: ${x.cap}`).join(', ')}). `}
+                  `Có thành viên đang nghỉ chu kỳ vẫn giữ cap (${shiftConflicts.unavailableWithCap.map((x) => `${x.name}: ${x.cap}`).join(', ')}). `}
                 {shiftConflicts.nonCa3OnEvening.length > 0 &&
                   `Có thành viên chưa khớp điều kiện ca cho offer mở 20h+ (${shiftConflicts.nonCa3OnEvening.slice(0, 3).map((x) => `${x.name} - ${x.offerCode}`).join(', ')}).`}
               </span>
               {onOpenDistributeForDate && (
                 <Button size="small" type="primary" onClick={() => onOpenDistributeForDate(selectedDate)}>
-                  Mở Chia CAP ngày {dateHeaderInfo.shortDate}
+                  Mở Chia cap ngày {dateHeaderInfo.shortDate}
                 </Button>
               )}
             </div>
@@ -664,12 +664,12 @@ export default function DashboardView({
           </div>
           <div className="max-w-md">
             <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 m-0">
-              Nhóm trưởng chưa chia CAP
+              Nhóm trưởng chưa chia cap
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1.5 mb-0">
               {canEdit
-                ? `Ngày ${selectedDateDisplay} chưa có bảng chia CAP nào được lưu lên Dashboard. Hãy vào mục Chia CAP, điều chỉnh và bấm nút "Lưu bảng chia CAP" để hiển thị tại đây.`
-                : `Ngày ${selectedDateDisplay} chưa được Nhóm trưởng chia và lưu bảng CAP. Vui lòng quay lại sau hoặc chọn ngày khác để xem lại.`}
+                ? `Ngày ${selectedDateDisplay} chưa có bảng chia cap nào được lưu lên Dashboard. Hãy vào mục Chia cap, điều chỉnh và bấm nút "Lưu bảng chia cap" để hiển thị tại đây.`
+                : `Ngày ${selectedDateDisplay} chưa được Nhóm trưởng chia và lưu bảng cap. Vui lòng quay lại sau hoặc chọn ngày khác để xem lại.`}
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
@@ -683,7 +683,7 @@ export default function DashboardView({
                     : onNavigate('distribute')
                 }
               >
-                Chia CAP ngày {dateHeaderInfo.shortDate}
+                Chia cap ngày {dateHeaderInfo.shortDate}
               </Button>
             ) : (
               <Button
@@ -706,12 +706,12 @@ export default function DashboardView({
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
-              Bảng chia CAP ngày {selectedDateDisplay} – {activeGroup?.name || 'Nhóm 1'}
+              Bảng chia cap ngày {selectedDateDisplay} – {activeGroup?.name || 'Nhóm 1'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
               {recordStats.isAllValid
-                ? `Khớp ${recordStats.assignedTotalCap}/${recordStats.expectedTotalCap} CAP · Tiến độ: ${completionStats.completedCap}/${completionStats.totalCap} CAP xong · Tổng ${recordStats.assignedTotalPoints.toLocaleString('vi-VN')} point · Lệch CAP: ${recordStats.capSpread}`
-                : `Cảnh báo: Có ${recordStats.invalidCampaigns.length} offer chưa khớp tổng CAP`}
+                ? `Khớp ${recordStats.assignedTotalCap}/${recordStats.expectedTotalCap} cap · Tiến độ: ${completionStats.completedCap}/${completionStats.totalCap} cap xong · Tổng ${recordStats.assignedTotalPoints.toLocaleString('vi-VN')} point · Lệch cap: ${recordStats.capSpread}`
+                : `Cảnh báo: Có ${recordStats.invalidCampaigns.length} offer chưa khớp tổng cap`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -724,7 +724,7 @@ export default function DashboardView({
                     : onNavigate('distribute')
                 }
               >
-                Điều chỉnh chia CAP
+                Điều chỉnh chia cap
               </Button>
             ) : (
               <Button
@@ -752,11 +752,11 @@ export default function DashboardView({
               <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 min-w-0 max-w-full">
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 mr-1 whitespace-nowrap shrink-0">
                   <Eye className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
-                  Xem nhanh CAP của:
+                  Xem nhanh cap của:
                 </span>
                 <div
                   role="group"
-                  aria-label="Chọn thành viên để làm nổi bật CAP"
+                  aria-label="Chọn thành viên để làm nổi bật cap"
                   className="flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg overflow-x-auto max-w-full"
                 >
                   <button
@@ -832,16 +832,16 @@ export default function DashboardView({
                 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300"
               >
                 <span>
-                  Đang xem CAP của{' '}
+                  Đang xem cap của{' '}
                   <strong className="font-semibold text-[#1D4ED8] dark:text-blue-400">{focusedMember.name}</strong>
                 </span>
                 <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
                 <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">
-                  {focusedSummary.totalCap} CAP
+                  {focusedSummary.totalCap} cap
                 </span>
                 <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
                 <span className="font-tabular font-semibold text-emerald-700 dark:text-emerald-400">
-                  Đã xong {focusedSummary.completedCap}/{focusedSummary.totalCap} CAP
+                  Đã xong {focusedSummary.completedCap}/{focusedSummary.totalCap} cap
                 </span>
                 <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
                 <span className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400">
@@ -891,7 +891,7 @@ export default function DashboardView({
             {mobileGroupedByHour.length === 0 ? (
               <div className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
                 {focusedMember
-                  ? `${focusedMember.name} chưa được chia CAP nào hôm nay.`
+                  ? `${focusedMember.name} chưa được chia cap nào hôm nay.`
                   : 'Chưa có offer nào cho nhóm này.'}
               </div>
             ) : (
@@ -900,7 +900,7 @@ export default function DashboardView({
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300 px-1 pt-1">
                     <span className="inline-flex items-center gap-1.5 text-[#1D4ED8] dark:text-blue-400 font-tabular">
                       <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                      Giờ CAP chung: {hour}
+                      Giờ cap chung: {hour}
                     </span>
                     <span className="font-tabular text-slate-400 dark:text-slate-500">{hourOffers.length} offer</span>
                   </div>
@@ -963,7 +963,7 @@ export default function DashboardView({
                               <div className="font-tabular text-base font-bold text-[#1D4ED8] dark:text-blue-400 leading-tight">
                                 {focusedMember ? focusedQty : offer.totalCap}
                               </div>
-                              <div className="text-[10px] text-slate-400 dark:text-slate-500 font-tabular">CAP</div>
+                              <div className="text-[10px] text-slate-400 dark:text-slate-500 font-tabular">cap</div>
                             </div>
                             {focusedMember && focusedQty > 0 && (
                               <button
@@ -1024,14 +1024,14 @@ export default function DashboardView({
             locale={{
               emptyText:
                 focusedMember && onlyAssignedOffers
-                  ? `${focusedMember.name} chưa được chia CAP nào ngày ${dateHeaderInfo.shortDate}.`
+                  ? `${focusedMember.name} chưa được chia cap nào ngày ${dateHeaderInfo.shortDate}.`
                   : 'Chưa có offer nào trong bảng chia này.',
             }}
             summary={() => (
               <Table.Summary>
                 <Table.Summary.Row className="bg-[#EFF6FF] dark:bg-blue-950/50 font-semibold">
                   <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A] dark:text-slate-100">
-                    TỔNG CAP
+                    Tổng cap
                   </Table.Summary.Cell>
                   <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
                     -

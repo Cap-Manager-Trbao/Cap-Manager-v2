@@ -613,39 +613,6 @@ export default function SettingsView({
             />
           )}
 
-          {canManageCron &&
-            telegramStatus.checked &&
-            typeof window !== 'undefined' &&
-            !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname) &&
-            (!telegramStatus.sessionSecretPersistent ||
-              !telegramStatus.encryptionEnvConfigured ||
-              !telegramStatus.cronSecretConfigured) && (
-              <Alert
-                type="info"
-                showIcon
-                title="Kiểm tra biến môi trường máy chủ (Production Env)"
-                description={
-                  <div className="text-xs leading-relaxed">
-                    {!telegramStatus.sessionSecretPersistent && (
-                      <div>
-                        • Thiếu <code className="font-mono">SESSION_SECRET</code> cố định (khi máy chủ khởi động lại, phiên đăng nhập phải xác nhận lại).
-                      </div>
-                    )}
-                    {!telegramStatus.encryptionEnvConfigured && (
-                      <div>
-                        • Thiếu <code className="font-mono">TELEGRAM_ENCRYPTION_KEY</code> (nên đặt cố định để giải mã Bot Token ổn định khi nâng cấp server).
-                      </div>
-                    )}
-                    {!telegramStatus.cronSecretConfigured && (
-                      <div>
-                        • Chưa đặt <code className="font-mono">CRON_SECRET</code> bảo vệ endpoint <code className="font-mono">/api/telegram/cron</code>.
-                      </div>
-                    )}
-                  </div>
-                }
-              />
-            )}
-
           {/* Main Telegram Connection & Schedule Card */}
           <section className="cap-card divide-y divide-slate-100 dark:divide-slate-800">
             {/* Row 1: Toggle */}
@@ -655,7 +622,7 @@ export default function SettingsView({
                   Gửi thông báo về Group Telegram
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  {botLabel} tự gửi ảnh bảng chia CAP khi lưu bảng mới hoặc chỉnh sửa ·{' '}
+                  {botLabel} tự gửi ảnh bảng chia cap khi lưu bảng mới hoặc chỉnh sửa ·{' '}
                   <span className="font-medium">{renderBotStatusLabel()}</span>
                 </div>
               </div>
@@ -868,12 +835,12 @@ export default function SettingsView({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="settings-tg-deadline-hour" className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Nhắc CAP chưa xong
+                    Nhắc cap chưa xong
                   </label>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <SafeSelect
                       id="settings-tg-deadline-hour"
-                      aria-label="Giờ nhắc CAP chưa xong (VN)"
+                      aria-label="Giờ nhắc cap chưa xong (VN)"
                       size="small"
                       showSearch
                       optionFilterProp="label"
@@ -890,7 +857,7 @@ export default function SettingsView({
                     <span className="text-xs font-semibold text-slate-400">:</span>
                     <SafeSelect
                       id="settings-tg-deadline-minute"
-                      aria-label="Phút nhắc CAP chưa xong (VN)"
+                      aria-label="Phút nhắc cap chưa xong (VN)"
                       size="small"
                       showSearch
                       optionFilterProp="label"
@@ -910,7 +877,7 @@ export default function SettingsView({
                           loading={savingScheduleField === 'telegramDeadlineReminderTime'}
                           disabled={!draftNudgeTime || !isNudgeDirty}
                           onClick={() =>
-                            handleSaveScheduleTime('telegramDeadlineReminderTime', draftNudgeTime, 'nhắc CAP chưa xong')
+                            handleSaveScheduleTime('telegramDeadlineReminderTime', draftNudgeTime, 'nhắc cap chưa xong')
                           }
                         >
                           Lưu giờ
@@ -923,7 +890,7 @@ export default function SettingsView({
                               setNudgeHourDraft('');
                               setNudgeMinDraft('');
                               if (savedNudgeTime) {
-                                void handleSaveScheduleTime('telegramDeadlineReminderTime', '', 'nhắc CAP chưa xong');
+                                void handleSaveScheduleTime('telegramDeadlineReminderTime', '', 'nhắc cap chưa xong');
                               }
                             }}
                           >
@@ -1214,10 +1181,10 @@ export default function SettingsView({
         <section className="cap-card divide-y divide-slate-100 dark:divide-slate-800">
           <div className="p-4 sm:p-5">
             <h3 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
-              Cấu hình thuật toán chia CAP ({activeGroup?.name})
+              Cấu hình thuật toán chia cap ({activeGroup?.name})
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-0">
-              Áp dụng khi nhấn &quot;TỰ ĐỘNG CHIA CAP&quot;.
+              Áp dụng khi nhấn &quot;Tự động chia cap&quot;.
             </p>
           </div>
 
@@ -1244,7 +1211,7 @@ export default function SettingsView({
           <div className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Chế độ thành viên mới</div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Điều chỉnh tỷ lệ nhận CAP cho thành viên mới</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">Điều chỉnh tỷ lệ nhận cap cho thành viên mới</div>
             </div>
             <SafeSelect
               disabled={!canEdit}
@@ -1261,19 +1228,19 @@ export default function SettingsView({
 
           <div className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Cân bằng CAP &amp; điểm</div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Mức độ ưu tiên đồng đều số CAP và tổng điểm</div>
+              <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Cân bằng cap &amp; điểm</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">Mức độ ưu tiên đồng đều số cap và tổng điểm</div>
             </div>
             <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
               <SafeSelect
                 disabled={!canEdit}
-                aria-label="Cân bằng CAP"
+                aria-label="Cân bằng cap"
                 value={settings.capBalanceLevel}
                 onChange={(val) => onUpdateSettings((prev) => ({ ...prev, capBalanceLevel: val }))}
                 className="w-full sm:w-32"
                 options={[
-                  { value: 'high', label: 'CAP: Cao' },
-                  { value: 'medium', label: 'CAP: Vừa' },
+                  { value: 'high', label: 'cap: Cao' },
+                  { value: 'medium', label: 'cap: Vừa' },
                 ]}
               />
               <SafeSelect
@@ -1310,13 +1277,13 @@ export default function SettingsView({
 
           <div className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4">
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Lọc theo ca &amp; giờ CAP chung</div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Tự động khớp ca hôm nay và Ca 1 sáng mai theo giờ mở / giờ CAP</div>
+              <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Lọc theo ca &amp; giờ cap chung</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">Tự động khớp ca hôm nay và Ca 1 sáng mai theo giờ mở / giờ cap</div>
             </div>
             <Switch
               disabled={!canEdit}
               checked={settings.useShiftMatching !== false}
-              aria-label="Theo ca và giờ CAP chung"
+              aria-label="Theo ca và giờ cap chung"
               onChange={(checked) =>
                 onUpdateSettings((prev) => ({ ...prev, useShiftMatching: checked }))
               }

@@ -332,7 +332,7 @@ export async function sendTelegramPhoto(
     const data = await res.json().catch(() => ({}));
     const fallbackHttpError =
       res.status === 413
-        ? 'Ảnh bảng chia CAP vượt quá dung lượng cho phép.'
+        ? 'Ảnh bảng chia cap vượt quá dung lượng cho phép.'
         : !res.ok
           ? `Lỗi máy chủ HTTP ${res.status}.`
           : '';

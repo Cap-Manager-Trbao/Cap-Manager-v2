@@ -1403,7 +1403,7 @@ async function runScheduledTelegramJobs(): Promise<{
                     due.nudgeTime
                   );
                   console.info(
-                    `[Telegram Scheduler] Đã gửi nhắc CAP chưa xong (hẹn ${due.nudgeTime}, gửi lúc ${sentTimeLabel}) cho ${groupId}.`
+                    `[Telegram Scheduler] Đã gửi nhắc cap chưa xong (hẹn ${due.nudgeTime}, gửi lúc ${sentTimeLabel}) cho ${groupId}.`
                   );
                 } else {
                   await releaseScheduledJobClaimInFirestore(
@@ -2170,7 +2170,7 @@ async function startServer(): Promise<void> {
       res.status(403).json({
         ok: false,
         configured: Boolean(getGlobalTelegramBotToken()),
-        error: 'Chỉ Leader của nhóm này mới được gửi ảnh bảng CAP Telegram.',
+        error: 'Chỉ Leader của nhóm này mới được gửi ảnh bảng cap Telegram.',
       });
       return;
     }
@@ -2219,8 +2219,8 @@ async function startServer(): Promise<void> {
         actorDisplayName: session.displayName,
         action: 'telegram_send',
         summary: distributionDate
-          ? `Gửi ảnh bảng chia CAP ngày ${distributionDate} lên Telegram`
-          : 'Gửi ảnh bảng chia CAP lên Telegram',
+          ? `Gửi ảnh bảng chia cap ngày ${distributionDate} lên Telegram`
+          : 'Gửi ảnh bảng chia cap lên Telegram',
         targetDate: /^\d{4}-\d{2}-\d{2}$/.test(distributionDate) ? distributionDate : '',
       });
     }
@@ -2922,14 +2922,14 @@ async function startServer(): Promise<void> {
         actorDisplayName: session!.displayName,
         action: 'save_history',
         summary: overwriteHistoryId
-          ? `Cập nhật bản lưu bảng CAP ngày ${payload.date} (${payload.stats.assignedTotalCap} CAP)`
-          : `Lưu bảng CAP ngày ${payload.date} (${payload.stats.assignedTotalCap} CAP)`,
+          ? `Cập nhật bản lưu bảng cap ngày ${payload.date} (${payload.stats.assignedTotalCap} cap)`
+          : `Lưu bảng cap ngày ${payload.date} (${payload.stats.assignedTotalCap} cap)`,
         targetDate: payload.date,
       });
       res.json({ ok: true, historyId: payload.id });
     } catch (err) {
       console.error('[API /api/leader/history POST] Error:', err);
-      res.status(500).json({ ok: false, error: 'Không thể lưu bản chia CAP vào lịch sử.' });
+      res.status(500).json({ ok: false, error: 'Không thể lưu bản chia cap vào lịch sử.' });
     }
   });
 
@@ -3080,7 +3080,7 @@ async function startServer(): Promise<void> {
   }
 
   httpServer.listen(PORT, HOST, () => {
-    console.info(`CAP Manager server running on http://${HOST}:${PORT}`);
+    console.info(`Cap Manager server running on http://${HOST}:${PORT}`);
     setTimeout(() => {
       void runScheduledTelegramJobs();
     }, 3_500);

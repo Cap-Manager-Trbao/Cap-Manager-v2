@@ -689,22 +689,22 @@ export function getDefaultTelegramTemplates(groupId = '') {
   const icon = getDefaultBotIcon(groupId);
   return {
     capPublish: [
-      `**${icon} ${label} xin thông báo – Bảng chia CAP Ngày {date} ({group})**`,
-      'Nhóm trưởng đã hoàn tất chia **{totalCap} CAP** hôm nay. Mời cả nhà xem chi tiết ở ảnh trên ạ!',
+      `**${icon} ${label} xin thông báo – Bảng chia cap Ngày {date} ({group})**`,
+      'Nhóm trưởng đã hoàn tất chia **{totalCap} cap** hôm nay. Mời cả nhà xem chi tiết ở ảnh trên ạ!',
     ].join('\n'),
     capUpdate: [
-      `**${icon} ${label} xin cập nhật – Bảng chia CAP Ngày {date} ({group})**`,
+      `**${icon} ${label} xin cập nhật – Bảng chia cap Ngày {date} ({group})**`,
       '{changes}',
     ].join('\n'),
     shiftReminder: [
       `**${icon} ${label} xin nhắc nhẹ – Đăng ký ca làm ({date})**`,
-      'Kính gửi cả nhà **{group}**, đã đến 11:00 rồi ạ! Mọi người tranh thủ ghé **CAP Manager → Quản lý ca làm** để đăng ký / cập nhật lịch ca của mình (Ca 1, Ca 2, Ca 3) trước khi Nhóm trưởng chốt chia CAP nhé.',
+      'Kính gửi cả nhà **{group}**, đã đến 11:00 rồi ạ! Mọi người tranh thủ ghé **Cap Manager → Quản lý ca làm** để đăng ký / cập nhật lịch ca của mình (Ca 1, Ca 2, Ca 3) trước khi Nhóm trưởng chốt chia cap nhé.',
       '',
       '{shiftSummary}',
     ].join('\n'),
     testMessage: [
       `**${icon} ${label} đã sẵn sàng phục vụ {group}!**`,
-      `Kết nối Bot Telegram thành công. ${label} sẽ tự động gửi bảng chia CAP khi Nhóm trưởng chốt và báo phần điều chỉnh cho cả nhà ạ.`,
+      `Kết nối Bot Telegram thành công. ${label} sẽ tự động gửi bảng chia cap khi Nhóm trưởng chốt và báo phần điều chỉnh cho cả nhà ạ.`,
     ].join('\n'),
   };
 }
@@ -714,26 +714,26 @@ export const DEFAULT_TELEGRAM_TEMPLATES = getDefaultTelegramTemplates('');
 export const TELEGRAM_TEMPLATE_META = {
   capPublish: {
     key: 'capPublish',
-    label: 'Chia CAP mới',
-    description: 'Gửi kèm ảnh bảng chia CAP khi Nhóm trưởng bấm "Lưu bảng chia CAP" lần đầu trong ngày.',
+    label: 'Chia cap mới',
+    description: 'Gửi kèm ảnh bảng chia cap khi Nhóm trưởng bấm "Lưu bảng chia cap" lần đầu trong ngày.',
     maxPreviewHint: 'Tối đa 1020 ký tự khi gửi kèm ảnh Telegram.',
     variables: [
       { token: '{group}', label: 'Tên nhóm' },
       { token: '{date}', label: 'Ngày (dd/mm)' },
-      { token: '{totalCap}', label: 'Tổng CAP' },
+      { token: '{totalCap}', label: 'Tổng cap' },
       { token: '{totalPoints}', label: 'Tổng điểm' },
       { token: '{link}', label: 'Vị trí link xem bảng' },
     ],
   },
   capUpdate: {
     key: 'capUpdate',
-    label: 'Cập nhật CAP',
-    description: 'Gửi kèm ảnh bảng mới khi Nhóm trưởng chỉnh sửa và lưu đè bảng chia CAP trong ngày.',
+    label: 'Cập nhật cap',
+    description: 'Gửi kèm ảnh bảng mới khi Nhóm trưởng chỉnh sửa và lưu đè bảng chia cap trong ngày.',
     maxPreviewHint: 'Tối đa 1020 ký tự khi gửi kèm ảnh Telegram.',
     variables: [
       { token: '{group}', label: 'Tên nhóm' },
       { token: '{date}', label: 'Ngày (dd/mm)' },
-      { token: '{totalCap}', label: 'Tổng CAP' },
+      { token: '{totalCap}', label: 'Tổng cap' },
       { token: '{changes}', label: 'Chi tiết ô thay đổi' },
       { token: '{link}', label: 'Vị trí link xem bảng' },
     ],
@@ -913,18 +913,18 @@ export function formatTelegramDistributionMessage({
       String(camp.name || extractOfferNameCode(camp) || 'Offer').trim()
     );
     const summary = summarizeOfferDistribution(offerRow, validMembers, workingMembers);
-    offerLines.push(`• <b>${offerTitle}</b>: <b>${offerAssigned} CAP</b> — ${summary}`);
+    offerLines.push(`• <b>${offerTitle}</b>: <b>${offerAssigned} cap</b> — ${summary}`);
   }
 
   if (offMembers.length > 0) {
     offerLines.push(
       '',
-      `⏸ Nghỉ / 0 CAP hôm nay: ${offMembers.map((m) => escapeTelegramHtml(m.name)).join(', ')}`
+      `⏸ Nghỉ / 0 cap hôm nay: ${offMembers.map((m) => escapeTelegramHtml(m.name)).join(', ')}`
     );
   }
 
   const footer = appLink
-    ? `🔗 <a href="${escapeTelegramHtml(appLink)}">Xem bảng chi tiết &amp; tích hoàn thành CAP</a>`
+    ? `🔗 <a href="${escapeTelegramHtml(appLink)}">Xem bảng chi tiết &amp; tích hoàn thành cap</a>`
     : '';
 
   const trimmedCustom = String(customTemplate || '').trim();
@@ -951,8 +951,8 @@ export function formatTelegramDistributionMessage({
   }
 
   const lines = [
-    `${botIcon} <b>${botLabel} xin thông báo – Bảng chia CAP Ngày ${escapeTelegramHtml(shortDate)}</b>`,
-    `Kính gửi cả nhà <b>${safeGroup}</b>, Nhóm trưởng đã hoàn tất chia CAP hôm nay (tổng <b>${totalCap} CAP</b>). ${botLabel} xin gửi bảng chi tiết gọn gàng để mọi người tiện theo dõi ạ:`,
+    `${botIcon} <b>${botLabel} xin thông báo – Bảng chia cap Ngày ${escapeTelegramHtml(shortDate)}</b>`,
+    `Kính gửi cả nhà <b>${safeGroup}</b>, Nhóm trưởng đã hoàn tất chia cap hôm nay (tổng <b>${totalCap} cap</b>). ${botLabel} xin gửi bảng chi tiết gọn gàng để mọi người tiện theo dõi ạ:`,
     '',
     ...offerLines,
   ];
@@ -971,11 +971,11 @@ function buildChangesSummaryHtml(diffs = [], totalCap = 0) {
   if (Array.isArray(diffs) && diffs.length > 0 && diffs.length <= 3) {
     const tokens = diffs.map((d) => {
       const sign = d.delta > 0 ? `+${d.delta}` : `${d.delta}`;
-      return `<b>${escapeTelegramHtml(d.memberName)}</b> ${sign} CAP (<code>${escapeTelegramHtml(d.offerCode)}</code>)`;
+      return `<b>${escapeTelegramHtml(d.memberName)}</b> ${sign} cap (<code>${escapeTelegramHtml(d.offerCode)}</code>)`;
     });
     return `Điều chỉnh: ${tokens.join(', ')}.`;
   }
-  return `Nhóm trưởng vừa cập nhật lại bảng chia mới (tổng <b>${totalCap} CAP</b>). Mời cả nhà xem bảng mới nhất ở ảnh trên ạ!`;
+  return `Nhóm trưởng vừa cập nhật lại bảng chia mới (tổng <b>${totalCap} cap</b>). Mời cả nhà xem bảng mới nhất ở ảnh trên ạ!`;
 }
 
 /**
@@ -1009,8 +1009,8 @@ export function formatTelegramPhotoCaption({
   const totalCap = stats?.assignedTotalCap ?? 0;
   const totalPointsFormatted = Number(stats?.assignedTotalPoints || 0).toLocaleString('vi-VN');
   const linkLabel = isUpdate
-    ? 'Mở xem bảng chia CAP mới nhất'
-    : 'Xem bảng chi tiết &amp; tích hoàn thành CAP';
+    ? 'Mở xem bảng chia cap mới nhất'
+    : 'Xem bảng chi tiết &amp; tích hoàn thành cap';
   const linkHtml = appLink ? `🔗 <a href="${escapeTelegramHtml(appLink)}">${linkLabel}</a>` : '';
 
   const fitCaptionWithLink = (rawHtml) => {
@@ -1058,17 +1058,17 @@ export function formatTelegramPhotoCaption({
   const lines = [];
   if (isUpdate) {
     lines.push(
-      `${botIcon} <b>${botLabel} xin cập nhật – Bảng chia CAP Ngày ${escapeTelegramHtml(shortDate)} (${safeGroup})</b>`
+      `${botIcon} <b>${botLabel} xin cập nhật – Bảng chia cap Ngày ${escapeTelegramHtml(shortDate)} (${safeGroup})</b>`
     );
     lines.push(buildChangesSummaryHtml(diffs, totalCap));
   } else {
     const pointsPart =
       Number(stats?.assignedTotalPoints) > 0 ? ` (<b>${totalPointsFormatted} point</b>)` : '';
     lines.push(
-      `${botIcon} <b>${botLabel} xin thông báo – Bảng chia CAP Ngày ${escapeTelegramHtml(shortDate)} (${safeGroup})</b>`
+      `${botIcon} <b>${botLabel} xin thông báo – Bảng chia cap Ngày ${escapeTelegramHtml(shortDate)} (${safeGroup})</b>`
     );
     lines.push(
-      `Nhóm trưởng đã hoàn tất chia <b>${totalCap} CAP</b>${pointsPart} hôm nay. Mời cả nhà xem chi tiết ở ảnh trên ạ!`
+      `Nhóm trưởng đã hoàn tất chia <b>${totalCap} cap</b>${pointsPart} hôm nay. Mời cả nhà xem chi tiết ở ảnh trên ạ!`
     );
   }
 
@@ -1109,7 +1109,7 @@ export function formatTelegramDiffMessage({
   const totalCap = stats?.assignedTotalCap ?? 0;
   const totalPointsFormatted = Number(stats?.assignedTotalPoints || 0).toLocaleString('vi-VN');
   const footer = appLink
-    ? `🔗 <a href="${escapeTelegramHtml(appLink)}">Mở xem bảng chia CAP mới nhất</a>`
+    ? `🔗 <a href="${escapeTelegramHtml(appLink)}">Mở xem bảng chia cap mới nhất</a>`
     : '';
 
   const trimmedCustom = String(customTemplate || '').trim();
@@ -1118,10 +1118,10 @@ export function formatTelegramDiffMessage({
       diffs.length <= 5
         ? diffs.map((d) => {
             const sign = d.delta > 0 ? `+${d.delta}` : `${d.delta}`;
-            return `• <b>${escapeTelegramHtml(d.memberName)}</b> ${sign} CAP (<code>${escapeTelegramHtml(d.offerCode)}</code>)`;
+            return `• <b>${escapeTelegramHtml(d.memberName)}</b> ${sign} cap (<code>${escapeTelegramHtml(d.offerCode)}</code>)`;
           })
         : [
-            `Nhóm trưởng vừa chia lại bảng CAP mới (${diffs.length} thay đổi, tổng <b>${totalCap} CAP</b>).`,
+            `Nhóm trưởng vừa chia lại bảng cap mới (${diffs.length} thay đổi, tổng <b>${totalCap} cap</b>).`,
           ];
     const rendered = renderCustomTelegramTemplate(trimmedCustom, {
       plainVars: {
@@ -1140,25 +1140,25 @@ export function formatTelegramDiffMessage({
   }
 
   const lines = [
-    `${botIcon} <b>${botLabel} xin cập nhật – Điều chỉnh CAP Ngày ${escapeTelegramHtml(shortDate)} (${safeGroup})</b>`,
+    `${botIcon} <b>${botLabel} xin cập nhật – Điều chỉnh cap Ngày ${escapeTelegramHtml(shortDate)} (${safeGroup})</b>`,
   ];
 
   if (diffs.length <= 5) {
-    lines.push('Nhóm trưởng vừa điều chỉnh nhẹ bảng chia CAP như sau ạ:');
+    lines.push('Nhóm trưởng vừa điều chỉnh nhẹ bảng chia cap như sau ạ:');
     for (const d of diffs) {
       const sign = d.delta > 0 ? `+${d.delta}` : `${d.delta}`;
       lines.push(
-        `• <b>${escapeTelegramHtml(d.memberName)}</b> ${sign} CAP (<code>${escapeTelegramHtml(d.offerCode)}</code>)`
+        `• <b>${escapeTelegramHtml(d.memberName)}</b> ${sign} cap (<code>${escapeTelegramHtml(d.offerCode)}</code>)`
       );
     }
   } else {
     lines.push(
-      `Nhóm trưởng vừa chia lại bảng CAP mới (${diffs.length} thay đổi, tổng <b>${stats?.assignedTotalCap ?? 0} CAP</b>). Cả nhà mở link bên dưới để xem chi tiết ạ!`
+      `Nhóm trưởng vừa chia lại bảng cap mới (${diffs.length} thay đổi, tổng <b>${stats?.assignedTotalCap ?? 0} cap</b>). Cả nhà mở link bên dưới để xem chi tiết ạ!`
     );
   }
 
   if (stats && Number.isFinite(Number(stats.assignedTotalCap)) && diffs.length <= 5) {
-    lines.push(`Tổng hiện tại: <b>${stats.assignedTotalCap} CAP</b>`);
+    lines.push(`Tổng hiện tại: <b>${stats.assignedTotalCap} cap</b>`);
   }
 
   if (footer) {
@@ -1269,7 +1269,7 @@ export function formatTelegramShiftReminderMessage({
 
   const lines = [
     `${botIcon} <b>${botLabel} xin nhắc nhẹ – Đăng ký ca làm (${escapeTelegramHtml(shortDate)})</b>`,
-    `Kính gửi cả nhà <b>${safeGroup}</b>, đã đến 11:00 rồi ạ! Mọi người tranh thủ ghé <b>CAP Manager → Quản lý ca làm</b> để đăng ký / cập nhật lịch ca của mình (Ca 1, Ca 2, Ca 3) trước khi Nhóm trưởng chốt chia CAP nhé.`,
+    `Kính gửi cả nhà <b>${safeGroup}</b>, đã đến 11:00 rồi ạ! Mọi người tranh thủ ghé <b>Cap Manager → Quản lý ca làm</b> để đăng ký / cập nhật lịch ca của mình (Ca 1, Ca 2, Ca 3) trước khi Nhóm trưởng chốt chia cap nhé.`,
   ];
 
   if (shiftSummaryHtml) {
@@ -1308,7 +1308,7 @@ export function formatTelegramTestMessage({
   const botLabel = getDefaultBotLabel(groupId);
   const botIcon = getDefaultBotIcon(groupId);
   const linkHtml = appLink
-    ? `🔗 <a href="${escapeTelegramHtml(appLink)}">Mở CAP Manager</a>`
+    ? `🔗 <a href="${escapeTelegramHtml(appLink)}">Mở Cap Manager</a>`
     : '';
 
   const trimmedCustom = String(customTemplate || '').trim();
@@ -1324,7 +1324,7 @@ export function formatTelegramTestMessage({
 
   const lines = [
     `${botIcon} <b>${botLabel} đã sẵn sàng phục vụ ${safeGroup}!</b>`,
-    `Kết nối Bot Telegram thành công. ${botLabel} sẽ tự động gửi bảng chia CAP khi Nhóm trưởng chốt và báo phần điều chỉnh cho cả nhà ạ.`,
+    `Kết nối Bot Telegram thành công. ${botLabel} sẽ tự động gửi bảng chia cap khi Nhóm trưởng chốt và báo phần điều chỉnh cho cả nhà ạ.`,
   ];
   if (linkHtml) {
     lines.push(linkHtml);

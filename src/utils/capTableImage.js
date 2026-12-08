@@ -55,7 +55,7 @@ export function buildMemberShiftHeaderMeta(member, dateStr) {
     hasNextCa1,
     todayShiftLine,
     nextShiftLine,
-    statusLine: isAvailableForCycle ? '' : 'Không chia CAP',
+    statusLine: isAvailableForCycle ? '' : 'Không chia cap',
     shiftTag: isAvailableForCycle
       ? `${todayShiftLine} | ${nextShiftLine}`
       : 'Nghỉ',
@@ -284,12 +284,12 @@ function drawCapTableOnCanvas(layout, scale) {
   ctx.font = `700 18px ${fontFamily}`;
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
-  ctx.fillText(`Bảng chia CAP Ngày ${layout.shortDate} – ${layout.groupName}`, padX, padTop);
+  ctx.fillText(`Bảng chia cap Ngày ${layout.shortDate} – ${layout.groupName}`, padX, padTop);
 
   ctx.fillStyle = '#475569';
   ctx.font = `500 13px ${fontFamily}`;
   ctx.fillText(
-    `Tổng phân bổ: ${layout.grandTotalCap} CAP · ${layout.grandTotalPoints.toLocaleString('vi-VN')} point · ${layout.offerCount} offer`,
+    `Tổng phân bổ: ${layout.grandTotalCap} cap · ${layout.grandTotalPoints.toLocaleString('vi-VN')} point · ${layout.offerCount} offer`,
     padX,
     padTop + 28
   );
@@ -327,9 +327,9 @@ function drawCapTableOnCanvas(layout, scale) {
   ctx.fillText('Offer', colXs[0] + 12, tableTop + layout.tableHeaderHeight / 2);
 
   ctx.textAlign = 'center';
-  ctx.fillText('Giờ CAP chung', colXs[1] + layout.hourColWidth / 2, tableTop + layout.tableHeaderHeight / 2);
-  ctx.fillText('CAP', colXs[2] + layout.totalColWidth / 2, tableTop + layout.tableHeaderHeight / 2);
-  ctx.fillText('Điểm/CAP', colXs[3] + layout.pointsColWidth / 2, tableTop + layout.tableHeaderHeight / 2);
+  ctx.fillText('Giờ cap chung', colXs[1] + layout.hourColWidth / 2, tableTop + layout.tableHeaderHeight / 2);
+  ctx.fillText('cap', colXs[2] + layout.totalColWidth / 2, tableTop + layout.tableHeaderHeight / 2);
+  ctx.fillText('Điểm/cap', colXs[3] + layout.pointsColWidth / 2, tableTop + layout.tableHeaderHeight / 2);
 
   layout.memberHeaders.forEach((mh, idx) => {
     const cx = colXs[4 + idx] + layout.memberColWidth / 2;
@@ -462,7 +462,7 @@ function drawCapTableOnCanvas(layout, scale) {
   ctx.textAlign = 'left';
   ctx.fillStyle = '#1E3A8A';
   ctx.font = `700 12.5px ${fontFamily}`;
-  ctx.fillText('TỔNG CAP', colXs[0] + 12, summaryY + layout.summaryRowHeight / 2);
+  ctx.fillText('Tổng cap', colXs[0] + 12, summaryY + layout.summaryRowHeight / 2);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#64748B';
@@ -562,7 +562,7 @@ function drawCapTableOnCanvas(layout, scale) {
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'right';
   ctx.fillText(
-    'CAP Manager · Design by Trung Bảo',
+    'Cap Manager · Design by Trung Bảo',
     padX + tableWidth,
     tableTop + tableBodyHeight + layout.footerHeight / 2 + 2
   );

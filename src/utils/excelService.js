@@ -82,7 +82,7 @@ export function buildDistributionWorkbook({ matrix, campaigns, members, dateLabe
       .join(', ');
     return {
       ok: false,
-      error: `Không thể xuất Excel vì tổng CAP của offer chưa khớp: ${mismatchList}`,
+      error: `Không thể xuất Excel vì tổng cap của offer chưa khớp: ${mismatchList}`,
       stats,
     };
   }
@@ -105,9 +105,9 @@ export function buildDistributionWorkbook({ matrix, campaigns, members, dateLabe
     'ID',
     'Name',
     'Giờ mở',
-    'Giờ CAP chung',
-    'CAP của nhóm',
-    'Point/CAP',
+    'Giờ cap chung',
+    'cap của nhóm',
+    'Point/cap',
     ...members.map((m) => m.name),
     'Ghi chú',
   ];
@@ -115,13 +115,13 @@ export function buildDistributionWorkbook({ matrix, campaigns, members, dateLabe
   const s1ColCount = sheet1Headers.length;
   const s1Rows = [];
 
-  const s1TitleRow = [makeCell(`BẢNG PHÂN CHIA CAP CHI TIẾT – ${displayDate}`, titleStyle())];
+  const s1TitleRow = [makeCell(`Bảng phân chia cap chi tiết – ${displayDate}`, titleStyle())];
   for (let i = 1; i < s1ColCount; i++) s1TitleRow.push(makeCell('', titleStyle()));
   s1Rows.push(s1TitleRow);
 
   const s1SubRow = [
     makeCell(
-      `Tổng offer: ${sortedOffers.length} | Tổng CAP: ${stats.assignedTotalCap} | Tổng điểm: ${stats.assignedTotalPoints.toLocaleString('vi-VN')} point`,
+      `Tổng offer: ${sortedOffers.length} | Tổng cap: ${stats.assignedTotalCap} | Tổng điểm: ${stats.assignedTotalPoints.toLocaleString('vi-VN')} point`,
       subtitleStyle()
     ),
   ];
@@ -152,8 +152,8 @@ export function buildDistributionWorkbook({ matrix, campaigns, members, dateLabe
   });
 
   s1Rows.push([
-    makeCell('TỔNG CAP', totalStyle('center')),
-    makeCell('Tổng hợp số lượng CAP', totalStyle('left')),
+    makeCell('Tổng cap', totalStyle('center')),
+    makeCell('Tổng hợp số lượng cap', totalStyle('left')),
     makeCell('-', totalStyle('center')),
     makeCell('-', totalStyle('center')),
     makeCell(stats.assignedTotalCap, totalStyle('center')),
@@ -191,12 +191,12 @@ export function buildDistributionWorkbook({ matrix, campaigns, members, dateLabe
     { wch: 24 },
   ];
   ws1['!rows'] = [{ hpt: 28 }, { hpt: 20 }, { hpt: 26 }];
-  XLSX.utils.book_append_sheet(wb, ws1, 'CHIA CAP CHI TIẾT');
+  XLSX.utils.book_append_sheet(wb, ws1, 'CHIA cap CHI TIẾT');
 
   // ============================================================================
   // SHEET 2: TỔNG HỢP THÀNH VIÊN
   // ============================================================================
-  const s2Headers = ['Tên thành viên', 'Vai trò', 'Tổng CAP', 'Tổng point', 'Số offer tham gia', 'Point TB/CAP'];
+  const s2Headers = ['Tên thành viên', 'Vai trò', 'Tổng cap', 'Tổng point', 'Số offer tham gia', 'Point TB/cap'];
   const s2Rows = [];
 
   const s2Title = [makeCell(`TỔNG HỢP THÀNH VIÊN – ${displayDate}`, titleStyle())];
@@ -249,19 +249,19 @@ export function buildDistributionWorkbook({ matrix, campaigns, members, dateLabe
   // SHEET 3: THỐNG KÊ
   // ============================================================================
   const s3Rows = [];
-  s3Rows.push([makeCell(`THỐNG KÊ PHÂN CHIA CAP – ${displayDate}`, titleStyle()), makeCell('', titleStyle())]);
+  s3Rows.push([makeCell(`Thống kê phân chia cap – ${displayDate}`, titleStyle()), makeCell('', titleStyle())]);
   s3Rows.push([makeCell('Chỉ số thống kê', headerStyle('left')), makeCell('Giá trị', headerStyle('center'))]);
 
   const summaryItems = [
     ['Tổng số thành viên hoạt động', members.filter((m) => m.active !== false).length],
     ['Tổng số offer', sortedOffers.length],
-    ['Tổng CAP toàn nhóm', stats.assignedTotalCap],
+    ['Tổng cap toàn nhóm', stats.assignedTotalCap],
     ['Tổng điểm toàn nhóm', `${stats.assignedTotalPoints.toLocaleString('vi-VN')} point`],
-    ['Chênh lệch CAP (Cao nhất - Thấp nhất)', stats.capSpread],
+    ['Chênh lệch cap (Cao nhất - Thấp nhất)', stats.capSpread],
     ['Chênh lệch điểm (Cao nhất - Thấp nhất)', `${stats.pointSpread.toLocaleString('vi-VN')} point`],
     [
-      'Người nhận nhiều CAP nhất',
-      stats.maxCapMember ? `${stats.maxCapMember.name} (${stats.maxCapMember.totalCap} CAP)` : '-',
+      'Người nhận nhiều cap nhất',
+      stats.maxCapMember ? `${stats.maxCapMember.name} (${stats.maxCapMember.totalCap} cap)` : '-',
     ],
     [
       'Người có tổng point cao nhất',
@@ -295,7 +295,7 @@ export function exportDistributionToExcel({ matrix, campaigns, members, dateLabe
   }
 
   const safeDate = (formatIsoToDdMmYyyy(dateLabel || getTodayDateString())).replace(/[^0-9a-zA-Z_-]/g, '-');
-  const outName = fileName || `CAP_Manager_${safeDate}.xlsx`;
+  const outName = fileName || `Cap_Manager_${safeDate}.xlsx`;
   XLSX.writeFile(result.workbook, outName);
 
   return { ok: true, fileName: outName, stats: result.stats };
@@ -303,7 +303,7 @@ export function exportDistributionToExcel({ matrix, campaigns, members, dateLabe
 
 export function downloadCampaignTemplateExcel() {
   const wb = XLSX.utils.book_new();
-  const headers = ['ID', 'Name', 'Giờ mở offer', 'Giờ CAP chung', 'Số CAP', 'Point/CAP', 'Điều kiện tham gia', 'Ghi chú'];
+  const headers = ['ID', 'Name', 'Giờ mở offer', 'Giờ cap chung', 'Số cap', 'Point/cap', 'Điều kiện tham gia', 'Ghi chú'];
   const rows = [
     headers.map((h) => makeCell(h, headerStyle('center'))),
     [
@@ -329,7 +329,7 @@ export function downloadCampaignTemplateExcel() {
     { wch: 24 },
   ];
   XLSX.utils.book_append_sheet(wb, ws, 'DANH_SACH_OFFER');
-  XLSX.writeFile(wb, 'Mau_Nhap_Offer_CAP_Manager.xlsx');
+  XLSX.writeFile(wb, 'Mau_Nhap_Offer_Cap_Manager.xlsx');
 }
 
 export function parseCampaignsFromExcelBuffer(arrayBuffer) {
@@ -355,10 +355,10 @@ export function parseCampaignsFromExcelBuffer(arrayBuffer) {
       const name = String(
         r['Name'] ?? r['Tên offer'] ?? r['Tên chiến dịch'] ?? r['Ten chien dich'] ?? r['name'] ?? ''
       ).trim();
-      const capHour = String(r['Giờ CAP chung'] ?? r['Gio CAP chung'] ?? r['Giờ CAP'] ?? r['capHour'] ?? '10h').trim();
+      const capHour = String(r['Giờ cap chung'] ?? r['Giờ CAP chung'] ?? r['Gio CAP chung'] ?? r['Giờ cap'] ?? r['Giờ CAP'] ?? r['capHour'] ?? '10h').trim();
       const rawOpenHour = String(r['Giờ mở offer'] ?? r['Giờ mở'] ?? r['Gio mo offer'] ?? r['Gio mo'] ?? r['openHour'] ?? '').trim();
-      const rawCap = r['Số CAP'] ?? r['So CAP'] ?? r['CAP'] ?? r['CAP của nhóm'] ?? r['totalCap'];
-      const rawPts = r['Point/CAP'] ?? r['Điểm/CAP'] ?? r['Diem/CAP'] ?? r['Điểm'] ?? r['pointsPerCap'];
+      const rawCap = r['Số cap'] ?? r['Số CAP'] ?? r['So CAP'] ?? r['cap'] ?? r['CAP'] ?? r['cap của nhóm'] ?? r['CAP của nhóm'] ?? r['totalCap'];
+      const rawPts = r['Point/cap'] ?? r['Point/CAP'] ?? r['Điểm/cap'] ?? r['Điểm/CAP'] ?? r['Diem/CAP'] ?? r['Điểm'] ?? r['pointsPerCap'];
       const rawTimeWindow = String(r['Thời gian'] ?? r['Thoi gian'] ?? r['timeWindow'] ?? '').trim();
       const condition = String(r['Điều kiện tham gia'] ?? r['Điều kiện'] ?? r['condition'] ?? 'Tất cả thành viên').trim();
       const note = String(r['Ghi chú'] ?? r['Ghi chu'] ?? r['note'] ?? '').trim();
@@ -370,7 +370,7 @@ export function parseCampaignsFromExcelBuffer(arrayBuffer) {
       if (!Number.isFinite(totalCap) || totalCap < 0 || !Number.isFinite(pointsPerCap) || pointsPerCap < 0) {
         return {
           ok: false,
-          error: `Dòng ${i + 2}: Số CAP hoặc Point/CAP không hợp lệ (${code || name}).`,
+          error: `Dòng ${i + 2}: Số cap hoặc Point/cap không hợp lệ (${code || name}).`,
         };
       }
 

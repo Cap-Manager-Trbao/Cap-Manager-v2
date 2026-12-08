@@ -33,7 +33,7 @@ export default class ErrorBoundary extends React.Component {
           <div className="max-w-lg w-full bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm [&_.ant-result-title]:dark:text-slate-100 [&_.ant-result-subtitle]:dark:text-slate-400">
             <Result
               status="error"
-              title="Không thể tải dữ liệu CAP Manager"
+              title="Không thể tải dữ liệu Cap Manager"
               subTitle={friendly}
               extra={
                 <Button type="primary" onClick={() => window.location.reload()}>

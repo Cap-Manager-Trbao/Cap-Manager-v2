@@ -24,11 +24,11 @@ export const ALLOWED_AUDIT_ACTIONS = [
 export type AuditActionType = (typeof ALLOWED_AUDIT_ACTIONS)[number];
 
 export const AUDIT_ACTION_LABELS: Record<AuditActionType, string> = {
-  auto_distribute: 'Chia CAP tự động',
-  manual_matrix_edit: 'Sửa CAP thủ công',
+  auto_distribute: 'Chia cap tự động',
+  manual_matrix_edit: 'Sửa cap thủ công',
   daily_offers_update: 'Cập nhật offer ngày',
   undo_restore: 'Hoàn tác thao tác',
-  save_history: 'Lưu lịch sử CAP',
+  save_history: 'Lưu lịch sử cap',
   delete_history: 'Xóa bản lịch sử',
   member_update: 'Cập nhật thành viên / ca',
   member_delete: 'Xóa thành viên',

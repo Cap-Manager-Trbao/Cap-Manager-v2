@@ -2242,12 +2242,12 @@ export function autoDistributeCaps(
   if (participatingMembers.length === 0) {
     return {
       ok: false,
-      error: 'Không có thành viên nào làm Ca 2, Ca 3 hôm nay hoặc Ca 1 sáng mai để chia CAP.',
+      error: 'Không có thành viên nào làm Ca 2, Ca 3 hôm nay hoặc Ca 1 sáng mai để chia cap.',
     };
   }
 
   if (!Array.isArray(campaigns) || campaigns.length === 0) {
-    return { ok: false, error: 'Chưa có offer nào để phân chia CAP.' };
+    return { ok: false, error: 'Chưa có offer nào để phân chia cap.' };
   }
 
   const eligibleByCampaignId = {};
@@ -2260,10 +2260,10 @@ export function autoDistributeCaps(
     const cap = Number(camp.totalCap);
     const pts = Number(camp.pointsPerCap);
     if (!Number.isFinite(cap) || cap < 0) {
-      return { ok: false, error: `Số CAP của offer "${camp.code || camp.name}" không hợp lệ.` };
+      return { ok: false, error: `Số cap của offer "${camp.code || camp.name}" không hợp lệ.` };
     }
     if (!Number.isFinite(pts) || pts < 0) {
-      return { ok: false, error: `Điểm/CAP của offer "${camp.code || camp.name}" không hợp lệ.` };
+      return { ok: false, error: `Điểm/cap của offer "${camp.code || camp.name}" không hợp lệ.` };
     }
 
     const eligible = getEligibleMembersForCampaign(camp, participatingMembers, targetDate, {
@@ -2280,7 +2280,7 @@ export function autoDistributeCaps(
     if (lockedSum > roundedCap) {
       return {
         ok: false,
-        error: `Offer "${camp.code} - ${camp.name}" có tổng CAP đã ghim (${lockedSum}) vượt quá Tổng CAP (${roundedCap}).`,
+        error: `Offer "${camp.code} - ${camp.name}" có tổng cap đã ghim (${lockedSum}) vượt quá Tổng cap (${roundedCap}).`,
       };
     }
 
@@ -2288,7 +2288,7 @@ export function autoDistributeCaps(
     if (roundedCap - lockedSum > 0 && unlockedEligible.length === 0) {
       return {
         ok: false,
-        error: `Offer "${camp.code} - ${camp.name}" vẫn còn ${roundedCap - lockedSum} CAP chưa chia nhưng các ô hợp lệ đều đang bị ghim/khóa.`,
+        error: `Offer "${camp.code} - ${camp.name}" vẫn còn ${roundedCap - lockedSum} cap chưa chia nhưng các ô hợp lệ đều đang bị ghim/khóa.`,
       };
     }
 

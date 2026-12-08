@@ -340,7 +340,7 @@ export default function DistributionView({
         ),
       },
       {
-        title: 'Giờ CAP chung',
+        title: 'Giờ cap chung',
         dataIndex: 'capHour',
         key: 'capHour',
         align: 'center',
@@ -361,7 +361,7 @@ export default function DistributionView({
         },
       },
       {
-        title: 'Tổng CAP',
+        title: 'Tổng cap',
         dataIndex: 'totalCap',
         key: 'totalCap',
         align: 'right',
@@ -389,7 +389,7 @@ export default function DistributionView({
         },
       },
       {
-        title: 'Điểm/CAP',
+        title: 'Điểm/cap',
         dataIndex: 'pointsPerCap',
         key: 'pointsPerCap',
         align: 'right',
@@ -430,7 +430,7 @@ export default function DistributionView({
               </div>
               {!isAvailableForCycle && mem.active !== false && (
                 <div className="text-[10px] font-semibold text-red-500 dark:text-red-400 whitespace-nowrap">
-                  Không chia CAP
+                  Không chia cap
                 </div>
               )}
             </div>
@@ -451,7 +451,7 @@ export default function DistributionView({
               const reason = !mem.active
                 ? 'Thành viên tạm nghỉ'
                 : !isAvailableForCycle
-                  ? 'Nghỉ Ca 2, 3 hôm nay & Ca 1 sáng mai (không chia CAP)'
+                  ? 'Nghỉ Ca 2, 3 hôm nay & Ca 1 sáng mai (không chia cap)'
                   : 'Không thuộc điều kiện offer';
               return (
                 <Tooltip title={reason}>
@@ -490,7 +490,7 @@ export default function DistributionView({
                   min={0}
                   max={999}
                   value={cellVal}
-                  ariaLabel={`CAP của ${mem.name} cho offer ${offer.code}`}
+                  ariaLabel={`cap của ${mem.name} cho offer ${offer.code}`}
                   onCommit={(nextVal) => onCellChange(offer.id, mem.id, nextVal)}
                   className="cap-matrix-cell-input"
                 />
@@ -498,11 +498,11 @@ export default function DistributionView({
                   type="button"
                   onClick={() => onToggleLockCell && onToggleLockCell(offer.id, mem.id)}
                   aria-pressed={isLocked}
-                  aria-label={`${isLocked ? 'Mở khóa' : 'Ghim'} CAP của ${mem.name} cho offer ${offer.code}`}
+                  aria-label={`${isLocked ? 'Mở khóa' : 'Ghim'} cap của ${mem.name} cho offer ${offer.code}`}
                   title={
                     isLocked
                       ? 'Đang ghim ô này (giữ nguyên khi chia tự động / xác nhận tăng ca). Bấm để mở khóa.'
-                      : 'Ghim cố định số CAP ô này trước khi tự động chia'
+                      : 'Ghim cố định số cap ô này trước khi tự động chia'
                   }
                   className={`p-1 rounded transition-colors cursor-pointer shrink-0 ${
                     isLocked
@@ -523,8 +523,8 @@ export default function DistributionView({
               const excludedCategory = getOfferRuleCategory(offer);
               const excludedTooltip =
                 excludedCategory === 'evening_20h_cap23h' || excludedCategory === 'all_day_cap23h'
-                  ? 'Chỉ làm Ca 1 mai (không có Ca 2, Ca 3 hôm nay — máy tự chia 0 CAP offer 23h; vẫn mở ô để chỉnh tay nếu tăng ca)'
-                  : 'Không có Ca 3 hôm nay hoặc Ca 1 mai (máy tự chia 0 CAP offer mở 20h khác 23h; vẫn mở ô để chỉnh tay nếu tăng ca)';
+                  ? 'Chỉ làm Ca 1 mai (không có Ca 2, Ca 3 hôm nay — máy tự chia 0 cap offer 23h; vẫn mở ô để chỉnh tay nếu tăng ca)'
+                  : 'Không có Ca 3 hôm nay hoặc Ca 1 mai (máy tự chia 0 cap offer mở 20h khác 23h; vẫn mở ô để chỉnh tay nếu tăng ca)';
               return <Tooltip title={excludedTooltip}>{cellEditor}</Tooltip>;
             }
 
@@ -559,7 +559,7 @@ export default function DistributionView({
           description={
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
               <span>
-                Chỉ tài khoản Leader của {activeGroup?.name} mới có quyền chạy tự động chia CAP và chỉnh sửa số CAP trực tiếp.
+                Chỉ tài khoản Leader của {activeGroup?.name} mới có quyền chạy tự động chia cap và chỉnh sửa số cap trực tiếp.
               </span>
               <Button size="small" type="primary" icon={<KeyRound className="w-3.5 h-3.5" />} onClick={onOpenLogin}>
                 Đăng nhập Leader
@@ -575,7 +575,7 @@ export default function DistributionView({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
             <div>
               <label htmlFor="cfg-dist-date" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5 whitespace-nowrap">
-                Ngày chia CAP
+                Ngày chia cap
               </label>
               <DatePicker
                 id="cfg-dist-date"
@@ -633,7 +633,7 @@ export default function DistributionView({
               onClick={onAutoDistribute}
               className="font-semibold whitespace-nowrap flex-1 sm:flex-initial"
             >
-              TỰ ĐỘNG CHIA CAP
+              Tự động chia cap
             </Button>
             {canEdit && onUndo && (
               <Tooltip title={canUndo ? `Hoàn tác: ${undoLabel}` : 'Chưa có thao tác nào để hoàn tác'}>
@@ -672,7 +672,7 @@ export default function DistributionView({
                 onClick={() => onSelectAlternative(alt.matrix)}
                 className="px-3 py-1.5 rounded-md text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:border-blue-300 dark:hover:border-blue-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer font-tabular"
               >
-                Phương án {idx + 1} · Lệch CAP: {alt.stats.capSpread} · Lệch điểm: {alt.stats.pointSpread} point
+                Phương án {idx + 1} · Lệch cap: {alt.stats.capSpread} · Lệch điểm: {alt.stats.pointSpread} point
               </button>
             ))}
           </div>
@@ -685,10 +685,10 @@ export default function DistributionView({
           type="error"
           showIcon
           icon={<AlertTriangle className="w-4 h-4" />}
-          title="Cảnh báo sai lệch số lượng CAP offer"
+          title="Cảnh báo sai lệch số lượng cap offer"
           description={
             <div className="text-xs sm:text-sm">
-              Các offer sau có tổng CAP phân bổ chưa khớp:{' '}
+              Các offer sau có tổng cap phân bổ chưa khớp:{' '}
               {stats.invalidCampaigns
                 .map(
                   (c) =>
@@ -697,7 +697,7 @@ export default function DistributionView({
                     })`
                 )
                 .join('; ')}
-              . Hãy điều chỉnh lại ô hoặc nhấn "TỰ ĐỘNG CHIA CAP".
+              . Hãy điều chỉnh lại ô hoặc nhấn "Tự động chia cap".
             </div>
           }
         />
@@ -709,9 +709,9 @@ export default function DistributionView({
           title={
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
               <span>
-                Đã phân chia khớp <strong className="font-tabular">{stats.assignedTotalCap}/{stats.expectedTotalCap} CAP</strong> và{' '}
+                Đã phân chia khớp <strong className="font-tabular">{stats.assignedTotalCap}/{stats.expectedTotalCap} cap</strong> và{' '}
                 <strong className="font-tabular">{stats.assignedTotalPoints.toLocaleString('vi-VN')} point</strong>
-                {' · '}Chênh lệch CAP: <strong className="font-tabular">{stats.capSpread}</strong>
+                {' · '}Chênh lệch cap: <strong className="font-tabular">{stats.capSpread}</strong>
                 {' · '}Chênh lệch điểm: <strong className="font-tabular">{stats.pointSpread} point</strong>
               </span>
             </div>
@@ -753,12 +753,12 @@ export default function DistributionView({
         <Alert
           type="warning"
           showIcon
-          title="Lịch ca làm vừa thay đổi so với bảng chia CAP hiện tại"
+          title="Lịch ca làm vừa thay đổi so với bảng chia cap hiện tại"
           description={
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
               <span>
                 {shiftConflicts.unavailableWithCap.length > 0 &&
-                  `Có thành viên đang nghỉ chu kỳ nhưng vẫn giữ CAP (${shiftConflicts.unavailableWithCap.map((x) => `${x.name}: ${x.cap}`).join(', ')}). `}
+                  `Có thành viên đang nghỉ chu kỳ nhưng vẫn giữ cap (${shiftConflicts.unavailableWithCap.map((x) => `${x.name}: ${x.cap}`).join(', ')}). `}
                 {shiftConflicts.nonCa3OnEvening.length > 0 &&
                   `Có thành viên chưa khớp điều kiện ca cho offer mở 20h+ (${shiftConflicts.nonCa3OnEvening.slice(0, 3).map((x) => `${x.name} - ${x.offerCode}`).join(', ')}). Nếu tự bù tăng ca, hãy bấm biểu tượng Ghim trên ô đó để giữ nguyên.`}
               </span>
@@ -775,7 +775,7 @@ export default function DistributionView({
         <div className="flex flex-col gap-3 mb-4">
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
-              Bảng kết quả phân chia CAP ngày {targetDateDisplay} – {activeGroup?.name}
+              Bảng kết quả phân chia cap ngày {targetDateDisplay} – {activeGroup?.name}
             </h2>
           </div>
 
@@ -793,12 +793,12 @@ export default function DistributionView({
               {!savedForTargetDate ? (
                 <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
                   <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  Bản nháp ngày {todayLabel} chưa lưu — bấm &quot;Lưu bảng chia CAP&quot; để lưu vào lịch sử và hiển thị bên Dashboard.
+                  Bản nháp ngày {todayLabel} chưa lưu — bấm &quot;Lưu bảng chia cap&quot; để lưu vào lịch sử và hiển thị bên Dashboard.
                 </span>
               ) : hasUnsavedChanges ? (
                 <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  Đang có thay đổi mới chưa lưu — bấm &quot;Lưu bảng chia CAP&quot; để cập nhật lịch sử và Dashboard.
+                  Đang có thay đổi mới chưa lưu — bấm &quot;Lưu bảng chia cap&quot; để cập nhật lịch sử và Dashboard.
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
@@ -849,7 +849,7 @@ export default function DistributionView({
                   onClick={() => onPublishDistribution && onPublishDistribution(targetDate)}
                   className="font-semibold whitespace-nowrap w-full sm:w-auto"
                 >
-                  Lưu bảng chia CAP
+                  Lưu bảng chia cap
                 </Button>
                 {settings.telegramEnabled && onResendTelegram && (
                   <Button
@@ -955,7 +955,7 @@ export default function DistributionView({
             {/* Compact Totals Banner */}
             <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-center font-tabular">
               <div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">Tổng CAP</div>
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">Tổng cap</div>
                 <div
                   className={`text-sm font-bold ${
                     stats.assignedTotalCap === stats.expectedTotalCap
@@ -975,7 +975,7 @@ export default function DistributionView({
               <div>
                 <div className="text-[10px] text-slate-500 dark:text-slate-400">Độ lệch</div>
                 <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-                  {stats.capSpread} CAP · {stats.pointSpread} pt
+                  {stats.capSpread} cap · {stats.pointSpread} pt
                 </div>
               </div>
             </div>
@@ -1022,7 +1022,7 @@ export default function DistributionView({
                               {offer.code}
                             </span>
                             <span className="text-[11px] font-tabular text-slate-500 dark:text-slate-400">
-                              Mở: {openHour} · CAP: {offer.capHour || '-'} · {offer.pointsPerCap} pt
+                              Mở: {openHour} · cap: {offer.capHour || '-'} · {offer.pointsPerCap} pt
                             </span>
                           </div>
                           <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5 line-clamp-1">
@@ -1057,7 +1057,7 @@ export default function DistributionView({
                         <div className="p-2.5 divide-y divide-slate-100 dark:divide-slate-800">
                           {visibleMembers.length === 0 ? (
                             <div className="py-2 text-center text-xs text-slate-400 dark:text-slate-500">
-                              Chưa chia CAP cho thành viên nào.
+                              Chưa chia cap cho thành viên nào.
                             </div>
                           ) : (
                             visibleMembers.map((mem) => {
@@ -1091,7 +1091,7 @@ export default function DistributionView({
                                     <div className="flex items-center gap-1 shrink-0">
                                       <button
                                         type="button"
-                                        aria-label={`Giảm CAP ${mem.name}`}
+                                        aria-label={`Giảm cap ${mem.name}`}
                                         onClick={() => onCellChange(offer.id, mem.id, Math.max(0, cellVal - 1))}
                                         className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
                                       >
@@ -1102,12 +1102,12 @@ export default function DistributionView({
                                         min={0}
                                         max={999}
                                         value={cellVal}
-                                        ariaLabel={`CAP của ${mem.name} cho offer ${offer.code}`}
+                                        ariaLabel={`cap của ${mem.name} cho offer ${offer.code}`}
                                         onCommit={(nextVal) => onCellChange(offer.id, mem.id, nextVal)}
                                       />
                                       <button
                                         type="button"
-                                        aria-label={`Tăng CAP ${mem.name}`}
+                                        aria-label={`Tăng cap ${mem.name}`}
                                         onClick={() => onCellChange(offer.id, mem.id, cellVal + 1)}
                                         className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
                                       >
@@ -1117,7 +1117,7 @@ export default function DistributionView({
                                         type="button"
                                         onClick={() => onToggleLockCell && onToggleLockCell(offer.id, mem.id)}
                                         aria-pressed={isLocked}
-                                        aria-label={`${isLocked ? 'Mở khóa' : 'Ghim'} CAP của ${mem.name}`}
+                                        aria-label={`${isLocked ? 'Mở khóa' : 'Ghim'} cap của ${mem.name}`}
                                         className={`w-7 h-7 rounded-md border flex items-center justify-center cursor-pointer ${
                                           isLocked
                                             ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-400'
@@ -1133,7 +1133,7 @@ export default function DistributionView({
                                     </div>
                                   ) : (
                                     <span className="font-tabular text-sm font-bold text-[#1D4ED8] dark:text-blue-400 shrink-0">
-                                      {cellVal} CAP
+                                      {cellVal} cap
                                     </span>
                                   )}
                                 </div>
@@ -1194,7 +1194,7 @@ export default function DistributionView({
                         <div className="flex items-center gap-2 shrink-0">
                           <div className="text-right font-tabular">
                             <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                              {mStat.totalCap} CAP
+                              {mStat.totalCap} cap
                             </div>
                             <div className="text-[11px] font-semibold text-[#2563EB] dark:text-blue-400">
                               {mStat.totalPoints.toLocaleString('vi-VN')} pt
@@ -1236,7 +1236,7 @@ export default function DistributionView({
                                     <div className="flex items-center gap-1 shrink-0">
                                       <button
                                         type="button"
-                                        aria-label={`Giảm CAP ${offer.code}`}
+                                        aria-label={`Giảm cap ${offer.code}`}
                                         onClick={() => onCellChange(offer.id, mem.id, Math.max(0, cellVal - 1))}
                                         className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
                                       >
@@ -1247,12 +1247,12 @@ export default function DistributionView({
                                         min={0}
                                         max={999}
                                         value={cellVal}
-                                        ariaLabel={`CAP của ${mem.name} cho offer ${offer.code}`}
+                                        ariaLabel={`cap của ${mem.name} cho offer ${offer.code}`}
                                         onCommit={(nextVal) => onCellChange(offer.id, mem.id, nextVal)}
                                       />
                                       <button
                                         type="button"
-                                        aria-label={`Tăng CAP ${offer.code}`}
+                                        aria-label={`Tăng cap ${offer.code}`}
                                         onClick={() => onCellChange(offer.id, mem.id, cellVal + 1)}
                                         className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
                                       >
@@ -1262,7 +1262,7 @@ export default function DistributionView({
                                         type="button"
                                         onClick={() => onToggleLockCell && onToggleLockCell(offer.id, mem.id)}
                                         aria-pressed={isLocked}
-                                        aria-label={`${isLocked ? 'Mở khóa' : 'Ghim'} CAP ${offer.code}`}
+                                        aria-label={`${isLocked ? 'Mở khóa' : 'Ghim'} cap ${offer.code}`}
                                         className={`w-7 h-7 rounded-md border flex items-center justify-center cursor-pointer ${
                                           isLocked
                                             ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-400'
@@ -1278,7 +1278,7 @@ export default function DistributionView({
                                     </div>
                                   ) : (
                                     <span className="font-tabular text-sm font-bold text-[#1D4ED8] dark:text-blue-400 shrink-0">
-                                      {cellVal} CAP
+                                      {cellVal} cap
                                     </span>
                                   )}
                                 </div>
@@ -1312,7 +1312,7 @@ export default function DistributionView({
               <Table.Summary>
                 <Table.Summary.Row className="bg-[#EFF6FF] dark:bg-blue-950/50 font-semibold">
                   <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A] dark:text-slate-100">
-                    TỔNG CAP
+                    Tổng cap
                   </Table.Summary.Cell>
                   <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
                     -
@@ -1365,7 +1365,7 @@ export default function DistributionView({
 
       {/* Save History Modal */}
       <Modal
-        title="Lưu kết quả chia CAP vào lịch sử"
+        title="Lưu kết quả chia cap vào lịch sử"
         open={saveModalOpen}
         onCancel={() => {
           if (!savingHistory) setSaveModalOpen(false);
@@ -1441,7 +1441,7 @@ export default function DistributionView({
                   <strong className="font-tabular">
                     {formatVietnamTimeHHMM(existingSameDay.savedAt)}
                   </strong>{' '}
-                  ({existingSameDay.stats?.assignedTotalCap ?? 0} CAP
+                  ({existingSameDay.stats?.assignedTotalCap ?? 0} cap
                   {existingSameDay.note ? ` · "${existingSameDay.note}"` : ''}). Bạn có thể ghi đè bản cũ để tránh trùng hoặc lưu thêm bản mới.
                 </span>
               }
@@ -1460,7 +1460,7 @@ export default function DistributionView({
             />
           </div>
           <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 font-tabular">
-            Tổng offer: {sortedOffers.length} · Tổng CAP: {stats.assignedTotalCap}/{stats.expectedTotalCap} · Tổng điểm: {stats.assignedTotalPoints.toLocaleString('vi-VN')} point
+            Tổng offer: {sortedOffers.length} · Tổng cap: {stats.assignedTotalCap}/{stats.expectedTotalCap} · Tổng điểm: {stats.assignedTotalPoints.toLocaleString('vi-VN')} point
           </div>
           {settings.telegramEnabled && (
             <div className="p-3 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60">
@@ -1469,15 +1469,15 @@ export default function DistributionView({
                 onChange={(e) => setSendTelegramOnSave(e.target.checked)}
               >
                 <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                  Gửi ảnh bảng chia CAP về Group Telegram
+                  Gửi ảnh bảng chia cap về Group Telegram
                 </span>
               </Checkbox>
               <div className="text-xs text-slate-500 dark:text-slate-400 pl-6 mt-1">
                 {!telegramConfigured
                   ? 'Nhóm chưa cấu hình đủ Bot/Chat ID trong Cài đặt.'
                   : existingSameDay
-                  ? 'Sẽ gửi kèm ảnh bảng mới cùng thông báo Cập nhật CAP vào Group Telegram.'
-                  : 'Sẽ gửi kèm ảnh bảng chia CAP mới vào Group Telegram.'}
+                  ? 'Sẽ gửi kèm ảnh bảng mới cùng thông báo Cập nhật cap vào Group Telegram.'
+                  : 'Sẽ gửi kèm ảnh bảng chia cap mới vào Group Telegram.'}
               </div>
             </div>
           )}
@@ -1507,8 +1507,8 @@ export default function DistributionView({
         <div className="flex flex-col gap-3 pt-1">
           <p className="text-xs text-slate-600 dark:text-slate-300 m-0">
             Tick chọn các offer chạy trong ngày <strong>{targetDateDisplay}</strong> và chỉnh nhanh{' '}
-            <strong>Số CAP</strong>. Các offer được chọn sẽ tự động{' '}
-            <strong>bật hiện và đồng bộ Số CAP sang Quản lý offer</strong> (không ảnh hưởng các ngày đã lưu khác).
+            <strong>Số cap</strong>. Các offer được chọn sẽ tự động{' '}
+            <strong>bật hiện và đồng bộ Số cap sang Quản lý offer</strong> (không ảnh hưởng các ngày đã lưu khác).
           </p>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1635,13 +1635,13 @@ export default function DistributionView({
                           row.catalogTotalCap !== undefined &&
                           row.totalCap !== row.catalogTotalCap && (
                             <span className="text-amber-600 dark:text-amber-400 font-tabular font-medium">
-                              Đồng bộ CAP Quản lý offer: {row.catalogTotalCap} → {row.totalCap}
+                              Đồng bộ cap Quản lý offer: {row.catalogTotalCap} → {row.totalCap}
                             </span>
                           )}
                         {!row.inCatalog && <span>Offer riêng của ngày này</span>}
                         {currentAssigned > 0 && (
                           <span className="text-[#2563EB] dark:text-blue-400 font-tabular">
-                            Đang chia {currentAssigned} CAP trên bảng
+                            Đang chia {currentAssigned} cap trên bảng
                           </span>
                         )}
                       </div>
@@ -1650,7 +1650,7 @@ export default function DistributionView({
                 },
               },
               {
-                title: 'Giờ CAP',
+                title: 'Giờ cap',
                 key: 'capHour',
                 width: 96,
                 align: 'center',
@@ -1662,7 +1662,7 @@ export default function DistributionView({
                 ),
               },
               {
-                title: 'Điểm/CAP',
+                title: 'Điểm/cap',
                 dataIndex: 'pointsPerCap',
                 key: 'pointsPerCap',
                 width: 92,
@@ -1674,7 +1674,7 @@ export default function DistributionView({
                 ),
               },
               {
-                title: `Số CAP (${todayLabel})`,
+                title: `Số cap (${todayLabel})`,
                 key: 'totalCap',
                 width: 118,
                 align: 'right',
@@ -1683,7 +1683,7 @@ export default function DistributionView({
                     min={0}
                     max={9999}
                     disabled={!row.checked}
-                    ariaLabel={`Số CAP ngày ${todayLabel} cho ${row.code}`}
+                    ariaLabel={`Số cap ngày ${todayLabel} cho ${row.code}`}
                     value={row.totalCap}
                     onCommit={(nextCap) => {
                       setDailyOfferItems((prev) =>
@@ -1705,7 +1705,7 @@ export default function DistributionView({
               offer cho ngày {todayLabel}
             </span>
             <span>
-              Tổng mục tiêu: <strong>{dailyOfferSummary.totalCap} CAP</strong> ·{' '}
+              Tổng mục tiêu: <strong>{dailyOfferSummary.totalCap} cap</strong> ·{' '}
               <strong className="text-[#2563EB] dark:text-blue-400">
                 {dailyOfferSummary.totalPoints.toLocaleString('vi-VN')} point
               </strong>

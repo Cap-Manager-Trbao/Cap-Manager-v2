@@ -76,7 +76,6 @@ import {
   deleteGroupOnServer,
   deleteGroupTelegramBotToken,
   deleteHistoryRecordOnServer,
-  fetchGroupAuditLogsOnServer,
   fetchTelegramServerStatus,
   loginLeaderOnServer,
   logoutLeaderOnServer,
@@ -243,9 +242,6 @@ export default function App() {
   const conflictPromptActiveRef = useRef(false);
   const [isPublishingDistribution, setIsPublishingDistribution] = useState(false);
   const [deliveredMatrixHashes, setDeliveredMatrixHashes] = useState({});
-  const [auditLogsByGroup, setAuditLogsByGroup] = useState({});
-  const [auditLoadingByGroup, setAuditLoadingByGroup] = useState({});
-  const [auditErrorByGroup, setAuditErrorByGroup] = useState({});
   const {
     pushUndoSnapshot,
     popUndoSnapshot,
@@ -1029,7 +1025,7 @@ export default function App() {
               if (sentAsPhoto) {
                 messageApi.success(
                   pending.successMessage ||
-                    `${getDefaultBotLabel(pending.groupId)} đã gửi ảnh bảng chia CAP vào Group Telegram.`
+                    `${getDefaultBotLabel(pending.groupId)} đã gửi ảnh bảng chia cap vào Group Telegram.`
                 );
               } else {
                 messageApi.warning(
@@ -1063,7 +1059,7 @@ export default function App() {
                 void refreshTelegramStatus(pending.groupId);
               }
               messageApi.success(
-                pending.successMessage || 'Đã gửi thông báo bảng chia CAP vào Group Telegram.'
+                pending.successMessage || 'Đã gửi thông báo bảng chia cap vào Group Telegram.'
               );
             } else {
               messageApi.warning(`Chưa gửi được Telegram: ${tgRes.error}`);
@@ -1089,7 +1085,7 @@ export default function App() {
     if (!VIEWER_ALLOWED_TABS.has(activeTab)) {
       setActiveTab('dashboard');
     }
-    messageApi.info('Đã chuyển sang chế độ người xem (Xem chia CAP, Quản lý ca làm & Nhóm).');
+    messageApi.info('Đã chuyển sang chế độ người xem (Xem chia cap, Quản lý ca làm & Nhóm).');
   };
 
   const handleChangeLeaderPassword = async (currentPassword, newPassword) => {
@@ -1140,29 +1136,6 @@ export default function App() {
       return { ok: false, error: res?.error || 'Không thể đặt lại mật khẩu cho nhóm này.' };
     } catch {
       return { ok: false, error: 'Lỗi hệ thống khi đặt lại mật khẩu nhóm.' };
-    }
-  };
-
-  const handleFetchAuditLogs = async (targetGroupId = activeGroup?.id || '') => {
-    const cleanId = String(targetGroupId || '').trim();
-    if (!cleanId) return;
-    setAuditLoadingByGroup((prev) => ({ ...prev, [cleanId]: true }));
-    setAuditErrorByGroup((prev) => ({ ...prev, [cleanId]: '' }));
-    try {
-      const res = await fetchGroupAuditLogsOnServer(cleanId);
-      if (res.ok) {
-        setAuditLogsByGroup((prev) => ({ ...prev, [cleanId]: res.logs || [] }));
-      } else {
-        if (res.status === 401) {
-          promptLeaderReauthOn401(groupsRef.current.find((g) => g.id === cleanId) || activeGroup);
-        }
-        setAuditErrorByGroup((prev) => ({
-          ...prev,
-          [cleanId]: res.error || 'Không thể tải nhật ký thao tác.',
-        }));
-      }
-    } finally {
-      setAuditLoadingByGroup((prev) => ({ ...prev, [cleanId]: false }));
     }
   };
 
@@ -1504,7 +1477,7 @@ export default function App() {
     );
 
     if (!snapStats.isAllValid) {
-      messageApi.warning('Lưu ý: Bản lưu hiện có offer chưa khớp tổng CAP.');
+      messageApi.warning('Lưu ý: Bản lưu hiện có offer chưa khớp tổng cap.');
     }
 
     const record = {
@@ -1545,8 +1518,8 @@ export default function App() {
       messageApi.success(
         customSuccessMessage ||
           (overwriteHistoryId
-            ? `Đã lưu cập nhật bảng chia CAP ngày ${formatIsoToDdMmYyyy(record.date)} vào lịch sử và Dashboard ${latestGroup.name}.`
-            : `Đã lưu bảng chia CAP ngày ${formatIsoToDdMmYyyy(record.date)} vào lịch sử và hiển thị lên Dashboard ${latestGroup.name}.`)
+            ? `Đã lưu cập nhật bảng chia cap ngày ${formatIsoToDdMmYyyy(record.date)} vào lịch sử và Dashboard ${latestGroup.name}.`
+            : `Đã lưu bảng chia cap ngày ${formatIsoToDdMmYyyy(record.date)} vào lịch sử và hiển thị lên Dashboard ${latestGroup.name}.`)
       );
 
       if (shouldSendTelegram) {
@@ -1615,7 +1588,7 @@ export default function App() {
     }
     if (!isValidTelegramChatId(chatId)) {
       messageApi.warning(
-        'Đã lưu bảng CAP, nhưng nhóm chưa cấu hình Telegram Group Chat ID hợp lệ trong Cài đặt.'
+        'Đã lưu bảng cap, nhưng nhóm chưa cấu hình Telegram Group Chat ID hợp lệ trong Cài đặt.'
       );
       return false;
     }
@@ -1662,7 +1635,7 @@ export default function App() {
 
     if (!isForceResend && alreadyDeliveredThisHash && diffs.length === 0 && !hasVisualDiff) {
       messageApi.info(
-        'Bảng chia CAP này đã được lưu và gửi lên Telegram trước đó. Bấm "Gửi lại Telegram" nếu bạn muốn gửi lại.'
+        'Bảng chia cap này đã được lưu và gửi lên Telegram trước đó. Bấm "Gửi lại Telegram" nếu bạn muốn gửi lại.'
       );
       return true;
     }
@@ -1761,8 +1734,8 @@ export default function App() {
           })
         : caption;
       const successMsg = isUpdate
-        ? `${botLabel} đã gửi ảnh bảng chia CAP cập nhật vào Group Telegram ${targetGroup.name}.`
-        : `${botLabel} đã gửi ảnh bảng chia CAP ngày ${formatIsoToDdMmYyyy(targetDate)} vào Group Telegram ${targetGroup.name}.`;
+        ? `${botLabel} đã gửi ảnh bảng chia cap cập nhật vào Group Telegram ${targetGroup.name}.`
+        : `${botLabel} đã gửi ảnh bảng chia cap ngày ${formatIsoToDdMmYyyy(targetDate)} vào Group Telegram ${targetGroup.name}.`;
 
       let tgRes = await sendTelegramPhoto(
         targetGroup.id,
@@ -1848,14 +1821,14 @@ export default function App() {
         return true;
       }
       messageApi.warning(
-        `Đã lưu bảng CAP, nhưng chưa gửi được Telegram: ${fallbackRes.error || photoError}`
+        `Đã lưu bảng cap, nhưng chưa gửi được Telegram: ${fallbackRes.error || photoError}`
       );
       return false;
     }
 
     const successMsg = isUpdate
-      ? `${botLabel} đã gửi cập nhật bảng chia CAP vào Group Telegram ${targetGroup.name}.`
-      : `${botLabel} đã gửi bảng chia CAP ngày ${formatIsoToDdMmYyyy(targetDate)} vào Group Telegram ${targetGroup.name}.`;
+      ? `${botLabel} đã gửi cập nhật bảng chia cap vào Group Telegram ${targetGroup.name}.`
+      : `${botLabel} đã gửi bảng chia cap ngày ${formatIsoToDdMmYyyy(targetDate)} vào Group Telegram ${targetGroup.name}.`;
 
     const tgRes = await sendTelegramNotification(
       targetGroup.id,
@@ -1881,7 +1854,7 @@ export default function App() {
       });
       return false;
     }
-    messageApi.warning(`Đã lưu bảng CAP, nhưng chưa gửi được Telegram: ${tgRes.error}`);
+    messageApi.warning(`Đã lưu bảng cap, nhưng chưa gửi được Telegram: ${tgRes.error}`);
     return false;
   };
 
@@ -1898,10 +1871,10 @@ export default function App() {
 
       return await handleSaveHistory(
         targetDate,
-        existingForDate?.note || 'Bảng chia CAP chính thức',
+        existingForDate?.note || 'Bảng chia cap chính thức',
         null,
         existingForDate?.id || null,
-        `Đã lưu bảng chia CAP ngày ${formatIsoToDdMmYyyy(targetDate)} vào lịch sử và hiển thị bên Dashboard.`,
+        `Đã lưu bảng chia cap ngày ${formatIsoToDdMmYyyy(targetDate)} vào lịch sử và hiển thị bên Dashboard.`,
         { sendTelegram: true }
       );
     } finally {
@@ -2115,7 +2088,7 @@ export default function App() {
 
     if (activeGroup?.id) {
       pushUndoSnapshot(activeGroup.id, {
-        label: 'Chia CAP tự động',
+        label: 'Chia cap tự động',
         date: targetDate,
         campaigns,
         matrix,
@@ -2129,7 +2102,7 @@ export default function App() {
       {
         preserveLatestMembers: true,
         auditAction: 'auto_distribute',
-        auditSummary: `Tự động chia ${res.stats.assignedTotalCap} CAP (${res.stats.assignedTotalPoints.toLocaleString('vi-VN')} point)`,
+        auditSummary: `Tự động chia ${res.stats.assignedTotalCap} cap (${res.stats.assignedTotalPoints.toLocaleString('vi-VN')} point)`,
         auditDate: targetDate,
       }
     );
@@ -2144,7 +2117,7 @@ export default function App() {
     }
 
     messageApi.success(
-      `Đã chia nháp ${res.stats.assignedTotalCap} CAP (${res.stats.assignedTotalPoints.toLocaleString('vi-VN')} point). Bấm "Lưu bảng chia CAP" để lưu lịch sử và hiển thị bên Dashboard.`
+      `Đã chia nháp ${res.stats.assignedTotalCap} cap (${res.stats.assignedTotalPoints.toLocaleString('vi-VN')} point). Bấm "Lưu bảng chia cap" để lưu lịch sử và hiển thị bên Dashboard.`
     );
     if (res.missingShiftWarnings?.hasMissing) {
       const names = res.missingShiftWarnings.missingMembers.map((m) => m.name).join(', ');
@@ -2180,7 +2153,7 @@ export default function App() {
       {
         preserveLatestMembers: true,
         auditAction: 'auto_distribute',
-        auditSummary: `Chọn phương án gợi ý chia CAP ngày ${formatIsoToDdMmYyyy(targetDate)}`,
+        auditSummary: `Chọn phương án gợi ý chia cap ngày ${formatIsoToDdMmYyyy(targetDate)}`,
         auditDate: targetDate,
       }
     );
@@ -2202,7 +2175,7 @@ export default function App() {
       nowMs - cellUndoBurstRef.current.atMs > 4000
     ) {
       pushUndoSnapshot(targetGroupId, {
-        label: 'Sửa ô CAP thủ công',
+        label: 'Sửa ô cap thủ công',
         date: targetDate,
         campaigns,
         matrix,
@@ -2254,7 +2227,7 @@ export default function App() {
             enforceConflictCheck: !forceOverwrite,
             forceOverwrite,
             auditAction: 'manual_matrix_edit',
-            auditSummary: `Chỉnh sửa tay số CAP ngày ${formatIsoToDdMmYyyy(targetDate)}`,
+            auditSummary: `Chỉnh sửa tay số cap ngày ${formatIsoToDdMmYyyy(targetDate)}`,
             auditDate: targetDate,
           });
         const res = await sendCellPatch(false);
@@ -2389,7 +2362,7 @@ export default function App() {
       [`${activeGroup.id}:${targetDate}`]: [],
     }));
     messageApi.success(
-      `Đã cập nhật ${nextOffers.length} offer cho ngày ${formatIsoToDdMmYyyy(targetDate)}, đồng thời bật hiện và đồng bộ Số CAP sang Quản lý offer.`
+      `Đã cập nhật ${nextOffers.length} offer cho ngày ${formatIsoToDdMmYyyy(targetDate)}, đồng thời bật hiện và đồng bộ Số cap sang Quản lý offer.`
     );
     return true;
   };
@@ -2415,12 +2388,12 @@ export default function App() {
       ...prev,
       [currentLockKey]: {},
     }));
-    messageApi.info('Đã mở khóa tất cả ô CAP đã ghim.');
+    messageApi.info('Đã mở khóa tất cả ô cap đã ghim.');
   };
 
   const handleExportRecordToExcel = async (record) => {
     if (!record) {
-      messageApi.warning('Chưa có bảng chia CAP được lưu cho ngày này để xuất Excel.');
+      messageApi.warning('Chưa có bảng chia cap được lưu cho ngày này để xuất Excel.');
       return;
     }
     const targetDate = record.date || dashboardDate || getTodayDateString();
@@ -2431,7 +2404,7 @@ export default function App() {
       campaigns: sortOffersByPointsDesc(record.campaigns || []),
       members: record.members || [],
       dateLabel: formattedDate,
-      fileName: `CAP_Manager_${activeGroup?.name?.replace(/\s+/g, '_')}_${formattedDate.replace(/\//g, '-')}.xlsx`,
+      fileName: `Cap_Manager_${activeGroup?.name?.replace(/\s+/g, '_')}_${formattedDate.replace(/\//g, '-')}.xlsx`,
     });
     if (!res.ok) {
       messageApi.error(res.error);
@@ -3075,7 +3048,7 @@ export default function App() {
         <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] dark:bg-[#090F1D] gap-3">
           <Spin size="large" />
           <div className="text-sm font-medium text-slate-600 dark:text-slate-300">
-            Đang đồng bộ dữ liệu CAP Manager...
+            Đang đồng bộ dữ liệu Cap Manager...
           </div>
         </div>
       </ConfigProvider>
@@ -3238,7 +3211,6 @@ export default function App() {
               serverAuthGroupId={serverAuthGroupId}
               telegramConfigured={telegramStatus.defaultConfigured}
               telegramStatusByGroup={telegramStatus.byGroup}
-              onSelectGroup={handleSelectGroup}
               onCreateGroup={handleCreateGroup}
               onUpdateGroup={handleUpdateGroup}
               onDeleteGroup={handleDeleteGroup}
@@ -3262,11 +3234,6 @@ export default function App() {
               groupName={activeGroup?.name || 'Nhóm'}
               activeGroupId={activeGroup?.id || ''}
               history={history}
-              canViewAuditLogs={Boolean(canEditActiveGroup || authSession?.groupId === 'group-1')}
-              auditLogs={auditLogsByGroup[activeGroup?.id] || []}
-              auditLoading={Boolean(auditLoadingByGroup[activeGroup?.id])}
-              auditError={auditErrorByGroup[activeGroup?.id] || ''}
-              onFetchAuditLogs={handleFetchAuditLogs}
               onDeleteHistory={handleDeleteHistory}
               onNotify={notify}
             />

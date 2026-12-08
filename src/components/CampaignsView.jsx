@@ -287,8 +287,8 @@ export default function CampaignsView({
     onNotify(
       'success',
       nextHidden
-        ? `Đã ẩn offer ID ${offer.code} khỏi bảng Chia CAP.`
-        : `Đã hiện lại offer ID ${offer.code} bên Chia CAP.`
+        ? `Đã ẩn offer ID ${offer.code} khỏi bảng Chia cap.`
+        : `Đã hiện lại offer ID ${offer.code} bên Chia cap.`
     );
   };
 
@@ -303,8 +303,8 @@ export default function CampaignsView({
     onNotify(
       'success',
       nextHidden
-        ? `Đã ẩn ${selectedRowKeys.length} offer khỏi bảng Chia CAP.`
-        : `Đã hiện lại ${selectedRowKeys.length} offer bên Chia CAP.`
+        ? `Đã ẩn ${selectedRowKeys.length} offer khỏi bảng Chia cap.`
+        : `Đã hiện lại ${selectedRowKeys.length} offer bên Chia cap.`
     );
     setSelectedRowKeys([]);
   };
@@ -313,7 +313,7 @@ export default function CampaignsView({
     const nextHour = bulkCapHour.trim();
     const nextOpen = bulkOpenHour.trim();
     if (!nextHour || selectedRowKeys.length === 0) {
-      onNotify('warning', 'Vui lòng nhập giờ CAP chung cần áp dụng.');
+      onNotify('warning', 'Vui lòng nhập giờ cap chung cần áp dụng.');
       return;
     }
     const selectedSet = new Set(selectedRowKeys);
@@ -330,7 +330,7 @@ export default function CampaignsView({
     if (!ok) return;
     onNotify(
       'success',
-      `Đã đổi giờ CAP chung thành "${nextHour}"${nextOpen ? ` (mở: ${nextOpen})` : ''} cho ${selectedRowKeys.length} offer.`
+      `Đã đổi giờ cap chung thành "${nextHour}"${nextOpen ? ` (mở: ${nextOpen})` : ''} cho ${selectedRowKeys.length} offer.`
     );
     setBulkHourModalOpen(false);
     setSelectedRowKeys([]);
@@ -497,7 +497,7 @@ export default function CampaignsView({
           </div>
           {offer.hidden && (
             <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400 mt-0.5">
-              Đang ẩn khỏi bảng Chia CAP
+              Đang ẩn khỏi bảng Chia cap
             </div>
           )}
           {offer.note && <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{offer.note}</div>}
@@ -517,7 +517,7 @@ export default function CampaignsView({
       ),
     },
     {
-      title: 'Giờ CAP chung',
+      title: 'Giờ cap chung',
       dataIndex: 'capHour',
       key: 'capHour',
       align: 'center',
@@ -530,7 +530,7 @@ export default function CampaignsView({
       ),
     },
     {
-      title: 'Số CAP',
+      title: 'Số cap',
       dataIndex: 'totalCap',
       key: 'totalCap',
       align: 'right',
@@ -538,7 +538,7 @@ export default function CampaignsView({
       render: (val) => <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">{val}</span>,
     },
     {
-      title: 'Điểm/CAP',
+      title: 'Điểm/cap',
       dataIndex: 'pointsPerCap',
       key: 'pointsPerCap',
       align: 'right',
@@ -589,7 +589,7 @@ export default function CampaignsView({
               <Switch
                 size="small"
                 checked={isVisible}
-                aria-label={`${isVisible ? 'Ẩn' : 'Hiện'} offer ${offer.code} khỏi chia CAP`}
+                aria-label={`${isVisible ? 'Ẩn' : 'Hiện'} offer ${offer.code} khỏi chia cap`}
                 onChange={(checked) => handleToggleHideOffer(offer, !checked)}
               />
             )}
@@ -690,8 +690,8 @@ export default function CampaignsView({
             </h2>
             <div className="text-xs text-slate-500 dark:text-slate-400 font-tabular mt-0.5">
               {hiddenOfferCount > 0
-                ? `${activeOfferCount}/${campaigns.length} offer đang bật (${hiddenOfferCount} đang ẩn) · ${totalCap} CAP · ${totalPoints.toLocaleString('vi-VN')} point`
-                : `${filteredOffers.length} offer · ${allFolderGroups.length} thư mục · ${totalCap} CAP · ${totalPoints.toLocaleString('vi-VN')} point`}
+                ? `${activeOfferCount}/${campaigns.length} offer đang bật (${hiddenOfferCount} đang ẩn) · ${totalCap} cap · ${totalPoints.toLocaleString('vi-VN')} point`
+                : `${filteredOffers.length} offer · ${allFolderGroups.length} thư mục · ${totalCap} cap · ${totalPoints.toLocaleString('vi-VN')} point`}
             </div>
           </div>
 
@@ -718,7 +718,7 @@ export default function CampaignsView({
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <Input
-            placeholder="Tìm theo ID, Name, thư mục, giờ CAP chung..."
+            placeholder="Tìm theo ID, Name, thư mục, giờ cap chung..."
             prefix={<Search className="w-4 h-4 text-slate-400" />}
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
@@ -846,7 +846,7 @@ export default function CampaignsView({
             .join(', ')}${duplicateCodes.length > 5 ? '...' : ''})`}
           description={
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-              <span>Nhấn "Gộp ID trùng" để giữ lại bản mới nhất cho từng ID và tránh chia trùng CAP.</span>
+              <span>Nhấn "Gộp ID trùng" để giữ lại bản mới nhất cho từng ID và tránh chia trùng cap.</span>
               <Button size="small" type="primary" onClick={handleDeduplicateExisting}>
                 Gộp ID trùng
               </Button>
@@ -895,7 +895,7 @@ export default function CampaignsView({
                 setBulkHourModalOpen(true);
               }}
             >
-              Đổi giờ CAP chung ({selectedRowKeys.length})
+              Đổi giờ cap chung ({selectedRowKeys.length})
             </Button>
             <Popconfirm
               title={`Xóa ${selectedRowKeys.length} offer đã chọn?`}
@@ -970,7 +970,7 @@ export default function CampaignsView({
                         {group.folderName}
                       </span>
                       <span className="text-xs text-slate-500 dark:text-slate-400 font-tabular whitespace-nowrap">
-                        {group.activeOffers}/{group.totalOffers} offer đang bật · {group.totalCap} CAP ·{' '}
+                        {group.activeOffers}/{group.totalOffers} offer đang bật · {group.totalCap} cap ·{' '}
                         {group.totalPoints.toLocaleString('vi-VN')} point
                       </span>
                     </button>
@@ -1100,7 +1100,7 @@ export default function CampaignsView({
                                         {offer.code}
                                       </span>
                                       <span className="text-[11px] text-slate-500 dark:text-slate-400 font-tabular truncate">
-                                        · Mở: {openHour} · CAP: {offer.capHour || '-'}
+                                        · Mở: {openHour} · cap: {offer.capHour || '-'}
                                       </span>
                                     </div>
                                     <div className="flex items-center gap-1.5 shrink-0">
@@ -1137,8 +1137,8 @@ export default function CampaignsView({
 
                                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                                     <div className="font-tabular text-xs">
-                                      <strong className="text-slate-900 dark:text-slate-100">{offer.totalCap} CAP</strong>
-                                      <span className="text-slate-400 dark:text-slate-500"> · {offer.pointsPerCap} pt/CAP · </span>
+                                      <strong className="text-slate-900 dark:text-slate-100">{offer.totalCap} cap</strong>
+                                      <span className="text-slate-400 dark:text-slate-500"> · {offer.pointsPerCap} pt/cap · </span>
                                       <strong className="text-[#2563EB] dark:text-blue-400">
                                         {offerPts.toLocaleString('vi-VN')} pt
                                       </strong>
@@ -1259,7 +1259,7 @@ export default function CampaignsView({
                             {offer.code}
                           </span>
                           <span className="text-[11px] text-slate-500 dark:text-slate-400 font-tabular truncate">
-                            · Mở: {openHour} · CAP: {offer.capHour || '-'}
+                            · Mở: {openHour} · cap: {offer.capHour || '-'}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -1297,8 +1297,8 @@ export default function CampaignsView({
 
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                         <div className="font-tabular text-xs">
-                          <strong className="text-slate-900 dark:text-slate-100">{offer.totalCap} CAP</strong>
-                          <span className="text-slate-400 dark:text-slate-500"> · {offer.pointsPerCap} pt/CAP · </span>
+                          <strong className="text-slate-900 dark:text-slate-100">{offer.totalCap} cap</strong>
+                          <span className="text-slate-400 dark:text-slate-500"> · {offer.pointsPerCap} pt/cap · </span>
                           <strong className="text-[#2563EB] dark:text-blue-400">
                             {offerPts.toLocaleString('vi-VN')} pt
                           </strong>
@@ -1401,8 +1401,8 @@ export default function CampaignsView({
             </Form.Item>
             <Form.Item
               name="capHour"
-              label="Giờ CAP chung"
-              rules={[{ required: true, message: 'Nhập giờ CAP chung (vd: 10h, 23h)' }]}
+              label="Giờ cap chung"
+              rules={[{ required: true, message: 'Nhập giờ cap chung (vd: 10h, 23h)' }]}
             >
               <Input placeholder="Ví dụ: 10h, 21h30, 23h" />
             </Form.Item>
@@ -1449,10 +1449,10 @@ export default function CampaignsView({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
             <Form.Item
               name="totalCap"
-              label="Số CAP của cả nhóm"
+              label="Số cap của cả nhóm"
               rules={[
-                { required: true, message: 'Nhập số CAP' },
-                { type: 'number', min: 0, message: 'Số CAP không được âm' },
+                { required: true, message: 'Nhập số cap' },
+                { type: 'number', min: 0, message: 'Số cap không được âm' },
               ]}
             >
               <InputNumber min={0} max={1000} precision={0} className="w-full" />
@@ -1460,10 +1460,10 @@ export default function CampaignsView({
 
             <Form.Item
               name="pointsPerCap"
-              label="Điểm cho mỗi CAP (point)"
+              label="Điểm cho mỗi cap (point)"
               rules={[
-                { required: true, message: 'Nhập point/CAP' },
-                { type: 'number', min: 1, message: 'Point/CAP phải lớn hơn 0' },
+                { required: true, message: 'Nhập point/cap' },
+                { type: 'number', min: 1, message: 'Point/cap phải lớn hơn 0' },
               ]}
             >
               <InputNumber min={1} max={10000} precision={0} className="w-full" />
@@ -1516,7 +1516,7 @@ export default function CampaignsView({
 
           <Form.Item
             name="hidden"
-            label="Ẩn khỏi bảng Chia CAP (vẫn giữ lại trong Quản lý offer)"
+            label="Ẩn khỏi bảng Chia cap (vẫn giữ lại trong Quản lý offer)"
             valuePropName="checked"
             className="mb-0"
           >
@@ -1675,7 +1675,7 @@ export default function CampaignsView({
 
       {/* Bulk Change CAP Hour Modal */}
       <Modal
-        title={`Đổi giờ mở & giờ CAP chung (${selectedRowKeys.length} offer)`}
+        title={`Đổi giờ mở & giờ cap chung (${selectedRowKeys.length} offer)`}
         open={bulkHourModalOpen}
         onCancel={() => setBulkHourModalOpen(false)}
         onOk={handleBulkUpdateCapHour}
@@ -1713,7 +1713,7 @@ export default function CampaignsView({
 
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-              Giờ CAP chung áp dụng cho{' '}
+              Giờ cap chung áp dụng cho{' '}
               <strong className="font-tabular text-slate-900 dark:text-slate-100">{selectedRowKeys.length}</strong> offer đã chọn:
             </span>
             <Input

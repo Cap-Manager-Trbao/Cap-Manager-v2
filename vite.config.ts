@@ -18,9 +18,9 @@ export default defineConfig(() => {
         includeAssets: ['favicon.ico', 'apple-touch-icon-v2.png', 'icon.svg'],
         manifest: {
           id: '/',
-          name: 'CAP Manager – Quản lý & Phân chia CAP',
-          short_name: 'CAP Manager',
-          description: 'Ứng dụng quản lý thành viên, ca làm, chiến dịch và phân chia CAP thông minh cho đội nhóm.',
+          name: 'Cap Manager – Quản lý & Phân chia cap',
+          short_name: 'Cap Manager',
+          description: 'Ứng dụng quản lý thành viên, ca làm, chiến dịch và phân chia cap thông minh cho đội nhóm.',
           theme_color: '#0EA5E9',
           background_color: '#F8FAFC',
           display: 'standalone',

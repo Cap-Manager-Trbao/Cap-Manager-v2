@@ -59,7 +59,7 @@ describe('telegramCommands', () => {
     });
     assert.match(nudgeMsg, /🎩 <b>Quản gia nhắc nhẹ/);
     assert.match(nudgeMsg, /Hiếu/);
-    assert.match(nudgeMsg, /2\/6 CAP/);
+    assert.match(nudgeMsg, /2\/6 cap/);
   });
 
   it('uses Bot label for secondary groups and formats daily summary with tomorrow shifts', () => {
@@ -88,7 +88,7 @@ describe('telegramCommands', () => {
       completionsForDate: { [campaigns[0].id]: { [members[0].id]: true } },
     });
     assert.match(summary, /Tổng kết cuối ngày 24\/11/);
-    assert.match(summary, /2\/2 CAP \(100%\)/);
+    assert.match(summary, /2\/2 cap \(100%\)/);
     assert.match(summary, /25\/11/);
   });
 });

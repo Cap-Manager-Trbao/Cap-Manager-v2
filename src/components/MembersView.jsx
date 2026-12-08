@@ -396,7 +396,7 @@ export default function MembersView({
       ),
     },
     {
-      title: 'Ưu tiên CAP',
+      title: 'Ưu tiên cap',
       dataIndex: 'priority',
       key: 'priority',
       width: 165,
@@ -406,7 +406,7 @@ export default function MembersView({
           value={priority || 'normal'}
           size="middle"
           className="w-36"
-          aria-label={`Mức ưu tiên CAP cho ${m.name}`}
+          aria-label={`Mức ưu tiên cap cho ${m.name}`}
           onChange={(val) => onUpdateMember({ ...m, priority: val })}
           options={[
             { value: 'low', label: 'Thấp (-8%)' },
@@ -1035,13 +1035,13 @@ export default function MembersView({
                     </div>
 
                     <div className="flex items-center justify-between gap-2 pt-2.5 mt-2.5 border-t border-slate-100 dark:border-slate-800">
-                      <span className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên CAP</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên cap</span>
                       <SafeSelect
                         disabled={!canEdit}
                         value={m.priority || 'normal'}
                         size="small"
                         className="w-36"
-                        aria-label={`Mức ưu tiên CAP cho ${m.name}`}
+                        aria-label={`Mức ưu tiên cap cho ${m.name}`}
                         onChange={(val) => onUpdateMember({ ...m, priority: val })}
                         options={[
                           { value: 'low', label: 'Thấp (-8%)' },
@@ -1094,7 +1094,7 @@ export default function MembersView({
           <Form.Item
             name="telegramUsername"
             label="Telegram @username (tuỳ chọn)"
-            extra="Dùng để Bot tag nhắc khi chưa xong CAP trên Group Telegram."
+            extra="Dùng để Bot tag nhắc khi chưa xong cap trên Group Telegram."
           >
             <Input prefix="@" placeholder="Ví dụ: minhanh_99" />
           </Form.Item>
@@ -1112,7 +1112,7 @@ export default function MembersView({
             />
           </Form.Item>
 
-          <Form.Item name="priority" label="Mức ưu tiên phân chia CAP">
+          <Form.Item name="priority" label="Mức ưu tiên phân chia cap">
             <SafeSelect
               options={[
                 { value: 'low', label: 'Thấp (-8%)' },

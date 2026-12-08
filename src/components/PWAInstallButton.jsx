@@ -72,8 +72,8 @@ export function PWAInstallButton({
           type="button"
           onClick={handleClick}
           data-testid="pwa-install-btn-header"
-          aria-label="Cài ứng dụng CAP Manager về thiết bị"
-          title="Cài ứng dụng CAP Manager về màn hình chính"
+          aria-label="Cài ứng dụng Cap Manager về thiết bị"
+          title="Cài ứng dụng Cap Manager về màn hình chính"
           className={`inline-flex items-center justify-center gap-1.5 h-8 sm:h-9 px-2.5 rounded-lg border border-emerald-200 dark:border-emerald-700/80 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${className}`}
         >
           <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -89,7 +89,7 @@ export function PWAInstallButton({
         title={
           <span className="inline-flex items-center gap-2 text-base font-semibold">
             <Smartphone className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
-            {isIOS ? 'Cài App trên iPhone / iPad' : 'Cài App CAP Manager miễn phí'}
+            {isIOS ? 'Cài App trên iPhone / iPad' : 'Cài App Cap Manager miễn phí'}
           </span>
         }
         footer={[

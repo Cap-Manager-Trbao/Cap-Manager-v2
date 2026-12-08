@@ -146,8 +146,8 @@ export function formatTelegramCutoffNudgeMessage({
   const botIcon = getDefaultBotIcon(groupId);
   const botLabel = getDefaultBotLabel(groupId);
   const lines = [
-    `${botIcon} <b>${botLabel} nhắc nhẹ – Còn CAP chưa tích xong (${escapeTelegramHtml(shortDate)})</b>`,
-    `Hiện nhóm <b>${escapeTelegramHtml(groupName)}</b> đạt <b>${progress.completedCap}/${progress.totalCap} CAP (${progress.percent}%)</b>. Các thành viên còn CAP nhớ kiểm tra &amp; bấm tích hoàn thành trước giờ chốt nhé:`,
+    `${botIcon} <b>${botLabel} nhắc nhẹ – Còn cap chưa tích xong (${escapeTelegramHtml(shortDate)})</b>`,
+    `Hiện nhóm <b>${escapeTelegramHtml(groupName)}</b> đạt <b>${progress.completedCap}/${progress.totalCap} cap (${progress.percent}%)</b>. Các thành viên còn cap nhớ kiểm tra &amp; bấm tích hoàn thành trước giờ chốt nhé:`,
     '',
   ];
 
@@ -156,12 +156,12 @@ export function formatTelegramCutoffNudgeMessage({
       .map((o) => `${escapeTelegramHtml(o.code)}(${o.qty})`)
       .join(', ');
     lines.push(
-      `• ${formatTelegramMemberTag(item.member)}: còn <b>${item.remainingCap} CAP</b> (${offerList})`
+      `• ${formatTelegramMemberTag(item.member)}: còn <b>${item.remainingCap} cap</b> (${offerList})`
     );
   }
 
   if (appLink) {
-    lines.push('', `🔗 <a href="${escapeTelegramHtml(appLink)}">Mở Dashboard tích CAP ngay</a>`);
+    lines.push('', `🔗 <a href="${escapeTelegramHtml(appLink)}">Mở Dashboard tích cap ngay</a>`);
   }
   return lines.join('\n');
 }
@@ -199,7 +199,7 @@ export function formatTelegramDailySummaryMessage({
 
   const lines = [
     `🌙 <b>Tổng kết cuối ngày ${escapeTelegramHtml(shortDate)} – ${escapeTelegramHtml(groupName)}</b>`,
-    `• Hoàn thành: <b>${progress.completedCap}/${progress.totalCap} CAP (${progress.percent}%)</b>`,
+    `• Hoàn thành: <b>${progress.completedCap}/${progress.totalCap} cap (${progress.percent}%)</b>`,
     `• Tổng điểm bảng chia: <b>${progress.stats.assignedTotalPoints.toLocaleString('vi-VN')} point</b>`,
   ];
 
@@ -210,7 +210,7 @@ export function formatTelegramDailySummaryMessage({
         .join(', ')}`
     );
   } else {
-    lines.push('• Tuyệt vời! Cả nhóm đã hoàn thành 100% CAP hôm nay.');
+    lines.push('• Tuyệt vời! Cả nhóm đã hoàn thành 100% cap hôm nay.');
   }
 
   if (nextWorking.length > 0) {

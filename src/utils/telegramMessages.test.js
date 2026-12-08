@@ -126,10 +126,10 @@ test('computeDistributionDiff detects exact per-member CAP changes using offer n
     appLink: buildDashboardShareLink('https://app.example.com', 'group-1', '2026-11-22'),
   });
 
-  assert.match(msg, /Quản gia xin cập nhật – Điều chỉnh CAP Ngày 22\/11 \(Nhóm 1\)/);
-  assert.match(msg, /Trung Bảo<\/b> \+1 CAP \(<code>21997905<\/code>\)/);
-  assert.match(msg, /Uyên<\/b> -1 CAP \(<code>21997905<\/code>\)/);
-  assert.match(msg, /Tổng hiện tại: <b>7 CAP<\/b>/);
+  assert.match(msg, /Quản gia xin cập nhật – Điều chỉnh cap Ngày 22\/11 \(Nhóm 1\)/);
+  assert.match(msg, /Trung Bảo<\/b> \+1 cap \(<code>21997905<\/code>\)/);
+  assert.match(msg, /Uyên<\/b> -1 cap \(<code>21997905<\/code>\)/);
+  assert.match(msg, /Tổng hiện tại: <b>7 cap<\/b>/);
   assert.doesNotMatch(msg, /point/);
   assert.match(msg, /groupId=group-1&amp;date=2026-11-22/);
 });
@@ -145,8 +145,8 @@ test('formatTelegramPhotoCaption stays concise for initial publish, small diffs,
     isUpdate: false,
     appLink,
   });
-  assert.match(initialCap, /Quản gia xin thông báo – Bảng chia CAP Ngày 23\/11 \(Nhóm 1\)/);
-  assert.match(initialCap, /49 CAP/);
+  assert.match(initialCap, /Quản gia xin thông báo – Bảng chia cap Ngày 23\/11 \(Nhóm 1\)/);
+  assert.match(initialCap, /49 cap/);
   assert.ok(initialCap.length <= 1020);
 
   const smallDiffCap = formatTelegramPhotoCaption({
@@ -157,7 +157,7 @@ test('formatTelegramPhotoCaption stays concise for initial publish, small diffs,
     isUpdate: true,
     appLink,
   });
-  assert.match(smallDiffCap, /Điều chỉnh: <b>Trung Bảo<\/b> \+1 CAP/);
+  assert.match(smallDiffCap, /Điều chỉnh: <b>Trung Bảo<\/b> \+1 cap/);
 
   const bulkDiffs = Array.from({ length: 12 }, (_, idx) => ({
     memberName: `TV ${idx}`,
@@ -230,18 +230,18 @@ test('formatTelegramDistributionMessage outputs Butler style grouped cleanly by 
     appLink: 'https://cap.example.com/?groupId=group-1&date=2026-11-22',
   });
 
-  assert.match(msg, /Quản gia xin thông báo – Bảng chia CAP Ngày 22\/11/);
+  assert.match(msg, /Quản gia xin thông báo – Bảng chia cap Ngày 22\/11/);
   assert.match(
     msg,
-    /21997905 - EverydayHealth - Diabetes Snacks<\/b>: <b>18 CAP<\/b> — Mỗi người 3 cap \(Chi Hon 2 cap, Trung Bảo 4 cap\)/
+    /21997905 - EverydayHealth - Diabetes Snacks<\/b>: <b>18 cap<\/b> — Mỗi người 3 cap \(Chi Hon 2 cap, Trung Bảo 4 cap\)/
   );
   assert.match(
     msg,
-    /22038737 - Everydayhealth - Diabetes Cocktail Guide<\/b>: <b>6 CAP<\/b> — Mỗi người 1 cap/
+    /22038737 - Everydayhealth - Diabetes Cocktail Guide<\/b>: <b>6 cap<\/b> — Mỗi người 1 cap/
   );
   assert.match(
     msg,
-    /21927987 - Everydayhealth - Diabetes Cocktail Guide<\/b>: <b>5 CAP<\/b> — Hiếu 1 cap · Huy Bảo, Long 2 cap/
+    /21927987 - Everydayhealth - Diabetes Cocktail Guide<\/b>: <b>5 cap<\/b> — Hiếu 1 cap · Huy Bảo, Long 2 cap/
   );
   assert.doesNotMatch(msg, /point|260p|21h30:/);
   assert.match(msg, /https:\/\/cap\.example\.com\/\?groupId=group-1&amp;date=2026-11-22/);
@@ -330,7 +330,7 @@ test('custom bot message templates escape raw HTML, convert **bold**, and suppor
     customTemplate: '**{group} đổi CAP {date}**\n{changes}',
   });
   assert.match(customUpdateCap, /<b>Nhóm 2 đổi CAP 23\/11<\/b>/);
-  assert.match(customUpdateCap, /Điều chỉnh: <b>Hiếu<\/b> \+2 CAP \(<code>1769<\/code>\)/);
+  assert.match(customUpdateCap, /Điều chỉnh: <b>Hiếu<\/b> \+2 cap \(<code>1769<\/code>\)/);
 
   const customReminder = formatTelegramShiftReminderMessage({
     groupName: 'Nhóm 2',
@@ -351,7 +351,7 @@ test('custom bot message templates escape raw HTML, convert **bold**, and suppor
     customTemplate: '**Test Bot {group}** ngày {date} thành công!',
   });
   assert.match(customTest, /<b>Test Bot Nhóm 2<\/b> ngày 23\/11 thành công!/);
-  assert.match(customTest, /Mở CAP Manager/);
+  assert.match(customTest, /Mở Cap Manager/);
 });
 
 test('shouldRunScheduledJob supports 180-min catch-up and deduplicates by VN date', () => {

@@ -212,7 +212,7 @@ test('buildDistributionWorkbook creates 3 formatted sheets and rejects mismatche
 
   assert.equal(wbRes.ok, true);
   assert.deepEqual(wbRes.workbook.SheetNames, [
-    'CHIA CAP CHI TIẾT',
+    'CHIA cap CHI TIẾT',
     'TỔNG HỢP THÀNH VIÊN',
     'THỐNG KÊ',
   ]);
@@ -400,7 +400,7 @@ test('autoDistributeCaps preserves lockedCells and rejects over-locked offers', 
     baseMatrix: { 'offer-1769': { 'mem-trung-bao': 99 } },
   });
   assert.equal(overLocked.ok, false);
-  assert.match(overLocked.error, /vượt quá Tổng CAP/);
+  assert.match(overLocked.error, /vượt quá Tổng cap/);
 });
 
 test('computeRolloverPointOffsets compensates previous day point deficit when useRolloverFairness is enabled', () => {
@@ -492,7 +492,7 @@ test('shareText formats individual member schedule chronologically and full grou
     distributionDate: '2026-11-20',
     groupName: 'Nhóm 1',
   });
-  assert.match(memberText, /CAP 20\/11\/2026 \(Nhóm 1\)/);
+  assert.match(memberText, /Lịch cap 20\/11\/2026 \(Nhóm 1\)/);
   assert.match(memberText, new RegExp(member.name));
 
   const groupText = formatGroupDistributionSummaryText({
@@ -503,8 +503,8 @@ test('shareText formats individual member schedule chronologically and full grou
     matrix: result.matrix,
     stats: result.stats,
   });
-  assert.match(groupText, /BẢNG CHIA CAP 20\/11\/2026 – Nhóm 1/);
-  assert.match(groupText, /49 CAP/);
+  assert.match(groupText, /Bảng chia cap 20\/11\/2026 – Nhóm 1/);
+  assert.match(groupText, /49 cap/);
 });
 
 test('mergeOffersByCode deduplicates Excel/paste imports by offer code and preserves existing IDs', () => {

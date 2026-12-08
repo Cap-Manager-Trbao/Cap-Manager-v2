@@ -8,14 +8,15 @@ import {
   Popconfirm,
   Switch,
   Table,
+  Tooltip,
 } from 'antd';
 import {
   Plus,
   KeyRound,
+  LogIn,
   Pencil,
   Trash2,
   CheckCircle2,
-  ArrowRightLeft,
   Send,
   Bell,
   ShieldAlert,
@@ -33,7 +34,6 @@ export default function GroupsView({
   serverAuthGroupId = null,
   telegramConfigured = false,
   telegramStatusByGroup = {},
-  onSelectGroup,
   onCreateGroup,
   onUpdateGroup,
   onDeleteGroup,
@@ -252,46 +252,39 @@ export default function GroupsView({
       title: 'Thành viên',
       key: 'memberCount',
       align: 'right',
-      width: 110,
+      width: 96,
       render: (_, g) => <span className="font-tabular text-slate-700 dark:text-slate-300">{g.members?.length || 0}</span>,
     },
     {
       title: 'Offer',
       key: 'campaignCount',
       align: 'right',
-      width: 110,
+      width: 80,
       render: (_, g) => <span className="font-tabular text-slate-700 dark:text-slate-300">{g.campaigns?.length || 0}</span>,
     },
     {
       title: 'Thao tác',
       key: 'actions',
       align: 'right',
-      width: 310,
+      width: 240,
       render: (_, g) => {
-        const isCurrent = g.id === activeGroupId;
         const isThisLeader = authSession?.groupId === g.id;
 
         return (
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
-            {!isCurrent && (
-              <Button
-                size="small"
-                icon={<ArrowRightLeft className="w-3.5 h-3.5" />}
-                onClick={() => onSelectGroup(g.id)}
-              >
-                Mở nhóm
-              </Button>
-            )}
+          <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
             {!isThisLeader && (
-              <Button
-                size="small"
-                type="primary"
-                ghost
-                icon={<KeyRound className="w-3.5 h-3.5" />}
-                onClick={() => onOpenLoginForGroup(g)}
-              >
-                Đăng nhập Leader
-              </Button>
+              <Tooltip title={`Đăng nhập quyền Leader ${g.name}`}>
+                <Button
+                  size="small"
+                  type="primary"
+                  ghost
+                  icon={<LogIn className="w-3.5 h-3.5" />}
+                  onClick={() => onOpenLoginForGroup(g)}
+                  className="whitespace-nowrap"
+                >
+                  Đăng nhập
+                </Button>
+              </Tooltip>
             )}
             {isThisLeader && (
               <Button
@@ -299,19 +292,23 @@ export default function GroupsView({
                 aria-label={`Sửa nhóm ${g.name}`}
                 icon={<Pencil className="w-3.5 h-3.5" />}
                 onClick={() => openEditModal(g)}
+                className="whitespace-nowrap"
               >
                 Sửa
               </Button>
             )}
             {isGroupOneLeader && g.id !== 'group-1' && onResetGroupPassword && (
-              <Button
-                size="small"
-                aria-label={`Đặt lại mật khẩu ${g.name}`}
-                icon={<KeyRound className="w-3.5 h-3.5" />}
-                onClick={() => setResetPwdTargetGroup(g)}
-              >
-                Đặt lại MK
-              </Button>
+              <Tooltip title={`Đặt lại mật khẩu Leader ${g.name}`}>
+                <Button
+                  size="small"
+                  aria-label={`Đặt lại mật khẩu ${g.name}`}
+                  icon={<KeyRound className="w-3.5 h-3.5" />}
+                  onClick={() => setResetPwdTargetGroup(g)}
+                  className="whitespace-nowrap"
+                >
+                  Đặt lại MK
+                </Button>
+              </Tooltip>
             )}
             {groups.length > 1 && isThisLeader && (
               <Popconfirm
@@ -483,26 +480,16 @@ export default function GroupsView({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-                  {!isCurrent && (
-                    <Button
-                      size="middle"
-                      icon={<ArrowRightLeft className="w-3.5 h-3.5" />}
-                      onClick={() => onSelectGroup(g.id)}
-                      className="flex-1 min-w-[110px]"
-                    >
-                      Mở nhóm
-                    </Button>
-                  )}
                   {!isThisLeader && (
                     <Button
                       size="middle"
                       type="primary"
                       ghost
-                      icon={<KeyRound className="w-3.5 h-3.5" />}
+                      icon={<LogIn className="w-3.5 h-3.5" />}
                       onClick={() => onOpenLoginForGroup(g)}
-                      className="flex-1 min-w-[140px]"
+                      className="flex-1 min-w-[116px] whitespace-nowrap"
                     >
-                      Đăng nhập Leader
+                      Đăng nhập
                     </Button>
                   )}
                   {isThisLeader && (
@@ -511,7 +498,7 @@ export default function GroupsView({
                       aria-label={`Sửa nhóm ${g.name}`}
                       icon={<Pencil className="w-3.5 h-3.5" />}
                       onClick={() => openEditModal(g)}
-                      className="flex-1 min-w-[96px]"
+                      className="flex-1 min-w-[96px] whitespace-nowrap"
                     >
                       Sửa nhóm
                     </Button>
@@ -522,7 +509,7 @@ export default function GroupsView({
                       aria-label={`Đặt lại mật khẩu ${g.name}`}
                       icon={<KeyRound className="w-3.5 h-3.5" />}
                       onClick={() => setResetPwdTargetGroup(g)}
-                      className="flex-1 min-w-[116px]"
+                      className="flex-1 min-w-[116px] whitespace-nowrap"
                     >
                       Đặt lại MK
                     </Button>

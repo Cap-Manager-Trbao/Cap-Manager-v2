@@ -38,10 +38,10 @@ export function formatMemberCapScheduleText({
     : assigned.reduce((sum, item) => sum + item.qty * item.pointsPerCap, 0);
 
   const formattedDate = distributionDate ? formatIsoToDdMmYyyy(distributionDate) : 'hôm nay';
-  const header = `CAP ${formattedDate} (${groupName}) – ${member.name}: ${totalCap} CAP (${totalPoints.toLocaleString('vi-VN')} point)`;
+  const header = `Lịch cap ${formattedDate} (${groupName}) – ${member.name}: ${totalCap} cap (${totalPoints.toLocaleString('vi-VN')} point)`;
 
   if (assigned.length === 0) {
-    return `${header}\n• Hôm nay chưa được chia CAP.`;
+    return `${header}\n• Hôm nay chưa được chia cap.`;
   }
 
   const byHour = new Map();
@@ -84,7 +84,7 @@ export function formatGroupDistributionSummaryText({
   const totalPts = stats?.assignedTotalPoints ?? 0;
   const formattedDate = distributionDate ? formatIsoToDdMmYyyy(distributionDate) : 'hôm nay';
   const lines = [
-    `BẢNG CHIA CAP ${formattedDate} – ${groupName} (${totalCap} CAP · ${totalPts.toLocaleString('vi-VN')} point)`,
+    `Bảng chia cap ${formattedDate} – ${groupName} (${totalCap} cap · ${totalPts.toLocaleString('vi-VN')} point)`,
   ];
 
   for (const mem of members) {
@@ -93,7 +93,7 @@ export function formatGroupDistributionSummaryText({
     const mPts = mStat ? mStat.totalPoints : 0;
 
     if (mCap === 0) {
-      lines.push(`- ${mem.name}: 0 CAP`);
+      lines.push(`- ${mem.name}: 0 cap`);
       continue;
     }
 
@@ -118,7 +118,7 @@ export function formatGroupDistributionSummaryText({
     const detail = sortedHours
       .map((h) => `${h}: ${byHour.get(h).join(', ')}`)
       .join(' | ');
-    lines.push(`- ${mem.name}: ${mCap} CAP (${mPts.toLocaleString('vi-VN')}p) -> ${detail}`);
+    lines.push(`- ${mem.name}: ${mCap} cap (${mPts.toLocaleString('vi-VN')}p) -> ${detail}`);
   }
 
   return lines.join('\n');

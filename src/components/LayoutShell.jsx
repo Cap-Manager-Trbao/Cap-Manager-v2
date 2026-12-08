@@ -77,7 +77,7 @@ function RealtimeHeaderClock({ mobile = false }) {
 
 const LEADER_MENU_ITEMS = [
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { key: 'distribute', label: 'Chia CAP', icon: SlidersHorizontal },
+  { key: 'distribute', label: 'Chia cap', icon: SlidersHorizontal },
   { key: 'campaigns', label: 'Quản lý offer', icon: Briefcase },
   { key: 'members', label: 'Thành viên & Ca làm', icon: Users },
   { key: 'groups', label: 'Nhóm & Leader', icon: FolderKanban },
@@ -86,7 +86,7 @@ const LEADER_MENU_ITEMS = [
 ];
 
 const VIEWER_MENU_ITEMS = [
-  { key: 'dashboard', label: 'Xem chia CAP', icon: LayoutDashboard },
+  { key: 'dashboard', label: 'Xem chia cap', icon: LayoutDashboard },
   { key: 'members', label: 'Quản lý ca làm', icon: Users },
   { key: 'groups', label: 'Nhóm & Leader', icon: FolderKanban },
 ];
@@ -251,7 +251,7 @@ export default function LayoutShell({
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-[#0B1528] text-white border-r border-slate-800/80 z-30">
         <div className="h-16 flex flex-col justify-center px-5 border-b border-slate-800/80 shrink-0">
           <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 leading-tight">
-            CAP Manager
+            Cap Manager
           </span>
           <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap leading-tight mt-0.5">
             Design by Trung Bảo
@@ -272,7 +272,7 @@ export default function LayoutShell({
         }}
         title={
           <div className="flex flex-col leading-tight">
-            <span className="text-white font-bold">CAP Manager</span>
+            <span className="text-white font-bold">Cap Manager</span>
             <span className="text-[11px] font-normal text-slate-400">Design by Trung Bảo</span>
           </div>
         }
@@ -337,8 +337,8 @@ export default function LayoutShell({
                   icon={<SlidersHorizontal className="w-4 h-4" />}
                   className="inline-flex items-center font-semibold whitespace-nowrap shrink-0"
                 >
-                  <span className="sm:hidden">Chia CAP</span>
-                  <span className="hidden sm:inline">Vào chia CAP</span>
+                  <span className="sm:hidden">Chia cap</span>
+                  <span className="hidden sm:inline">Vào chia cap</span>
                 </Button>
               ) : (
                 <Button
@@ -374,12 +374,12 @@ export default function LayoutShell({
         {(canEditActiveGroup
           ? [
               { key: 'dashboard', label: 'Tổng quan', icon: LayoutDashboard },
-              { key: 'distribute', label: 'Chia CAP', icon: SlidersHorizontal },
+              { key: 'distribute', label: 'Chia cap', icon: SlidersHorizontal },
               { key: 'campaigns', label: 'Offer', icon: Briefcase },
               { key: 'members', label: 'Ca làm', icon: Users },
             ]
           : [
-              { key: 'dashboard', label: 'Xem CAP', icon: LayoutDashboard },
+              { key: 'dashboard', label: 'Xem cap', icon: LayoutDashboard },
               { key: 'members', label: 'Ca làm', icon: Users },
               { key: 'groups', label: 'Nhóm', icon: FolderKanban },
             ]

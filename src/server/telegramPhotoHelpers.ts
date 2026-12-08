@@ -23,7 +23,7 @@ export function parseTelegramImagePayload(
   if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
     return {
       ok: false,
-      error: 'Dữ liệu ảnh bảng chia CAP không hợp lệ.',
+      error: 'Dữ liệu ảnh bảng chia cap không hợp lệ.',
     };
   }
 
@@ -31,7 +31,7 @@ export function parseTelegramImagePayload(
   if (buffer.length === 0 || buffer.length > MAX_TELEGRAM_IMAGE_BYTES) {
     return {
       ok: false,
-      error: 'Ảnh bảng chia CAP vượt quá giới hạn 5 MB.',
+      error: 'Ảnh bảng chia cap vượt quá giới hạn 5 MB.',
     };
   }
 
@@ -66,7 +66,7 @@ export function parseTelegramImagePayload(
 
   return {
     ok: false,
-    error: 'Ảnh bảng chia CAP sai định dạng PNG hoặc JPEG.',
+    error: 'Ảnh bảng chia cap sai định dạng PNG hoặc JPEG.',
   };
 }
 
