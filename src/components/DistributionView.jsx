@@ -29,8 +29,6 @@ import {
   Search,
   Smartphone,
   Table2,
-  Minus,
-  Plus,
   ChevronDown,
   ChevronUp,
   Undo2,
@@ -88,6 +86,7 @@ export default function DistributionView({
   onAutoDistribute,
   onSelectAlternative,
   onCellChange,
+  onCellStep = null,
   onApplyDailyOffers,
   onPublishDistribution,
   isPublishing = false,
@@ -437,7 +436,7 @@ export default function DistributionView({
           ),
           key: mem.id,
           align: 'center',
-          width: 108,
+          width: canEdit ? 112 : 96,
           render: (_, offer) => {
             const eligMeta = offerEligibilityMap.get(offer.id);
             const isBaseEligible =
@@ -487,11 +486,16 @@ export default function DistributionView({
                 }`}
               >
                 <CapMatrixCellInput
+                  showStepper
+                  stepperLayout="vertical"
                   min={0}
                   max={999}
                   value={cellVal}
                   ariaLabel={`cap của ${mem.name} cho offer ${offer.code}`}
+                  decrementAriaLabel={`Giảm 1 cap của ${mem.name} cho offer ${offer.code}`}
+                  incrementAriaLabel={`Tăng 1 cap của ${mem.name} cho offer ${offer.code}`}
                   onCommit={(nextVal) => onCellChange(offer.id, mem.id, nextVal)}
+                  onStep={onCellStep ? (delta) => onCellStep(offer.id, mem.id, delta) : null}
                   className="cap-matrix-cell-input"
                 />
                 <button
@@ -545,6 +549,7 @@ export default function DistributionView({
       lockedCells,
       canEdit,
       onCellChange,
+      onCellStep,
       onToggleLockCell,
     ]
   );
@@ -1089,30 +1094,22 @@ export default function DistributionView({
 
                                   {canEdit ? (
                                     <div className="flex items-center gap-1 shrink-0">
-                                      <button
-                                        type="button"
-                                        aria-label={`Giảm cap ${mem.name}`}
-                                        onClick={() => onCellChange(offer.id, mem.id, Math.max(0, cellVal - 1))}
-                                        className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
-                                      >
-                                        <Minus className="w-3.5 h-3.5" aria-hidden="true" />
-                                      </button>
                                       <CapMatrixCellInput
                                         compact
+                                        showStepper
                                         min={0}
                                         max={999}
                                         value={cellVal}
                                         ariaLabel={`cap của ${mem.name} cho offer ${offer.code}`}
+                                        decrementAriaLabel={`Giảm cap ${mem.name}`}
+                                        incrementAriaLabel={`Tăng cap ${mem.name}`}
                                         onCommit={(nextVal) => onCellChange(offer.id, mem.id, nextVal)}
+                                        onStep={
+                                          onCellStep
+                                            ? (delta) => onCellStep(offer.id, mem.id, delta)
+                                            : null
+                                        }
                                       />
-                                      <button
-                                        type="button"
-                                        aria-label={`Tăng cap ${mem.name}`}
-                                        onClick={() => onCellChange(offer.id, mem.id, cellVal + 1)}
-                                        className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
-                                      >
-                                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                                      </button>
                                       <button
                                         type="button"
                                         onClick={() => onToggleLockCell && onToggleLockCell(offer.id, mem.id)}
@@ -1234,30 +1231,22 @@ export default function DistributionView({
 
                                   {canEdit ? (
                                     <div className="flex items-center gap-1 shrink-0">
-                                      <button
-                                        type="button"
-                                        aria-label={`Giảm cap ${offer.code}`}
-                                        onClick={() => onCellChange(offer.id, mem.id, Math.max(0, cellVal - 1))}
-                                        className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
-                                      >
-                                        <Minus className="w-3.5 h-3.5" aria-hidden="true" />
-                                      </button>
                                       <CapMatrixCellInput
                                         compact
+                                        showStepper
                                         min={0}
                                         max={999}
                                         value={cellVal}
                                         ariaLabel={`cap của ${mem.name} cho offer ${offer.code}`}
+                                        decrementAriaLabel={`Giảm cap ${offer.code}`}
+                                        incrementAriaLabel={`Tăng cap ${offer.code}`}
                                         onCommit={(nextVal) => onCellChange(offer.id, mem.id, nextVal)}
+                                        onStep={
+                                          onCellStep
+                                            ? (delta) => onCellStep(offer.id, mem.id, delta)
+                                            : null
+                                        }
                                       />
-                                      <button
-                                        type="button"
-                                        aria-label={`Tăng cap ${offer.code}`}
-                                        onClick={() => onCellChange(offer.id, mem.id, cellVal + 1)}
-                                        className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
-                                      >
-                                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                                      </button>
                                       <button
                                         type="button"
                                         onClick={() => onToggleLockCell && onToggleLockCell(offer.id, mem.id)}

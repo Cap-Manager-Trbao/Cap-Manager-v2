@@ -238,6 +238,8 @@ export default function App() {
   const pendingCompletionEditsRef = useRef(new Map());
   const pendingCellFlushRef = useRef(null);
   const lastKnownUpdatedAtByGroupRef = useRef(new Map());
+  const lastObservedFirestoreTsByGroupRef = useRef(new Map());
+  const recentWriteGuardByGroupRef = useRef(new Map());
   const cellUndoBurstRef = useRef({ key: '', atMs: 0 });
   const [isPublishingDistribution, setIsPublishingDistribution] = useState(false);
   const [deliveredMatrixHashes, setDeliveredMatrixHashes] = useState({});
@@ -329,7 +331,24 @@ export default function App() {
               pendingIds.add(pendingCellFlushRef.current.groupId);
             }
             const pendingCompIds = getPendingIdsSet(pendingCompletionEditsRef);
+            const nowGuardMs = Date.now();
             for (const sg of syncedGroups) {
+              if (sg.updatedAtMs) {
+                const prevObs = lastObservedFirestoreTsByGroupRef.current.get(sg.id) || 0;
+                if (sg.updatedAtMs >= prevObs) {
+                  lastObservedFirestoreTsByGroupRef.current.set(sg.id, sg.updatedAtMs);
+                }
+              }
+              const guard = recentWriteGuardByGroupRef.current.get(sg.id);
+              if (guard) {
+                if (sg.updatedAtMs && sg.updatedAtMs > guard.prePatchFirestoreTs) {
+                  recentWriteGuardByGroupRef.current.delete(sg.id);
+                } else if (nowGuardMs - guard.patchDoneAtMs < 3000) {
+                  pendingIds.add(sg.id);
+                } else {
+                  recentWriteGuardByGroupRef.current.delete(sg.id);
+                }
+              }
               if (!pendingIds.has(sg.id) && sg.updatedAtMs) {
                 const prevTs = lastKnownUpdatedAtByGroupRef.current.get(sg.id) || 0;
                 if (sg.updatedAtMs >= prevTs) {
@@ -830,6 +849,8 @@ export default function App() {
         forceOverwrite: true,
       };
 
+      const prePatchFirestoreTs =
+        lastObservedFirestoreTsByGroupRef.current.get(targetId) || 0;
       commitGroupsState((prev) =>
         prev.map((g) => (g.id === targetId ? nextGroup : g))
       );
@@ -847,6 +868,10 @@ export default function App() {
         }
         return false;
       }
+      recentWriteGuardByGroupRef.current.set(targetId, {
+        prePatchFirestoreTs,
+        patchDoneAtMs: Date.now(),
+      });
       if (res.updatedAtMs) {
         lastKnownUpdatedAtByGroupRef.current.set(targetId, res.updatedAtMs);
       }
@@ -2128,12 +2153,35 @@ export default function App() {
     messageApi.success('Đã chuyển sang phương án phân chia được chọn.');
   };
 
-  const handleCellChange = (campaignId, memberId, value) => {
-    if (!requireLeaderPermission()) return;
+  const applyCellMutation = (campaignId, memberId, resolveNextValue) => {
+    if (!requireLeaderPermission()) return null;
     const targetGroupId = activeGroup?.id;
-    if (!targetGroupId) return;
+    if (!targetGroupId) return null;
     const targetDate = distributionDate || getTodayDateString();
-    const cleanVal = Math.max(0, Math.min(10000, Math.floor(Number(value) || 0)));
+    const todayStr = getTodayDateString();
+
+    const liveGroup = groupsRef.current.find((g) => g.id === targetGroupId) || activeGroup;
+    if (!liveGroup) return null;
+
+    const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
+    const liveMembers = liveGroup.members || [];
+    const liveDateState = resolveDateDistributionState({
+      dateStr: targetDate,
+      todayStr,
+      dailyDrafts: liveGroup.dailyDrafts || {},
+      history,
+      masterCampaigns: liveMaster,
+      members: liveMembers,
+      legacyMatrix: liveGroup.matrix,
+    });
+    const prevVal = Number(liveDateState.matrix?.[campaignId]?.[memberId] ?? 0) || 0;
+    const cleanVal = Math.max(
+      0,
+      Math.min(10000, Math.floor(Number(resolveNextValue(prevVal)) || 0))
+    );
+    if (cleanVal === prevVal) {
+      return prevVal;
+    }
 
     const burstKey = `${targetGroupId}:${targetDate}`;
     const nowMs = Date.now();
@@ -2144,9 +2192,9 @@ export default function App() {
       pushUndoSnapshot(targetGroupId, {
         label: 'Sửa ô cap thủ công',
         date: targetDate,
-        campaigns,
-        matrix,
-        members,
+        campaigns: liveDateState.campaigns,
+        matrix: liveDateState.matrix,
+        members: liveMembers,
       });
     }
     cellUndoBurstRef.current = { key: burstKey, atMs: nowMs };
@@ -2159,7 +2207,7 @@ export default function App() {
         const gMembers = g.members || [];
         const gDateState = resolveDateDistributionState({
           dateStr: targetDate,
-          todayStr: getTodayDateString(),
+          todayStr,
           dailyDrafts: g.dailyDrafts || {},
           history,
           masterCampaigns: gMaster,
@@ -2185,6 +2233,8 @@ export default function App() {
       const actionPromise = enqueueGroupAction(targetGroupId, async () => {
         const latestGroup = groupsRef.current.find((g) => g.id === targetGroupId);
         if (!latestGroup) return false;
+        const prePatchFirestoreTs =
+          lastObservedFirestoreTsByGroupRef.current.get(targetGroupId) || 0;
         const expectedUpdatedAtMs =
           lastKnownUpdatedAtByGroupRef.current.get(targetGroupId) || latestGroup.updatedAtMs || 0;
         const res = await updateGroupOnServer(targetGroupId, latestGroup, '', {
@@ -2206,6 +2256,10 @@ export default function App() {
           }
           return false;
         }
+        recentWriteGuardByGroupRef.current.set(targetGroupId, {
+          prePatchFirestoreTs,
+          patchDoneAtMs: Date.now(),
+        });
         if (res.updatedAtMs) {
           lastKnownUpdatedAtByGroupRef.current.set(targetGroupId, res.updatedAtMs);
         }
@@ -2224,6 +2278,19 @@ export default function App() {
       timer,
       flush: flushFn,
     };
+
+    return cleanVal;
+  };
+
+  const handleCellChange = (campaignId, memberId, value) => {
+    applyCellMutation(campaignId, memberId, () => value);
+  };
+
+  const handleCellStep = (campaignId, memberId, delta) => {
+    const stepDelta = Math.trunc(Number(delta) || 0);
+    return applyCellMutation(campaignId, memberId, (prevVal) =>
+      Math.max(0, Math.min(999, prevVal + stepDelta))
+    );
   };
 
   const handleUndo = async () => {
@@ -3097,6 +3164,7 @@ export default function App() {
               onAutoDistribute={handleAutoDistribute}
               onSelectAlternative={handleSelectAlternative}
               onCellChange={handleCellChange}
+              onCellStep={handleCellStep}
               onApplyDailyOffers={handleApplyDailyOffers}
               onPublishDistribution={handlePublishDistribution}
               isPublishing={isPublishingDistribution}

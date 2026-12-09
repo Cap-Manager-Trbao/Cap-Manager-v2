@@ -29,3 +29,29 @@ export function parseCommittedCapValue(rawValue, { min = 0, max = 999 } = {}) {
 export function shouldSelectCellOnFocus(displayValue) {
   return String(displayValue ?? '').trim() === '0';
 }
+
+export function computeSteppedCapValue({
+  currentPropValue = 0,
+  rawDraftValue = '',
+  isFocused = false,
+  delta = 0,
+  min = 0,
+  max = 999,
+}) {
+  const safeMin = Math.floor(Number(min) || 0);
+  const safeMax = Math.max(safeMin, Math.floor(Number(max) ?? 999));
+  const clampedProp = Math.max(
+    safeMin,
+    Math.min(safeMax, Math.round(Number(currentPropValue) || 0))
+  );
+  const stepDelta = Math.trunc(Number(delta) || 0);
+  const parsedDraft = parseCommittedCapValue(rawDraftValue, { min: safeMin, max: safeMax });
+  const usedDirtyDraft = Boolean(isFocused && parsedDraft !== clampedProp);
+  const base = usedDirtyDraft ? parsedDraft : clampedProp;
+  const nextValue = Math.max(safeMin, Math.min(safeMax, base + stepDelta));
+  return {
+    nextValue,
+    usedDirtyDraft,
+  };
+}
+

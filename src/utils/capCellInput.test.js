@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeSteppedCapValue,
   parseCommittedCapValue,
   sanitizeCapDigits,
   shouldSelectCellOnFocus,
   toHalfWidthDigits,
-} from './capCellInput';
+} from './capCellInput.js';
 
 test('toHalfWidthDigits converts full-width digits cleanly', () => {
   assert.equal(toHalfWidthDigits('０１２３９'), '01239');
@@ -41,3 +42,55 @@ test('shouldSelectCellOnFocus selects zero values so typing replaces 0 cleanly',
   assert.equal(shouldSelectCellOnFocus('5'), false);
   assert.equal(shouldSelectCellOnFocus(''), false);
 });
+
+test('computeSteppedCapValue respects dirty focused drafts and clamps min/max cleanly', () => {
+  assert.deepEqual(
+    computeSteppedCapValue({
+      currentPropValue: 2,
+      rawDraftValue: '2',
+      isFocused: false,
+      delta: 1,
+      min: 0,
+      max: 999,
+    }),
+    { nextValue: 3, usedDirtyDraft: false }
+  );
+
+  // Focused user typed '10' while prop is still 2 -> clicking -1 gives 9, not 1
+  assert.deepEqual(
+    computeSteppedCapValue({
+      currentPropValue: 2,
+      rawDraftValue: '10',
+      isFocused: true,
+      delta: -1,
+      min: 0,
+      max: 999,
+    }),
+    { nextValue: 9, usedDirtyDraft: true }
+  );
+
+  // Clamped at min=0 and max=999
+  assert.deepEqual(
+    computeSteppedCapValue({
+      currentPropValue: 0,
+      rawDraftValue: '0',
+      isFocused: false,
+      delta: -1,
+      min: 0,
+      max: 999,
+    }),
+    { nextValue: 0, usedDirtyDraft: false }
+  );
+  assert.deepEqual(
+    computeSteppedCapValue({
+      currentPropValue: 999,
+      rawDraftValue: '999',
+      isFocused: false,
+      delta: 1,
+      min: 0,
+      max: 999,
+    }),
+    { nextValue: 999, usedDirtyDraft: false }
+  );
+});
+
