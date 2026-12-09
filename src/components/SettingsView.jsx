@@ -600,19 +600,6 @@ export default function SettingsView({
             />
           )}
 
-          {canEdit && telegramStatus.botHealth?.checked && !telegramStatus.botHealth.ok && (
-            <Alert
-              type="error"
-              showIcon
-              title="Cảnh báo kết nối Bot Telegram của nhóm"
-              description={
-                <span className="text-xs">
-                  {telegramStatus.botHealth.error || 'Bot không thể truy cập hoặc đã bị xóa khỏi Group Telegram.'}
-                </span>
-              }
-            />
-          )}
-
           {/* Main Telegram Connection & Schedule Card */}
           <section className="cap-card divide-y divide-slate-100 dark:divide-slate-800">
             {/* Row 1: Toggle */}

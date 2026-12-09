@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { ConfigProvider, Modal, Spin, message, theme as antdThemeConfig } from 'antd';
+import { ConfigProvider, Spin, message, theme as antdThemeConfig } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import dayjs from 'dayjs';
 import 'dayjs/locale/vi';
@@ -239,7 +239,6 @@ export default function App() {
   const pendingCellFlushRef = useRef(null);
   const lastKnownUpdatedAtByGroupRef = useRef(new Map());
   const cellUndoBurstRef = useRef({ key: '', atMs: 0 });
-  const conflictPromptActiveRef = useRef(false);
   const [isPublishingDistribution, setIsPublishingDistribution] = useState(false);
   const [deliveredMatrixHashes, setDeliveredMatrixHashes] = useState({});
   const {
@@ -813,33 +812,6 @@ export default function App() {
     };
   }, []);
 
-  const showVersionConflictModal = (targetId, latestMs, onForceOverwrite) => {
-    if (conflictPromptActiveRef.current) return;
-    conflictPromptActiveRef.current = true;
-    Modal.confirm({
-      title: 'Phát hiện thay đổi từ thiết bị hoặc tab khác',
-      content:
-        'Dữ liệu nhóm vừa được chỉnh sửa ở nơi khác trước khi bạn lưu. Bạn muốn giữ bản mới nhất từ máy chủ hay ghi đè bằng bản đang chỉnh?',
-      okText: 'Vẫn ghi đè bản của tôi',
-      cancelText: 'Tải bản mới nhất',
-      centered: true,
-      onOk: async () => {
-        conflictPromptActiveRef.current = false;
-        if (latestMs) {
-          lastKnownUpdatedAtByGroupRef.current.set(targetId, latestMs);
-        }
-        await onForceOverwrite();
-      },
-      onCancel: () => {
-        conflictPromptActiveRef.current = false;
-        if (latestMs) {
-          lastKnownUpdatedAtByGroupRef.current.set(targetId, latestMs);
-        }
-        messageApi.info('Đã tải lại dữ liệu mới nhất từ máy chủ.');
-      },
-    });
-  };
-
   const updateActiveGroup = async (updater, newPassword = '', options = {}) => {
     const targetId = activeGroup?.id;
     if (!targetId) return false;
@@ -854,9 +826,8 @@ export default function App() {
       const requestOptions = {
         ...options,
         expectedUpdatedAtMs,
-        enforceConflictCheck: options.forceOverwrite
-          ? false
-          : options.enforceConflictCheck !== false,
+        enforceConflictCheck: false,
+        forceOverwrite: true,
       };
 
       commitGroupsState((prev) =>
@@ -869,10 +840,6 @@ export default function App() {
         );
         if (res.status === 401) {
           promptLeaderReauthOn401(currentGroup);
-        } else if (res.status === 409 && res.code === 'VERSION_CONFLICT') {
-          showVersionConflictModal(targetId, res.latestUpdatedAtMs, () =>
-            updateActiveGroup(updater, newPassword, { ...options, forceOverwrite: true })
-          );
         } else {
           messageApi.error(
             res.error || 'Không thể đồng bộ thay đổi lên máy chủ. Vui lòng thử lại.'
@@ -2220,27 +2187,18 @@ export default function App() {
         if (!latestGroup) return false;
         const expectedUpdatedAtMs =
           lastKnownUpdatedAtByGroupRef.current.get(targetGroupId) || latestGroup.updatedAtMs || 0;
-        const sendCellPatch = async (forceOverwrite = false) =>
-          updateGroupOnServer(targetGroupId, latestGroup, '', {
-            preserveLatestMembers: true,
-            expectedUpdatedAtMs,
-            enforceConflictCheck: !forceOverwrite,
-            forceOverwrite,
-            auditAction: 'manual_matrix_edit',
-            auditSummary: `Chỉnh sửa tay số cap ngày ${formatIsoToDdMmYyyy(targetDate)}`,
-            auditDate: targetDate,
-          });
-        const res = await sendCellPatch(false);
+        const res = await updateGroupOnServer(targetGroupId, latestGroup, '', {
+          preserveLatestMembers: true,
+          expectedUpdatedAtMs,
+          enforceConflictCheck: false,
+          forceOverwrite: true,
+          auditAction: 'manual_matrix_edit',
+          auditSummary: `Chỉnh sửa tay số cap ngày ${formatIsoToDdMmYyyy(targetDate)}`,
+          auditDate: targetDate,
+        });
         if (!res.ok) {
           if (res.status === 401) {
             promptLeaderReauthOn401(latestGroup);
-          } else if (res.status === 409 && res.code === 'VERSION_CONFLICT') {
-            showVersionConflictModal(targetGroupId, res.latestUpdatedAtMs, async () => {
-              const forced = await sendCellPatch(true);
-              if (forced.ok && forced.updatedAtMs) {
-                lastKnownUpdatedAtByGroupRef.current.set(targetGroupId, forced.updatedAtMs);
-              }
-            });
           } else {
             messageApi.error(
               res.error || 'Không thể đồng bộ thay đổi lên máy chủ. Vui lòng thử lại.'

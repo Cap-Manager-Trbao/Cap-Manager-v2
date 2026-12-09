@@ -1,9 +1,12 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import dns from 'node:dns';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+
+dns.setDefaultResultOrder('ipv4first');
 import express from 'express';
 import type { Request, Response } from 'express';
 import { initializeApp } from 'firebase/app';
@@ -553,56 +556,73 @@ async function checkGroupTelegramBotHealth(
     return resHealth;
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5_000);
-  try {
-    const meRes = await fetch(`https://api.telegram.org/bot${encodeURIComponent(botCfg.token)}/getMe`, {
-      signal: controller.signal,
-    });
-    const meData = (await meRes.json().catch(() => ({}))) as { ok?: boolean; description?: string };
-    if (!meRes.ok || !meData?.ok) {
+  const fetchHealthOnce = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const meRes = await fetch(`https://api.telegram.org/bot${encodeURIComponent(botCfg.token)}/getMe`, {
+        signal: controller.signal,
+      });
+      const meData = (await meRes.json().catch(() => ({}))) as { ok?: boolean; description?: string };
+      if (!meRes.ok || !meData?.ok) {
+        const resHealth = {
+          checked: true,
+          ok: false,
+          chatAccessible: false,
+          error: meData?.description || 'Bot Token bị thu hồi hoặc không hợp lệ.',
+        };
+        botHealthCache.set(cacheKey, { fetchedAtMs: nowMs, health: resHealth });
+        return resHealth;
+      }
+
+      let chatAccessible = true;
+      let chatError = '';
+      if (cleanChatId) {
+        const chatRes = await fetch(
+          `https://api.telegram.org/bot${encodeURIComponent(botCfg.token)}/getChat?chat_id=${encodeURIComponent(cleanChatId)}`,
+          { signal: controller.signal }
+        );
+        const chatData = (await chatRes.json().catch(() => ({}))) as { ok?: boolean; description?: string };
+        if (!chatRes.ok || !chatData?.ok) {
+          chatAccessible = false;
+          chatError = chatData?.description || 'Bot chưa vào nhóm hoặc không có quyền truy cập Chat ID này.';
+        }
+      }
+
       const resHealth = {
         checked: true,
-        ok: false,
-        chatAccessible: false,
-        error: meData?.description || 'Bot Token bị thu hồi hoặc không hợp lệ.',
+        ok: chatAccessible,
+        chatAccessible,
+        error: chatError,
       };
       botHealthCache.set(cacheKey, { fetchedAtMs: nowMs, health: resHealth });
       return resHealth;
+    } finally {
+      clearTimeout(timer);
     }
+  };
 
-    let chatAccessible = true;
-    let chatError = '';
-    if (cleanChatId) {
-      const chatRes = await fetch(
-        `https://api.telegram.org/bot${encodeURIComponent(botCfg.token)}/getChat?chat_id=${encodeURIComponent(cleanChatId)}`,
-        { signal: controller.signal }
-      );
-      const chatData = (await chatRes.json().catch(() => ({}))) as { ok?: boolean; description?: string };
-      if (!chatRes.ok || !chatData?.ok) {
-        chatAccessible = false;
-        chatError = chatData?.description || 'Bot chưa vào nhóm hoặc không có quyền truy cập Chat ID này.';
-      }
+  try {
+    return await fetchHealthOnce();
+  } catch (firstErr) {
+    try {
+      await new Promise((r) => setTimeout(r, 400));
+      return await fetchHealthOnce();
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : firstErr instanceof Error ? firstErr.message : '';
+      const lowerMsg = rawMsg.toLowerCase();
+      const friendlyMsg = lowerMsg.includes('abort')
+        ? 'Kiểm tra Telegram API quá thời gian chờ.'
+        : lowerMsg.includes('fetch failed') || lowerMsg.includes('network') || lowerMsg.includes('econn')
+          ? 'Không kết nối được tới Telegram API.'
+          : rawMsg || 'Không kết nối được Telegram API.';
+      return {
+        checked: true,
+        ok: false,
+        chatAccessible: false,
+        error: friendlyMsg,
+      };
     }
-
-    const resHealth = {
-      checked: true,
-      ok: chatAccessible,
-      chatAccessible,
-      error: chatError,
-    };
-    botHealthCache.set(cacheKey, { fetchedAtMs: nowMs, health: resHealth });
-    return resHealth;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Không kết nối được Telegram API.';
-    return {
-      checked: true,
-      ok: false,
-      chatAccessible: false,
-      error: msg.includes('abort') ? 'Kiểm tra Telegram API quá thời gian chờ.' : msg,
-    };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -2454,8 +2474,8 @@ async function startServer(): Promise<void> {
       const credRef = doc(db, 'groupCredentials', targetGroupId);
       const clientTabId = String(options.clientTabId || '').trim().slice(0, 64);
       const expectedUpdatedAtMs = Number(options.expectedUpdatedAtMs) || 0;
-      const enforceConflictCheck = Boolean(options.enforceConflictCheck);
-      const forceOverwrite = Boolean(options.forceOverwrite);
+      const enforceConflictCheck = false;
+      const forceOverwrite = true;
 
       await runTransaction(db, async (tx) => {
         const latestSnap = await tx.get(groupRef);
