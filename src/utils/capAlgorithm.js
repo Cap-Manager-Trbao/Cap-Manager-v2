@@ -482,6 +482,59 @@ export function isMemberAvailableForCapCycle(member, distributionDate = null) {
 }
 
 /**
+ * Reorder members so active members available for the CAP cycle appear first
+ * (preserving their relative order), followed by resting / off-cycle / inactive
+ * members at the end. Within resting members, anyone with manual cap > 0
+ * appears before 0-cap resting members, and permanently paused (`active === false`)
+ * members appear last.
+ */
+export function sortMembersWorkingFirst(members = [], distributionDate = null, matrix = null) {
+  if (!Array.isArray(members) || members.length <= 1) {
+    return Array.isArray(members) ? [...members] : [];
+  }
+
+  const memberHasMatrixCap = (memberId) => {
+    if (!matrix || typeof matrix !== 'object') return false;
+    for (const offerCells of Object.values(matrix)) {
+      if (
+        offerCells &&
+        typeof offerCells === 'object' &&
+        Number(offerCells[memberId] ?? 0) > 0
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const working = [];
+  const restingWithCap = [];
+  const restingZero = [];
+  const inactiveWithCap = [];
+  const inactiveZero = [];
+
+  for (const mem of members) {
+    if (!mem) continue;
+    const isActive = mem.active !== false;
+    const isAvailable = isActive && isMemberAvailableForCapCycle(mem, distributionDate);
+    if (isAvailable) {
+      working.push(mem);
+      continue;
+    }
+    const hasCap = memberHasMatrixCap(mem.id);
+    if (isActive) {
+      if (hasCap) restingWithCap.push(mem);
+      else restingZero.push(mem);
+    } else {
+      if (hasCap) inactiveWithCap.push(mem);
+      else inactiveZero.push(mem);
+    }
+  }
+
+  return [...working, ...restingWithCap, ...restingZero, ...inactiveWithCap, ...inactiveZero];
+}
+
+/**
  * Determine which active, shift-available members are eligible for a given offer.
  */
 export function getEligibleMembersForCampaign(

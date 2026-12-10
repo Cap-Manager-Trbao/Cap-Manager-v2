@@ -12,7 +12,7 @@ import {
   Search,
 } from 'lucide-react';
 import SafeSelect from './SafeSelect.jsx';
-import { computeDistributionStats, sortOffersByPointsDesc } from '../utils/capAlgorithm.js';
+import { computeDistributionStats, sortMembersWorkingFirst, sortOffersByPointsDesc } from '../utils/capAlgorithm.js';
 import { countWorkingMembersForRecord } from '../utils/historyHelpers.js';
 import { formatGroupDistributionSummaryText } from '../utils/shareText.js';
 import { formatIsoToDdMmYyyy, formatVietnamTimeHHMM } from '../utils/storage.js';
@@ -112,6 +112,18 @@ export default function HistoryView({
     [inspectRecord]
   );
 
+  const orderedInspectMembers = useMemo(
+    () =>
+      inspectRecord
+        ? sortMembersWorkingFirst(
+            inspectRecord.members || [],
+            inspectRecord.date,
+            inspectRecord.matrix || {}
+          )
+        : [],
+    [inspectRecord]
+  );
+
   const handleCopyInspectSummary = async () => {
     if (!inspectRecord || !inspectStats) return;
     const text = formatGroupDistributionSummaryText({
@@ -139,7 +151,7 @@ export default function HistoryView({
       const res = exportDistributionToExcel({
         matrix: record.matrix,
         campaigns: record.campaigns,
-        members: record.members,
+        members: sortMembersWorkingFirst(record.members || [], record.date, record.matrix || {}),
         dateLabel: formattedDate,
         fileName: `Cap_Manager_${formattedDate.replace(/\//g, '-')}.xlsx`,
       });
@@ -682,7 +694,7 @@ export default function HistoryView({
                     );
                   })
                 ) : (
-                  (inspectRecord.members || []).map((m) => {
+                  orderedInspectMembers.map((m) => {
                     const mStat = inspectStats?.memberTotalsMap?.[m.id];
                     const memberOffers = sortedInspectCampaigns
                       .map((camp) => ({
@@ -771,7 +783,7 @@ export default function HistoryView({
                     width: 92,
                     render: (v) => <span className="font-tabular whitespace-nowrap">{v} point</span>,
                   },
-                  ...(inspectRecord.members || []).map((m) => ({
+                  ...orderedInspectMembers.map((m) => ({
                     title: m.name,
                     key: m.id,
                     align: 'center',
@@ -803,7 +815,7 @@ export default function HistoryView({
                         <Table.Summary.Cell index={3} align="right" className="text-slate-400 dark:text-slate-500">
                           -
                         </Table.Summary.Cell>
-                        {(inspectRecord.members || []).map((m, idx) => {
+                        {orderedInspectMembers.map((m, idx) => {
                           const mStat = inspectStats.memberTotalsMap[m.id];
                           return (
                             <Table.Summary.Cell
@@ -831,7 +843,7 @@ export default function HistoryView({
                         <Table.Summary.Cell index={3} align="right" className="text-slate-400 dark:text-slate-500">
                           -
                         </Table.Summary.Cell>
-                        {(inspectRecord.members || []).map((m, idx) => {
+                        {orderedInspectMembers.map((m, idx) => {
                           const mStat = inspectStats.memberTotalsMap[m.id];
                           return (
                             <Table.Summary.Cell

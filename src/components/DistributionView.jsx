@@ -44,6 +44,7 @@ import {
   isOfferShiftRestricted,
   isMemberAvailableForCapCycle,
   isMemberEligibleForOfferByShift,
+  sortMembersWorkingFirst,
   sortOffersByPointsDesc,
 } from '../utils/capAlgorithm.js';
 import {
@@ -142,6 +143,11 @@ export default function DistributionView({
   const nextDate = addDaysToIso(targetDate, 1);
   const todayLabel = formatCalendarDateHeader(targetDate).shortDate;
   const nextDayLabel = formatCalendarDateHeader(nextDate).shortDate;
+
+  const orderedMembers = useMemo(
+    () => sortMembersWorkingFirst(members, targetDate, matrix),
+    [members, targetDate, matrix]
+  );
 
   const shiftConflicts = useMemo(
     () =>
@@ -399,7 +405,7 @@ export default function DistributionView({
           </span>
         ),
       },
-      ...members.map((mem) => {
+      ...orderedMembers.map((mem) => {
         const shiftMeta = memberShiftMap.get(mem.id) || {
           eff: getMemberEffectiveShiftsForDay(mem, targetDate),
           hasNextCa1: false,
@@ -539,7 +545,7 @@ export default function DistributionView({
     ],
     [
       validationByCampId,
-      members,
+      orderedMembers,
       memberShiftMap,
       targetDate,
       todayLabel,
@@ -977,7 +983,7 @@ export default function DistributionView({
                   const eligMeta = offerEligibilityMap.get(offer.id);
                   const isExpanded = expandedMobileKeys[`offer-${offer.id}`] ?? true;
 
-                  const visibleMembers = members.filter((mem) => {
+                  const visibleMembers = orderedMembers.filter((mem) => {
                     const cellVal = matrix[offer.id]?.[mem.id] ?? 0;
                     const isLocked = Boolean(lockedCells?.[offer.id]?.[mem.id]);
                     const isBaseEligible =
@@ -1124,7 +1130,7 @@ export default function DistributionView({
               </div>
             ) : (
               <div className="flex flex-col gap-2.5">
-                {members.map((mem) => {
+                {orderedMembers.map((mem) => {
                   const mStat = stats.memberTotalsMap[mem.id] || { totalCap: 0, totalPoints: 0 };
                   const shiftMeta = memberShiftMap.get(mem.id);
                   const isExpanded = Boolean(expandedMobileKeys[`mem-${mem.id}`]);
@@ -1271,7 +1277,7 @@ export default function DistributionView({
             pagination={false}
             size="small"
             bordered
-            scroll={{ x: Math.max(990, 600 + members.length * 112) }}
+            scroll={{ x: Math.max(990, 600 + orderedMembers.length * 112) }}
             locale={{
               emptyText:
                 'Chưa có offer nào được chọn cho ngày này. Bấm "Chọn offer ngày này" hoặc bật offer bên Quản lý offer.',
@@ -1294,7 +1300,7 @@ export default function DistributionView({
                   <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500 dark:text-slate-400">
                     -
                   </Table.Summary.Cell>
-                  {members.map((mem, idx) => {
+                  {orderedMembers.map((mem, idx) => {
                     const mStat = stats.memberTotalsMap[mem.id];
                     return (
                       <Table.Summary.Cell key={mem.id} index={5 + idx} align="center" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
@@ -1316,7 +1322,7 @@ export default function DistributionView({
                   <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500 dark:text-slate-400">
                     -
                   </Table.Summary.Cell>
-                  {members.map((mem, idx) => {
+                  {orderedMembers.map((mem, idx) => {
                     const mStat = stats.memberTotalsMap[mem.id];
                     return (
                       <Table.Summary.Cell key={mem.id} index={5 + idx} align="center" className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">

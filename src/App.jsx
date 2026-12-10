@@ -29,6 +29,7 @@ import {
   createEmptyMatrix,
   getActiveOffers,
   normalizeMatrix,
+  sortMembersWorkingFirst,
   sortOffersByPointsDesc,
 } from './utils/capAlgorithm.js';
 import {
@@ -2427,7 +2428,7 @@ export default function App() {
     const res = exportDistributionToExcel({
       matrix: record.matrix || {},
       campaigns: sortOffersByPointsDesc(record.campaigns || []),
-      members: record.members || [],
+      members: sortMembersWorkingFirst(record.members || [], targetDate, record.matrix || {}),
       dateLabel: formattedDate,
       fileName: `Cap_Manager_${activeGroup?.name?.replace(/\s+/g, '_')}_${formattedDate.replace(/\//g, '-')}.xlsx`,
     });
@@ -2450,7 +2451,7 @@ export default function App() {
     const res = exportDistributionToExcel({
       matrix,
       campaigns,
-      members,
+      members: sortMembersWorkingFirst(members, targetDate, matrix),
       dateLabel: formattedDate,
       fileName: `CAP_Manager_${activeGroup?.name?.replace(/\s+/g, '_')}_${formattedDate.replace(/\//g, '-')}.xlsx`,
     });

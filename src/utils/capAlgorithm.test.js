@@ -20,6 +20,7 @@ import {
   isMemberEligibleForOfferByShift,
   parseCapHour,
   getShiftAffinity,
+  sortMembersWorkingFirst,
   sortOffersByPointsDesc,
 } from './capAlgorithm.js';
 import { addDaysToIso, getTodayDateString } from './storage.js';
@@ -1047,6 +1048,42 @@ test('computeDistributionStats ranks maxPointsMember by highest points and break
   assert.equal(splitStats.maxPointsMember.name, 'Uyên');
   assert.equal(splitStats.maxCapMember.name, 'Hoài');
 });
+
+test('sortMembersWorkingFirst keeps working members in order and moves resting/inactive members to the end', () => {
+  const dateStr = '2026-12-10';
+  const nextStr = '2026-12-11';
+  const members = [
+    { id: 'm1', name: 'Trung Bảo', active: true, shiftSchedule: { [dateStr]: ['ca1', 'ca2', 'ca3'], [nextStr]: ['ca2', 'ca3'] } },
+    { id: 'm2', name: 'Hiếu', active: true, shiftSchedule: { [dateStr]: [], [nextStr]: ['ca2', 'ca3'] } },
+    { id: 'm3', name: 'Chi Hon', active: false, shiftSchedule: { [dateStr]: ['ca2'], [nextStr]: ['ca1'] } },
+    { id: 'm4', name: 'Huy Bảo', active: true, shiftSchedule: { [dateStr]: ['ca2'], [nextStr]: [] } },
+    { id: 'm5', name: 'Tâm', active: true, shiftSchedule: { [dateStr]: ['ca1'], [nextStr]: [] } },
+    { id: 'm6', name: 'Long', active: true, shiftSchedule: { [dateStr]: [], [nextStr]: ['ca1'] } },
+  ];
+  const originalIds = members.map((m) => m.id);
+
+  // Without matrix cap overrides: working [m1, m4, m6] -> resting active [m2, m5] -> inactive [m3]
+  const sorted = sortMembersWorkingFirst(members, dateStr);
+  assert.deepEqual(
+    sorted.map((m) => m.name),
+    ['Trung Bảo', 'Huy Bảo', 'Long', 'Hiếu', 'Tâm', 'Chi Hon']
+  );
+  // Original array must not be mutated
+  assert.deepEqual(
+    members.map((m) => m.id),
+    originalIds
+  );
+
+  // If resting member Tâm (m5) has manual overtime cap > 0, Tâm appears before 0-cap resting Hiếu (m2)
+  const sortedWithMatrix = sortMembersWorkingFirst(members, dateStr, {
+    offer1: { m5: 2, m2: 0 },
+  });
+  assert.deepEqual(
+    sortedWithMatrix.map((m) => m.name),
+    ['Trung Bảo', 'Huy Bảo', 'Long', 'Tâm', 'Hiếu', 'Chi Hon']
+  );
+});
+
 
 
 

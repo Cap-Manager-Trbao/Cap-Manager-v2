@@ -1,6 +1,7 @@
 import {
   getMemberEffectiveShiftsForDay,
   isMemberAvailableForCapCycle,
+  sortMembersWorkingFirst,
 } from './capAlgorithm.js';
 import { addDaysToIso, getTodayDateString } from './storage.js';
 import { formatShortDateVi } from './telegramMessages.js';
@@ -74,7 +75,14 @@ export function computeCapTableImageLayout({
   matrix = {},
   stats = {},
 }) {
-  const validMembers = (Array.isArray(members) ? members : []).filter((m) => m && m.id);
+  const hasValidDate =
+    typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim());
+  const effDate = hasValidDate ? dateStr.trim() : getTodayDateString();
+  const validMembers = sortMembersWorkingFirst(
+    (Array.isArray(members) ? members : []).filter((m) => m && m.id),
+    effDate,
+    matrix
+  );
   const activeCampaigns = (Array.isArray(campaigns) ? campaigns : []).filter(
     (c) => c && c.id && !c.hidden
   );

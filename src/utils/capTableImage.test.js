@@ -146,3 +146,35 @@ test('computeCapTableImageLayout accurately reflects CAP-cycle shifts across tod
   assert.equal(layout.memberHeaders[3].shiftTag, 'Nghỉ');
 });
 
+test('computeCapTableImageLayout moves resting and inactive members to the rightmost columns', () => {
+  const members = [
+    { id: 'm1', name: 'Trung Bảo', active: true, shiftSchedule: { '2026-12-10': ['ca2'], '2026-12-11': ['ca2'] } },
+    { id: 'm2', name: 'Hiếu', active: true, shiftSchedule: { '2026-12-10': [], '2026-12-11': ['ca2', 'ca3'] } },
+    { id: 'm3', name: 'Chi Hon', active: false, shiftSchedule: { '2026-12-10': [], '2026-12-11': [] } },
+    { id: 'm4', name: 'Long', active: true, shiftSchedule: { '2026-12-10': ['ca1', 'ca2'], '2026-12-11': ['ca1'] } },
+  ];
+  const campaigns = [
+    { id: 'c1', name: '1769 - Diabetes', capHour: '10h', totalCap: 4, pointsPerCap: 35 },
+  ];
+  const matrix = {
+    c1: { m1: 2, m2: 0, m3: 0, m4: 2 },
+  };
+
+  const layout = computeCapTableImageLayout({
+    groupName: 'Nhóm 1',
+    dateStr: '2026-12-10',
+    members,
+    campaigns,
+    matrix,
+    stats: { assignedTotalCap: 4, assignedTotalPoints: 140 },
+  });
+
+  assert.deepEqual(
+    layout.memberHeaders.map((mh) => mh.name),
+    ['Trung Bảo', 'Long', 'Hiếu', 'Chi Hon']
+  );
+  assert.deepEqual(layout.memberTotals, [2, 2, 0, 0]);
+  assert.deepEqual(layout.rows[0].values, [2, 2, 0, 0]);
+});
+
+

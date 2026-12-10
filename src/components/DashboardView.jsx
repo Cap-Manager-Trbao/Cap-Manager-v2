@@ -28,6 +28,7 @@ import {
   isMemberAvailableForCapCycle,
   normalizeMatrix,
   parseCapHour,
+  sortMembersWorkingFirst,
   sortOffersByPointsDesc,
 } from '../utils/capAlgorithm.js';
 import { getSavedDistributionForDate } from '../utils/dashboardSchedule.js';
@@ -133,6 +134,11 @@ export default function DashboardView({
   const recordStats = useMemo(
     () => computeDistributionStats(recordMatrix, sortedOffers, recordMembers, selectedDate),
     [recordMatrix, sortedOffers, recordMembers, selectedDate]
+  );
+
+  const orderedMembers = useMemo(
+    () => sortMembersWorkingFirst(recordMembers, selectedDate, recordMatrix),
+    [recordMembers, selectedDate, recordMatrix]
   );
 
   // Clear stale focus when switching groups or dates
@@ -433,7 +439,7 @@ export default function DashboardView({
         </span>
       ),
     },
-    ...recordMembers.map((mem) => {
+    ...orderedMembers.map((mem) => {
       const eff = getMemberEffectiveShiftsForDay(mem, selectedDate);
       const hasNextCa1 = eff.nextDayShifts.includes('ca1');
       const isAvailable = isMemberAvailableForCapCycle(mem, selectedDate);
@@ -539,7 +545,7 @@ export default function DashboardView({
   [
     focusedMember,
     recordMatrix,
-    recordMembers,
+    orderedMembers,
     selectedDate,
     dateCompletions,
     onToggleCompletion,
@@ -789,8 +795,10 @@ export default function DashboardView({
                   >
                     Tất cả
                   </button>
-                  {recordMembers.map((mem) => {
+                  {orderedMembers.map((mem) => {
                     const isActive = focusedMember?.id === mem.id;
+                    const isResting =
+                      mem.active === false || !isMemberAvailableForCapCycle(mem, selectedDate);
                     return (
                       <button
                         key={mem.id}
@@ -800,7 +808,9 @@ export default function DashboardView({
                         className={`px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                           isActive
                             ? 'bg-[#2563EB] text-white shadow-sm'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-700/70'
+                            : isResting
+                              ? 'text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-slate-700/70'
+                              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-700/70'
                         }`}
                       >
                         {mem.name}
@@ -931,7 +941,7 @@ export default function DashboardView({
                         ? Boolean(dateCompletions?.[offer.id]?.[focusedMember.id])
                         : false;
                       const assignedMembers = !focusedMember
-                        ? recordMembers
+                        ? orderedMembers
                             .map((m) => ({
                               id: m.id,
                               name: m.name,
@@ -1033,7 +1043,7 @@ export default function DashboardView({
             pagination={false}
             size="small"
             bordered
-            scroll={{ x: Math.max(940, 561 + recordMembers.length * 108) }}
+            scroll={{ x: Math.max(940, 561 + orderedMembers.length * 108) }}
             rowClassName={(camp) => {
               if (!focusedMember) return '';
               const myCap = recordMatrix[camp.id]?.[focusedMember.id] ?? 0;
@@ -1060,7 +1070,7 @@ export default function DashboardView({
                   <Table.Summary.Cell index={4} align="right" className="text-slate-400 dark:text-slate-500">
                     -
                   </Table.Summary.Cell>
-                  {recordMembers.map((mem, idx) => {
+                  {orderedMembers.map((mem, idx) => {
                     const mStat = recordStats.memberTotalsMap[mem.id];
                     const isFocused = focusedMember?.id === mem.id;
                     const isDimmed = Boolean(focusedMember) && !isFocused;
@@ -1095,7 +1105,7 @@ export default function DashboardView({
                   <Table.Summary.Cell index={4} align="right" className="text-slate-400 dark:text-slate-500">
                     -
                   </Table.Summary.Cell>
-                  {recordMembers.map((mem, idx) => {
+                  {orderedMembers.map((mem, idx) => {
                     const mStat = recordStats.memberTotalsMap[mem.id];
                     const isFocused = focusedMember?.id === mem.id;
                     const isDimmed = Boolean(focusedMember) && !isFocused;
