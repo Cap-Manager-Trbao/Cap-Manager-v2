@@ -869,19 +869,51 @@ export function computeDistributionStats(matrix, campaigns, members, distributio
   let minPointsMember = null;
 
   for (const stat of spreadSource) {
-    if (!maxCapMember || stat.totalCap > maxCapMember.totalCap) {
+    if (
+      !maxCapMember ||
+      stat.totalCap > maxCapMember.totalCap ||
+      (stat.totalCap === maxCapMember.totalCap && stat.totalPoints > maxCapMember.totalPoints)
+    ) {
       maxCapMember = stat;
     }
-    if (!minCapMember || stat.totalCap < minCapMember.totalCap) {
+    if (
+      !minCapMember ||
+      stat.totalCap < minCapMember.totalCap ||
+      (stat.totalCap === minCapMember.totalCap && stat.totalPoints < minCapMember.totalPoints)
+    ) {
       minCapMember = stat;
     }
-    if (!maxPointsMember || stat.totalPoints > maxPointsMember.totalPoints) {
+    if (
+      !maxPointsMember ||
+      stat.totalPoints > maxPointsMember.totalPoints ||
+      (stat.totalPoints === maxPointsMember.totalPoints && stat.totalCap > maxPointsMember.totalCap)
+    ) {
       maxPointsMember = stat;
     }
-    if (!minPointsMember || stat.totalPoints < minPointsMember.totalPoints) {
+    if (
+      !minPointsMember ||
+      stat.totalPoints < minPointsMember.totalPoints ||
+      (stat.totalPoints === minPointsMember.totalPoints && stat.totalCap < minPointsMember.totalCap)
+    ) {
       minPointsMember = stat;
     }
   }
+
+  const maxCapMembers = maxCapMember
+    ? spreadSource.filter(
+        (stat) =>
+          stat.totalCap === maxCapMember.totalCap &&
+          stat.totalPoints === maxCapMember.totalPoints
+      )
+    : [];
+
+  const maxPointsMembers = maxPointsMember
+    ? spreadSource.filter(
+        (stat) =>
+          stat.totalPoints === maxPointsMember.totalPoints &&
+          stat.totalCap === maxPointsMember.totalCap
+      )
+    : [];
 
   const capSpread = maxCapMember && minCapMember ? maxCapMember.totalCap - minCapMember.totalCap : 0;
   const pointSpread = maxPointsMember && minPointsMember ? maxPointsMember.totalPoints - minPointsMember.totalPoints : 0;
@@ -911,8 +943,10 @@ export function computeDistributionStats(matrix, campaigns, members, distributio
     pointSpread,
     nonLeaderPointSpread,
     maxCapMember,
+    maxCapMembers,
     minCapMember,
     maxPointsMember,
+    maxPointsMembers,
     minPointsMember,
   };
 }

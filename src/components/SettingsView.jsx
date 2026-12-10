@@ -1313,7 +1313,7 @@ export default function SettingsView({
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                   <Smartphone className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
-                  Cài đặt App điện thoại (PWA — 0đ)
+                  Cài đặt App điện thoại (PWA)
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Cài ra màn hình chính Android / iPhone, mở toàn màn hình và tự cập nhật.

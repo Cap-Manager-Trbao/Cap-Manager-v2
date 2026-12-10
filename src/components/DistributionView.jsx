@@ -684,29 +684,8 @@ export default function DistributionView({
         )}
       </section>
 
-      {/* Validation Status Alert */}
-      {!stats.isAllValid ? (
-        <Alert
-          type="error"
-          showIcon
-          icon={<AlertTriangle className="w-4 h-4" />}
-          title="Cảnh báo sai lệch số lượng cap offer"
-          description={
-            <div className="text-xs sm:text-sm">
-              Các offer sau có tổng cap phân bổ chưa khớp:{' '}
-              {stats.invalidCampaigns
-                .map(
-                  (c) =>
-                    `ID ${c.code} (đã chia ${c.assignedCap}/${c.targetCap}, ${
-                      c.diff > 0 ? `vượt +${c.diff}` : `thiếu ${Math.abs(c.diff)}`
-                    })`
-                )
-                .join('; ')}
-              . Hãy điều chỉnh lại ô hoặc nhấn "Tự động chia cap".
-            </div>
-          }
-        />
-      ) : (
+      {/* Distribution Summary Status */}
+      {stats.isAllValid && (
         <Alert
           type="success"
           showIcon

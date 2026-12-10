@@ -1003,4 +1003,50 @@ test('23h CAP offers exclude members who are OFF today and only work Ca 1 tomorr
   assert.equal(pasted.offers[0].openHour, '20h');
 });
 
+test('computeDistributionStats ranks maxPointsMember by highest points and breaks maxCapMember ties by points', () => {
+  const members = [
+    { id: 'u1', name: 'Uyên', active: true },
+    { id: 'u2', name: 'Hoài', active: true },
+    { id: 'u3', name: 'Long', active: true },
+  ];
+  const campaigns = [
+    { id: 'cHigh', code: '1769', totalCap: 10, pointsPerCap: 35 },
+    { id: 'cLow', code: '1752', totalCap: 89, pointsPerCap: 10 },
+  ];
+
+  // All 3 members have 33 cap, but Long has 472/more points -> Long must win both maxCapMember & maxPointsMember
+  const tiedCapMatrix = {
+    cHigh: { u1: 2, u2: 2, u3: 4 },
+    cLow: { u1: 31, u2: 31, u3: 29 },
+  };
+  const tiedStats = computeDistributionStats(tiedCapMatrix, campaigns, members);
+  assert.equal(tiedStats.maxPointsMember.name, 'Long');
+  assert.equal(tiedStats.maxCapMember.name, 'Long');
+  assert.deepEqual(
+    tiedStats.maxPointsMembers.map((m) => m.name),
+    ['Long']
+  );
+
+  // When two members tie on BOTH points and cap, maxPointsMembers includes both
+  const exactTieMatrix = {
+    cHigh: { u1: 2, u2: 2, u3: 1 },
+    cLow: { u1: 31, u2: 31, u3: 32 },
+  };
+  const exactTieStats = computeDistributionStats(exactTieMatrix, campaigns, members);
+  assert.deepEqual(
+    exactTieStats.maxPointsMembers.map((m) => m.name),
+    ['Uyên', 'Hoài']
+  );
+
+  // When one member has higher points (31 cap, 550 pt) vs another with more cap (35 cap, 350 pt)
+  const pointsVsCapMatrix = {
+    cHigh: { u1: 10, u2: 0, u3: 0 },
+    cLow: { u1: 21, u2: 35, u3: 10 },
+  };
+  const splitStats = computeDistributionStats(pointsVsCapMatrix, campaigns, members);
+  assert.equal(splitStats.maxPointsMember.name, 'Uyên');
+  assert.equal(splitStats.maxCapMember.name, 'Hoài');
+});
+
+
 

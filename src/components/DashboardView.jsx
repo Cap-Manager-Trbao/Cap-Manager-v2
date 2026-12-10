@@ -315,12 +315,30 @@ export default function DashboardView({
       icon: Award,
     },
     {
-      label: 'Nhiều cap nhất',
-      value: savedRecord && recordStats.maxCapMember ? recordStats.maxCapMember.name : '—',
-      sub:
-        savedRecord && recordStats.maxCapMember
-          ? `${recordStats.maxCapMember.totalCap} cap · ${recordStats.maxCapMember.totalPoints.toLocaleString('vi-VN')} point`
-          : 'Nhóm trưởng chưa chia cap',
+      label: 'Nhiều điểm cap nhất',
+      value: (() => {
+        const topList =
+          recordStats.maxPointsMembers && recordStats.maxPointsMembers.length > 0
+            ? recordStats.maxPointsMembers
+            : recordStats.maxPointsMember
+              ? [recordStats.maxPointsMember]
+              : [];
+        const top = topList[0];
+        if (!savedRecord || !top || (top.totalPoints <= 0 && top.totalCap <= 0)) {
+          return '—';
+        }
+        if (topList.length > 2) {
+          return `${topList[0].name}, ${topList[1].name} +${topList.length - 2}`;
+        }
+        return topList.map((m) => m.name).join(', ');
+      })(),
+      sub: (() => {
+        const top = recordStats.maxPointsMember;
+        if (!savedRecord || !top || (top.totalPoints <= 0 && top.totalCap <= 0)) {
+          return 'Nhóm trưởng chưa chia cap';
+        }
+        return `${top.totalPoints.toLocaleString('vi-VN')} point · ${top.totalCap} cap`;
+      })(),
       icon: Target,
     },
   ];
