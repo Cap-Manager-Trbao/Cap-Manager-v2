@@ -89,20 +89,25 @@ const OfferAssignedTotalCell = memo(function OfferAssignedTotalCell({
   const isOk = hasVal && status === 'valid';
 
   return (
-    <div className="font-tabular text-right whitespace-nowrap text-xs">
-      <span
-        className={`font-semibold ${
-          isOk ? 'text-slate-900 dark:text-slate-100' : 'text-red-600 dark:text-red-400'
+    <div className="min-h-[34px] flex flex-col justify-center font-tabular text-right whitespace-nowrap text-xs leading-tight">
+      <div>
+        <span
+          className={`font-semibold ${
+            isOk ? 'text-slate-900 dark:text-slate-100' : 'text-red-600 dark:text-red-400'
+          }`}
+        >
+          {assignedCap}
+        </span>
+        <span className="text-slate-400 dark:text-slate-500"> / {targetCap}</span>
+      </div>
+      <div
+        aria-hidden={isOk || !hasVal}
+        className={`text-[11px] font-medium h-[15px] leading-[15px] ${
+          !isOk && hasVal ? 'text-red-600 dark:text-red-400' : 'invisible select-none'
         }`}
       >
-        {assignedCap}
-      </span>
-      <span className="text-slate-400 dark:text-slate-500"> / {targetCap}</span>
-      {!isOk && hasVal && (
-        <div className="text-[11px] font-medium text-red-600 dark:text-red-400">
-          {diff > 0 ? `Vượt +${diff}` : `Thiếu ${diff}`}
-        </div>
-      )}
+        {!isOk && hasVal ? (diff > 0 ? `Vượt +${diff}` : `Thiếu ${diff}`) : '\u00A0'}
+      </div>
     </div>
   );
 });
@@ -183,12 +188,12 @@ const DistributionGridCell = memo(function DistributionGridCell({
   return (
     <div
       title={excludedTooltip}
-      className={`inline-flex items-center justify-center gap-1 rounded-md px-1 py-0.5 ${
+      className={`inline-flex items-center justify-center gap-1 rounded-md px-1 py-0.5 border ${
         isLocked
-          ? 'bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/80'
+          ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-700/80'
           : isShiftAutoExcluded && cellVal === 0
-            ? 'bg-slate-50/70 dark:bg-slate-800/60 border border-dashed border-slate-200 dark:border-slate-700'
-            : ''
+            ? 'bg-slate-50/70 dark:bg-slate-800/60 border-dashed border-slate-200 dark:border-slate-700'
+            : 'border-transparent'
       }`}
     >
       <CapMatrixCellInput
@@ -745,6 +750,7 @@ const DailyOfferPickerModal = memo(function DailyOfferPickerModal({
         <Table
           dataSource={filteredDailyOfferItems}
           rowKey="id"
+          tableLayout="fixed"
           pagination={false}
           size="small"
           bordered
@@ -1064,7 +1070,7 @@ function DistributionView({
         const { eff, hasNextCa1, isAvailableForCycle } = shiftMeta;
         return {
           title: (
-            <div className="text-center leading-tight">
+            <div className="min-h-[58px] flex flex-col justify-center text-center leading-tight">
               <div className="font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap text-xs">
                 {mem.name}
                 {mem.isNew ? (
@@ -1290,15 +1296,18 @@ function DistributionView({
                 </Button>
               </Tooltip>
             )}
-            {canEdit && lockedCount > 0 && (
-              <Button
-                size="large"
-                icon={<Unlock className="w-4 h-4" />}
-                onClick={onUnlockAllCells}
-                className="whitespace-nowrap"
-              >
-                Mở khóa ({lockedCount} ô)
-              </Button>
+            {canEdit && onUnlockAllCells && (
+              <Tooltip title={lockedCount > 0 ? 'Bấm để mở khóa tất cả ô đang ghim' : 'Chưa có ô nào đang ghim'}>
+                <Button
+                  size="large"
+                  disabled={lockedCount === 0}
+                  icon={<Unlock className="w-4 h-4" />}
+                  onClick={onUnlockAllCells}
+                  className="whitespace-nowrap min-w-[140px]"
+                >
+                  Mở khóa ({lockedCount} ô)
+                </Button>
+              </Tooltip>
             )}
           </div>
         </div>
@@ -1374,115 +1383,115 @@ function DistributionView({
 
       {/* Distribution Matrix Table */}
       <section className="cap-card p-4 sm:p-5 min-w-0 w-full">
-        <div className="flex flex-col gap-3 mb-4">
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
-              Bảng kết quả phân chia cap ngày {targetDateDisplay} – {activeGroup?.name}
-            </h2>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs min-w-0">
-              <span className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300">
-                <ListChecks className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
-                {dateStateSource === 'draft'
-                  ? `Bộ offer riêng ngày ${todayLabel} (${sortedOffers.length} offer)`
-                  : dateStateSource === 'history'
-                  ? `Theo bản đã lưu ngày ${todayLabel} (${sortedOffers.length} offer)`
-                  : `Khởi tạo từ Kho offer (${sortedOffers.length} offer)`}
-              </span>
-
-              {!savedForTargetDate ? (
-                <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
-                  <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  Bản nháp ngày {todayLabel} chưa lưu — bấm &quot;Lưu bảng chia cap&quot; để lưu vào lịch sử và hiển thị bên Dashboard.
-                </span>
-              ) : hasUnsavedChanges ? (
-                <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  Đang có thay đổi mới chưa lưu — bấm &quot;Lưu bảng chia cap&quot; để cập nhật lịch sử và Dashboard.
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  Đã lưu vào lịch sử &amp; hiển thị bên Dashboard lúc{' '}
-                  {formatVietnamTimeHHMM(savedForTargetDate.savedAt)}.
-                </span>
-              )}
-
-              {settings.telegramEnabled && (
-                <span
-                  className={`inline-flex items-center gap-1 font-medium ${
-                    isTelegramDeliveredForCurrentMatrix
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-amber-700 dark:text-amber-400'
-                  }`}
-                >
-                  <Send className="w-3 h-3 shrink-0" aria-hidden="true" />
-                  {!telegramConfigured
-                    ? 'Telegram chưa đủ Bot/Chat ID'
-                    : isTelegramDeliveredForCurrentMatrix
-                    ? `Đã gửi Telegram${
-                        telegramSentAtForCurrentDate
-                          ? ` lúc ${formatVietnamTimeHHMM(telegramSentAtForCurrentDate)}`
-                          : ''
-                      }`
-                    : 'Chưa gửi Telegram cho bản này'}
-                </span>
-              )}
+        <div className="flex flex-col gap-2.5 mb-4">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
+                Bảng kết quả phân chia cap ngày {targetDateDisplay} – {activeGroup?.name}
+              </h2>
             </div>
 
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto lg:shrink-0">
-            {canEdit && (
-              <>
-                <Button
-                  icon={<ListChecks className="w-4 h-4" />}
-                  disabled={isPublishing}
-                  onClick={handleOpenDailyOffersModal}
-                  className="whitespace-nowrap w-full sm:w-auto"
-                >
-                  Chọn offer ngày
-                </Button>
-                <Button
-                  type="primary"
-                  icon={<Save className="w-4 h-4" />}
-                  loading={isPublishing}
-                  disabled={isPublishing}
-                  onClick={() => onPublishDistribution && onPublishDistribution(targetDate)}
-                  className="font-semibold whitespace-nowrap w-full sm:w-auto"
-                >
-                  Lưu bảng chia cap
-                </Button>
-                {settings.telegramEnabled && onResendTelegram && (
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full xl:w-auto xl:shrink-0">
+              {canEdit && (
+                <>
                   <Button
-                    icon={<Send className="w-3.5 h-3.5" />}
-                    loading={isPublishing}
+                    icon={<ListChecks className="w-4 h-4" />}
                     disabled={isPublishing}
-                    onClick={onResendTelegram}
+                    onClick={handleOpenDailyOffersModal}
                     className="whitespace-nowrap w-full sm:w-auto"
                   >
-                    {isTelegramDeliveredForCurrentMatrix ? 'Gửi lại Telegram' : 'Gửi Telegram'}
+                    Chọn offer ngày
                   </Button>
-                )}
-                <Button
-                  disabled={isPublishing}
-                  onClick={handleOpenSaveModal}
-                  className="whitespace-nowrap w-full sm:w-auto"
-                >
-                  Lưu kèm ghi chú
-                </Button>
-              </>
-            )}
-            <Button
-              type="primary"
-              ghost
-              icon={<FileSpreadsheet className="w-4 h-4" />}
-              onClick={onExportExcel}
-              className="w-full sm:w-auto"
-            >
-              Xuất Excel
-            </Button>
+                  <Button
+                    type="primary"
+                    icon={<Save className="w-4 h-4" />}
+                    loading={isPublishing}
+                    disabled={isPublishing}
+                    onClick={() => onPublishDistribution && onPublishDistribution(targetDate)}
+                    className="font-semibold whitespace-nowrap w-full sm:w-auto"
+                  >
+                    Lưu bảng chia cap
+                  </Button>
+                  {settings.telegramEnabled && onResendTelegram && (
+                    <Button
+                      icon={<Send className="w-3.5 h-3.5" />}
+                      loading={isPublishing}
+                      disabled={isPublishing}
+                      onClick={onResendTelegram}
+                      className="whitespace-nowrap w-full sm:w-auto sm:min-w-[144px]"
+                    >
+                      {isTelegramDeliveredForCurrentMatrix ? 'Gửi lại Telegram' : 'Gửi Telegram'}
+                    </Button>
+                  )}
+                  <Button
+                    disabled={isPublishing}
+                    onClick={handleOpenSaveModal}
+                    className="whitespace-nowrap w-full sm:w-auto"
+                  >
+                    Lưu kèm ghi chú
+                  </Button>
+                </>
+              )}
+              <Button
+                type="primary"
+                ghost
+                icon={<FileSpreadsheet className="w-4 h-4" />}
+                onClick={onExportExcel}
+                className="w-full sm:w-auto"
+              >
+                Xuất Excel
+              </Button>
             </div>
+          </div>
+
+          <div className="min-h-[22px] flex flex-wrap items-center gap-x-3 gap-y-1 text-xs min-w-0">
+            <span className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300">
+              <ListChecks className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
+              {dateStateSource === 'draft'
+                ? `Bộ offer riêng ngày ${todayLabel} (${sortedOffers.length} offer)`
+                : dateStateSource === 'history'
+                ? `Theo bản đã lưu ngày ${todayLabel} (${sortedOffers.length} offer)`
+                : `Khởi tạo từ Kho offer (${sortedOffers.length} offer)`}
+            </span>
+
+            {!savedForTargetDate ? (
+              <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
+                <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                Bản nháp ngày {todayLabel} chưa lưu — bấm &quot;Lưu bảng chia cap&quot; để lưu vào lịch sử và hiển thị bên Dashboard.
+              </span>
+            ) : hasUnsavedChanges ? (
+              <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                Đang có thay đổi mới chưa lưu — bấm &quot;Lưu bảng chia cap&quot; để cập nhật lịch sử và Dashboard.
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                Đã lưu vào lịch sử &amp; hiển thị bên Dashboard lúc{' '}
+                {formatVietnamTimeHHMM(savedForTargetDate.savedAt)}.
+              </span>
+            )}
+
+            {settings.telegramEnabled && (
+              <span
+                className={`inline-flex items-center gap-1 font-medium ${
+                  isTelegramDeliveredForCurrentMatrix
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-400'
+                }`}
+              >
+                <Send className="w-3 h-3 shrink-0" aria-hidden="true" />
+                {!telegramConfigured
+                  ? 'Telegram chưa đủ Bot/Chat ID'
+                  : isTelegramDeliveredForCurrentMatrix
+                  ? `Đã gửi Telegram${
+                      telegramSentAtForCurrentDate
+                        ? ` lúc ${formatVietnamTimeHHMM(telegramSentAtForCurrentDate)}`
+                        : ''
+                    }`
+                  : 'Chưa gửi Telegram cho bản này'}
+              </span>
+            )}
           </div>
 
           {/* Mobile Layout Switcher (< md only) */}
@@ -1873,6 +1882,7 @@ function DistributionView({
               dataSource={sortedOffers}
               columns={columns}
               rowKey="id"
+              tableLayout="fixed"
               pagination={false}
               size="small"
               bordered

@@ -177,14 +177,26 @@ function DashboardView({
     }
   }, [activeGroup?.id, selectedDate, recordMembers, focusedMemberId]);
 
-  // Snap focused member column into view immediately without smooth-scroll lag
+  // Scroll focused member column horizontally inside the table container only (avoid vertical page jump)
   useEffect(() => {
     if (!focusedMemberId || !tableContainerRef.current) return;
     const headerBtn = tableContainerRef.current.querySelector(
       `button[data-member-col="${focusedMemberId}"]`
     );
-    if (headerBtn && typeof headerBtn.scrollIntoView === 'function') {
-      headerBtn.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
+    const scroller = tableContainerRef.current.querySelector(
+      '.ant-table-content, .ant-table-body'
+    );
+    if (headerBtn && scroller) {
+      const th = headerBtn.closest('th');
+      if (th) {
+        const containerRect = scroller.getBoundingClientRect();
+        const thRect = th.getBoundingClientRect();
+        if (thRect.left < containerRect.left) {
+          scroller.scrollLeft -= containerRect.left - thRect.left + 8;
+        } else if (thRect.right > containerRect.right) {
+          scroller.scrollLeft += thRect.right - containerRect.right + 8;
+        }
+      }
     }
   }, [focusedMemberId]);
 
@@ -512,7 +524,7 @@ function DashboardView({
                 ? `Đang làm nổi bật cap của ${mem.name}. Bấm lại để xem tất cả.`
                 : `Bấm để xem nhanh các cap của ${mem.name}`
             }
-            className={`w-full px-1 py-1 rounded-md text-center leading-tight cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#2563EB] ${
+            className={`w-full min-h-[58px] flex flex-col justify-center px-1 py-1 rounded-md text-center leading-tight cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#2563EB] ${
               isFocused
                 ? 'bg-[#2563EB]/10 dark:bg-blue-500/20 text-[#1D4ED8] dark:text-blue-300'
                 : 'hover:bg-blue-50/70 dark:hover:bg-slate-800/80'
@@ -800,107 +812,119 @@ function DashboardView({
         {/* Quick Personal CAP Focus Bar */}
         {recordMembers.length > 0 && (
           <div className="flex flex-col gap-2 mb-3.5 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 min-w-0 max-w-full">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 mr-1 whitespace-nowrap shrink-0">
-                  <Eye className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
-                  Xem nhanh cap của:
-                </span>
-                <div
-                  role="group"
-                  aria-label="Chọn thành viên để làm nổi bật cap"
-                  className="flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg overflow-x-auto max-w-full"
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 min-w-0 max-w-full">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 mr-1 whitespace-nowrap shrink-0">
+                <Eye className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
+                Xem nhanh cap của:
+              </span>
+              <div
+                role="group"
+                aria-label="Chọn thành viên để làm nổi bật cap"
+                className="flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg overflow-x-auto max-w-full"
+              >
+                <button
+                  type="button"
+                  onClick={clearFocus}
+                  aria-pressed={!focusedMember}
+                  className={`px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    !focusedMember
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
                 >
-                  <button
-                    type="button"
-                    onClick={clearFocus}
-                    aria-pressed={!focusedMember}
-                    className={`px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      !focusedMember
-                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    Tất cả
-                  </button>
-                  {orderedMembers.map((mem) => {
-                    const isActive = focusedMember?.id === mem.id;
-                    const isResting =
-                      mem.active === false || !isMemberAvailableForCapCycle(mem, selectedDate);
-                    return (
-                      <button
-                        key={mem.id}
-                        type="button"
-                        onClick={() => toggleFocusMember(mem.id)}
-                        aria-pressed={isActive}
-                        className={`px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          isActive
-                            ? 'bg-[#2563EB] text-white shadow-sm'
-                            : isResting
-                              ? 'text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-slate-700/70'
-                              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-700/70'
-                        }`}
-                      >
-                        {mem.name}
-                      </button>
-                    );
-                  })}
-                </div>
+                  Tất cả
+                </button>
+                {orderedMembers.map((mem) => {
+                  const isActive = focusedMember?.id === mem.id;
+                  const isResting =
+                    mem.active === false || !isMemberAvailableForCapCycle(mem, selectedDate);
+                  return (
+                    <button
+                      key={mem.id}
+                      type="button"
+                      onClick={() => toggleFocusMember(mem.id)}
+                      aria-pressed={isActive}
+                      className={`px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        isActive
+                          ? 'bg-[#2563EB] text-white shadow-sm'
+                          : isResting
+                            ? 'text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-slate-700/70'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-700/70'
+                      }`}
+                    >
+                      {mem.name}
+                    </button>
+                  );
+                })}
               </div>
-
-              {focusedMember && (
-                <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
-                  <button
-                    type="button"
-                    onClick={handleToggleOnlyAssigned}
-                    aria-pressed={onlyAssignedOffers}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      onlyAssignedOffers
-                        ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300'
-                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600'
-                    }`}
-                  >
-                    {onlyAssignedOffers ? 'Đang lọc offer cần làm' : 'Chỉ hiện offer cần làm'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={clearFocus}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" aria-hidden="true" />
-                    Xem tất cả
-                  </button>
-                </div>
-              )}
             </div>
 
-            {focusedMember && focusedSummary && (
+            <div className="min-h-[30px] flex flex-wrap items-center justify-between gap-2">
               <div
                 aria-live="polite"
-                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300"
+                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300 min-w-0"
               >
-                <span>
-                  Đang xem cap của{' '}
-                  <strong className="font-semibold text-[#1D4ED8] dark:text-blue-400">{focusedMember.name}</strong>
-                </span>
-                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
-                <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">
-                  {focusedSummary.totalCap} cap
-                </span>
-                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
-                <span className="font-tabular font-semibold text-emerald-700 dark:text-emerald-400">
-                  Đã xong {focusedSummary.completedCap}/{focusedSummary.totalCap} cap
-                </span>
-                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
-                <span className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400">
-                  {focusedSummary.totalPoints.toLocaleString('vi-VN')} point
-                </span>
-                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
-                <span className="font-tabular text-slate-700 dark:text-slate-300">
-                  {focusedSummary.offerCount} offer cần làm
-                </span>
+                {focusedMember && focusedSummary ? (
+                  <>
+                    <span>
+                      Đang xem cap của{' '}
+                      <strong className="font-semibold text-[#1D4ED8] dark:text-blue-400">{focusedMember.name}</strong>
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                    <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">
+                      {focusedSummary.totalCap} cap
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                    <span className="font-tabular font-semibold text-emerald-700 dark:text-emerald-400">
+                      Đã xong {focusedSummary.completedCap}/{focusedSummary.totalCap} cap
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                    <span className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400">
+                      {focusedSummary.totalPoints.toLocaleString('vi-VN')} point
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                    <span className="font-tabular text-slate-700 dark:text-slate-300">
+                      {focusedSummary.offerCount} offer cần làm
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-slate-400 dark:text-slate-500">
+                    Bấm tên thành viên hoặc tiêu đề cột để làm nổi bật tiến độ cá nhân.
+                  </span>
+                )}
               </div>
-            )}
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={!focusedMember}
+                  onClick={handleToggleOnlyAssigned}
+                  aria-pressed={Boolean(focusedMember && onlyAssignedOffers)}
+                  className={`px-2.5 py-1 min-w-[164px] text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                    !focusedMember
+                      ? 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 text-slate-300 dark:text-slate-600 cursor-not-allowed'
+                      : onlyAssignedOffers
+                        ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 cursor-pointer'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600 cursor-pointer'
+                  }`}
+                >
+                  {focusedMember && onlyAssignedOffers ? 'Đang lọc offer cần làm' : 'Chỉ hiện offer cần làm'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!focusedMember}
+                  onClick={clearFocus}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                    !focusedMember
+                      ? 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 text-slate-300 dark:text-slate-600 cursor-not-allowed'
+                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600 cursor-pointer'
+                  }`}
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  Xem tất cả
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1061,6 +1085,7 @@ function DashboardView({
             dataSource={displayedOffers}
             columns={columns}
             rowKey="id"
+            tableLayout="fixed"
             pagination={false}
             size="small"
             bordered

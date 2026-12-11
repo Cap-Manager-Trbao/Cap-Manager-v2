@@ -743,7 +743,7 @@ function SettingsView({
                     {canEdit && (
                       <Button
                         size="middle"
-                        className="w-full sm:w-auto shrink-0"
+                        className="w-full sm:w-auto sm:min-w-[96px] shrink-0"
                         onClick={handleOpenBotTokenEditor}
                       >
                         {telegramStatus.source === 'custom' ? 'Đổi Token' : 'Gắn Token'}
@@ -869,21 +869,20 @@ function SettingsView({
                         >
                           Lưu giờ
                         </Button>
-                        {(savedNudgeTime || nudgeHourDraft || nudgeMinDraft) && (
-                          <Button
-                            size="small"
-                            loading={savingScheduleField === 'telegramDeadlineReminderTime'}
-                            onClick={() => {
-                              setNudgeHourDraft('');
-                              setNudgeMinDraft('');
-                              if (savedNudgeTime) {
-                                void handleSaveScheduleTime('telegramDeadlineReminderTime', '', 'nhắc cap chưa xong');
-                              }
-                            }}
-                          >
-                            Tắt
-                          </Button>
-                        )}
+                        <Button
+                          size="small"
+                          disabled={!(savedNudgeTime || nudgeHourDraft || nudgeMinDraft)}
+                          loading={savingScheduleField === 'telegramDeadlineReminderTime'}
+                          onClick={() => {
+                            setNudgeHourDraft('');
+                            setNudgeMinDraft('');
+                            if (savedNudgeTime) {
+                              void handleSaveScheduleTime('telegramDeadlineReminderTime', '', 'nhắc cap chưa xong');
+                            }
+                          }}
+                        >
+                          Tắt
+                        </Button>
                       </>
                     )}
                   </div>
@@ -947,21 +946,20 @@ function SettingsView({
                         >
                           Lưu giờ
                         </Button>
-                        {(savedSummaryTime || summaryHourDraft || summaryMinDraft) && (
-                          <Button
-                            size="small"
-                            loading={savingScheduleField === 'telegramDailySummaryTime'}
-                            onClick={() => {
-                              setSummaryHourDraft('');
-                              setSummaryMinDraft('');
-                              if (savedSummaryTime) {
-                                void handleSaveScheduleTime('telegramDailySummaryTime', '', 'tổng kết cuối ngày');
-                              }
-                            }}
-                          >
-                            Tắt
-                          </Button>
-                        )}
+                        <Button
+                          size="small"
+                          disabled={!(savedSummaryTime || summaryHourDraft || summaryMinDraft)}
+                          loading={savingScheduleField === 'telegramDailySummaryTime'}
+                          onClick={() => {
+                            setSummaryHourDraft('');
+                            setSummaryMinDraft('');
+                            if (savedSummaryTime) {
+                              void handleSaveScheduleTime('telegramDailySummaryTime', '', 'tổng kết cuối ngày');
+                            }
+                          }}
+                        >
+                          Tắt
+                        </Button>
                       </>
                     )}
                   </div>

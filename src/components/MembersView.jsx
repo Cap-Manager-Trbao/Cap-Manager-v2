@@ -469,7 +469,7 @@ function MembersView({
         title: 'Họ và Tên',
         dataIndex: 'name',
         key: 'name',
-        minWidth: 190,
+        width: 220,
         render: (name, m) => (
           <div className="py-0.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -815,6 +815,7 @@ function MembersView({
             dataSource={members}
             columns={scheduleColumns}
             rowKey="id"
+            tableLayout="fixed"
             pagination={false}
             size="middle"
             bordered
@@ -1203,6 +1204,7 @@ function MembersView({
                 dataSource={members}
                 columns={memberCrudColumns}
                 rowKey="id"
+                tableLayout="fixed"
                 pagination={false}
                 size="middle"
                 bordered

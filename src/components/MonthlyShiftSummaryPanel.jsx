@@ -535,6 +535,7 @@ function MonthlyShiftSummaryPanel({
               dataSource={summary.memberSummaries}
               columns={columns}
               rowKey="memberId"
+              tableLayout="fixed"
               pagination={false}
               size="middle"
               bordered

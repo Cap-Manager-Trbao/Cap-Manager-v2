@@ -197,7 +197,7 @@ function HistoryView({
         title: 'Ghi chú',
         dataIndex: 'note',
         key: 'note',
-        minWidth: 160,
+        width: 190,
         render: (note) => <span className="text-slate-700 dark:text-slate-300 text-sm">{note || '—'}</span>,
       },
       {
@@ -545,6 +545,7 @@ function HistoryView({
                   dataSource={filteredHistory}
                   columns={columns}
                   rowKey="id"
+                  tableLayout="fixed"
                   pagination={{
                     current: currentPage,
                     pageSize,
@@ -559,7 +560,7 @@ function HistoryView({
                     },
                   }}
                   size="middle"
-                  scroll={{ x: 1080 }}
+                  scroll={{ x: 1105 }}
                 />
               </div>
             )}
@@ -815,10 +816,11 @@ function HistoryView({
                 <Table
                   dataSource={sortedInspectCampaigns}
                   rowKey="id"
+                  tableLayout="fixed"
                   pagination={false}
                   size="small"
                   bordered
-                  scroll={{ x: 820 }}
+                  scroll={{ x: Math.max(820, 452 + orderedInspectMembers.length * 95) }}
                   columns={inspectTableColumns}
                   summary={() =>
                     inspectStats ? (

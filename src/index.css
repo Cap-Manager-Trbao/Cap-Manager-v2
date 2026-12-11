@@ -21,6 +21,11 @@ html.dark {
   color-scheme: dark;
 }
 
+html {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
+
 html,
 body {
   margin: 0;
@@ -61,7 +66,6 @@ textarea,
 .ant-popover,
 .ant-tooltip {
   animation-duration: 90ms !important;
-  transition-duration: 90ms !important;
 }
 
 html.dark,

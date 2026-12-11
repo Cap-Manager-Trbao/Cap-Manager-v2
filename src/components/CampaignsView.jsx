@@ -969,24 +969,19 @@ function CampaignsView({
       title: 'ID',
       dataIndex: 'code',
       key: 'code',
-      width: 76,
+      width: 70,
       render: (code) => <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">{code}</span>,
     },
     {
       title: 'Name',
       dataIndex: 'name',
       key: 'name',
-      width: 220,
+      width: 205,
       render: (name, offer) => (
-        <div>
+        <div title={offer.hidden ? `${name} (Đang ẩn khỏi bảng Chia cap)` : name}>
           <div className={`font-medium ${offer.hidden ? 'text-slate-400 dark:text-slate-500 line-through' : 'text-slate-900 dark:text-slate-100'}`}>
             {name}
           </div>
-          {offer.hidden && (
-            <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400 mt-0.5">
-              Đang ẩn khỏi bảng Chia cap
-            </div>
-          )}
           {offer.note && <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{offer.note}</div>}
         </div>
       ),
@@ -996,7 +991,7 @@ function CampaignsView({
       dataIndex: 'openHour',
       key: 'openHour',
       align: 'center',
-      width: 96,
+      width: 84,
       render: (openHour, offer) => (
         <span className="font-tabular font-medium text-slate-700 dark:text-slate-300 text-xs whitespace-nowrap">
           {openHour || getOfferOpenHour(offer)}
@@ -1008,7 +1003,7 @@ function CampaignsView({
       dataIndex: 'capHour',
       key: 'capHour',
       align: 'center',
-      width: 112,
+      width: 98,
       render: (capHour) => (
         <span className="inline-flex items-center gap-1 font-tabular font-semibold text-slate-800 dark:text-slate-200 text-xs whitespace-nowrap">
           <Clock className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
@@ -1021,7 +1016,7 @@ function CampaignsView({
       dataIndex: 'totalCap',
       key: 'totalCap',
       align: 'right',
-      width: 78,
+      width: 70,
       render: (val) => <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">{val}</span>,
     },
     {
@@ -1029,7 +1024,7 @@ function CampaignsView({
       dataIndex: 'pointsPerCap',
       key: 'pointsPerCap',
       align: 'right',
-      width: 96,
+      width: 86,
       render: (val) => (
         <span className="font-tabular font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
           {val} point
@@ -1040,7 +1035,7 @@ function CampaignsView({
       title: 'Tổng điểm',
       key: 'totalPoints',
       align: 'right',
-      width: 106,
+      width: 98,
       render: (_, offer) => (
         <span className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
           {(Number(offer.totalCap) * Number(offer.pointsPerCap)).toLocaleString('vi-VN')} point
@@ -1051,7 +1046,7 @@ function CampaignsView({
       title: 'Điều kiện tham gia',
       dataIndex: 'condition',
       key: 'condition',
-      width: 145,
+      width: 132,
       render: (cond, offer) => (
         <span className="text-xs text-slate-600 dark:text-slate-300">
           {offer.eligibilityType === 'exclude_new'
@@ -1081,8 +1076,8 @@ function CampaignsView({
               />
             )}
             <span
-              className={`text-xs font-medium whitespace-nowrap ${
-                isVisible ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'
+              className={`inline-block w-[56px] text-left text-xs font-medium whitespace-nowrap ${
+                isVisible ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
               }`}
             >
               {isVisible ? 'Đang bật' : 'Đang ẩn'}
@@ -1095,7 +1090,7 @@ function CampaignsView({
       title: 'Thao tác',
       key: 'actions',
       align: 'right',
-      width: 86,
+      width: 80,
       render: (_, offer) =>
         canEdit ? (
           <div className="flex items-center justify-end gap-1">
@@ -1151,7 +1146,7 @@ function CampaignsView({
   );
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className={`flex flex-col gap-5 ${canEdit && selectedRowKeys.length > 0 ? 'pb-24 lg:pb-20' : ''}`}>
       {!canEdit && (
         <Alert
           type="info"
@@ -1342,13 +1337,17 @@ function CampaignsView({
         />
       )}
 
-      {/* Bulk Selection Bar */}
+      {/* Floating Bulk Selection Bar (does not shift folder list vertically) */}
       {canEdit && selectedRowKeys.length > 0 && (
-        <section className="px-4 py-2.5 rounded-xl bg-[#EFF6FF] dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800/80 flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200 font-tabular">
+        <section
+          aria-label="Thao tác hàng loạt với offer đã chọn"
+          data-testid="offers-bulk-bar"
+          className="fixed bottom-[64px] lg:bottom-5 left-1/2 -translate-x-1/2 lg:left-[calc(50%+128px)] z-40 w-[min(calc(100vw-24px),880px)] px-3.5 sm:px-4 py-2.5 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-blue-200 dark:border-blue-700/80 shadow-xl flex flex-wrap items-center justify-between gap-2"
+        >
+          <div className="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200 font-tabular whitespace-nowrap">
             Đã chọn <strong className="text-[#1D4ED8] dark:text-blue-400">{selectedRowKeys.length}</strong> offer
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <Button size="small" onClick={() => setSelectedRowKeys([])}>
               Bỏ chọn
             </Button>
@@ -1432,39 +1431,41 @@ function CampaignsView({
 
               return (
                 <section key={group.folderName} className="cap-card overflow-hidden min-w-0 w-full">
-                  <div className="px-4 py-3 bg-slate-50/80 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                  <div className="px-4 py-3 bg-slate-50/80 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 lg:gap-3">
                     <button
                       type="button"
                       aria-expanded={!isCollapsed}
                       onClick={() => toggleFolderExpanded(group.folderName)}
-                      className="flex items-center gap-2.5 text-left cursor-pointer group min-w-0"
+                      className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2.5 text-left cursor-pointer group min-w-0 flex-1"
                     >
-                      {isCollapsed ? (
-                        <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
-                      )}
-                      {isCollapsed ? (
-                        <Folder className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
-                      ) : (
-                        <FolderOpen className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
-                      )}
-                      <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 group-hover:text-[#1D4ED8] dark:group-hover:text-blue-400 truncate">
-                        {group.folderName}
-                      </span>
-                      <span className="text-xs text-slate-500 dark:text-slate-400 font-tabular whitespace-nowrap">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {isCollapsed ? (
+                          <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+                        )}
+                        {isCollapsed ? (
+                          <Folder className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <FolderOpen className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
+                        )}
+                        <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 group-hover:text-[#1D4ED8] dark:group-hover:text-blue-400 truncate">
+                          {group.folderName}
+                        </span>
+                      </div>
+                      <span className="text-xs text-slate-500 dark:text-slate-400 font-tabular pl-6 sm:pl-0 sm:whitespace-nowrap">
                         {group.activeOffers}/{group.totalOffers} offer đang bật · {group.totalCap} cap ·{' '}
                         {group.totalPoints.toLocaleString('vi-VN')} point
                       </span>
                     </button>
 
                     {canEdit && (
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 shrink-0">
                         {group.offers.length > 0 && (
                           <Button
                             size="small"
                             onClick={() => handleToggleFolderSelection(group.offers)}
-                            className="whitespace-nowrap"
+                            className="whitespace-nowrap min-w-[116px]"
                           >
                             {allFolderSelected ? 'Bỏ chọn nhóm' : 'Chọn cả nhóm'}
                           </Button>
@@ -1666,11 +1667,12 @@ function CampaignsView({
                               dataSource={group.offers}
                               columns={columns}
                               rowKey="id"
+                              tableLayout="fixed"
                               rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
                               rowSelection={rowSelection}
                               pagination={false}
                               size="middle"
-                              scroll={{ x: 980 }}
+                              scroll={{ x: 1080 }}
                             />
                           </div>
                         )}
@@ -1821,11 +1823,12 @@ function CampaignsView({
                 dataSource={filteredOffers}
                 columns={flatColumns}
                 rowKey="id"
+                tableLayout="fixed"
                 rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
                 rowSelection={rowSelection}
                 pagination={false}
                 size="middle"
-                scroll={{ x: 1080 }}
+                scroll={{ x: 1206 }}
                 locale={{ emptyText: 'Chưa có offer nào. Nhấn "Thêm offer" để bắt đầu.' }}
               />
             </div>

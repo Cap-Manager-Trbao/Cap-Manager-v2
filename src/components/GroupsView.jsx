@@ -560,7 +560,7 @@ function GroupsView({
       title: 'Tên nhóm',
       dataIndex: 'name',
       key: 'name',
-      minWidth: 180,
+      width: 220,
       render: (name, g) => {
         const isCurrent = g.id === activeGroupId;
         const hasTg = Boolean(g.settings?.telegramEnabled && g.settings?.telegramChatId);
@@ -604,7 +604,7 @@ function GroupsView({
     {
       title: 'Tài khoản Leader',
       key: 'leaderAccount',
-      minWidth: 200,
+      width: 210,
       render: (_, g) => {
         const isLoggedIn = authSession?.groupId === g.id;
         return (
@@ -932,9 +932,10 @@ function GroupsView({
             dataSource={groups}
             columns={columns}
             rowKey="id"
+            tableLayout="fixed"
             pagination={false}
             size="middle"
-            scroll={{ x: 820 }}
+            scroll={{ x: 846 }}
           />
         </section>
       )}
