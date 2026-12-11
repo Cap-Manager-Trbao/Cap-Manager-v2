@@ -68,6 +68,48 @@ textarea,
   animation-duration: 90ms !important;
 }
 
+@keyframes capDropdownIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes capDropdownOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+.cap-select-dropdown-appear,
+.cap-select-dropdown-enter {
+  opacity: 0;
+}
+
+.cap-select-dropdown-appear.cap-select-dropdown-appear-active,
+.cap-select-dropdown-enter.cap-select-dropdown-enter-active {
+  animation-name: capDropdownIn;
+  animation-duration: 110ms !important;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-fill-mode: both;
+}
+
+.cap-select-dropdown-leave.cap-select-dropdown-leave-active {
+  animation-name: capDropdownOut;
+  animation-duration: 80ms !important;
+  animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  animation-fill-mode: both;
+}
+
 html.dark,
 html.dark body {
   background-color: #090f1d;

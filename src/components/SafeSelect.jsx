@@ -20,6 +20,7 @@ function SafeSelect({
   dropdownRender,
   styles,
   mode,
+  transitionName = 'cap-select-dropdown',
   ...rest
 }) {
   const isControlledOpen = controlledOpen !== undefined;
@@ -218,17 +219,21 @@ function SafeSelect({
   }, [styles]);
 
   const { className: rootWrapperClassName, style: rootWrapperStyle, ...selectProps } = rest;
+  const wrapperDisplayClass = rootWrapperClassName?.includes('w-full')
+    ? 'block'
+    : 'inline-block align-middle';
 
   return (
     <span
       ref={triggerRootRef}
-      className={rootWrapperClassName ? `inline-block ${rootWrapperClassName}` : 'inline-block'}
+      className={rootWrapperClassName ? `${wrapperDisplayClass} ${rootWrapperClassName}` : wrapperDisplayClass}
       style={rootWrapperStyle}
     >
       <Select
         {...selectProps}
         mode={mode}
         className="w-full"
+        transitionName={transitionName}
         open={mergedOpen}
         onOpenChange={handleInternalOpenChange}
         onSelect={handleInternalSelect}
