@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Button, Drawer } from 'antd';
 import SafeSelect from './SafeSelect.jsx';
 import {
@@ -20,9 +20,10 @@ import {
   MoreHorizontal,
 } from 'lucide-react';
 import { formatVietnamRealtimeClock } from '../utils/storage.js';
+import { useMediaQuery } from '../hooks/useViewport.ts';
 import { OfflineIndicator } from './PWAInstallButton.jsx';
 
-function RealtimeHeaderClock({ mobile = false }) {
+const RealtimeHeaderClock = memo(function RealtimeHeaderClock({ mobile = false }) {
   const [clock, setClock] = useState(() => formatVietnamRealtimeClock());
 
   useEffect(() => {
@@ -73,7 +74,7 @@ function RealtimeHeaderClock({ mobile = false }) {
       </span>
     </div>
   );
-}
+});
 
 const LEADER_MENU_ITEMS = [
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -91,7 +92,7 @@ const VIEWER_MENU_ITEMS = [
   { key: 'groups', label: 'Nhóm & Leader', icon: FolderKanban },
 ];
 
-export default function LayoutShell({
+function LayoutShell({
   activeTab,
   onTabChange,
   groups,
@@ -107,9 +108,18 @@ export default function LayoutShell({
   children,
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const isSmallClockViewport = useMediaQuery('(max-width: 639px)', false);
 
   const menuItems = canEditActiveGroup ? LEADER_MENU_ITEMS : VIEWER_MENU_ITEMS;
   const activeItem = menuItems.find((item) => item.key === activeTab) || menuItems[0];
+  const groupOptions = useMemo(
+    () =>
+      groups.map((g) => ({
+        value: g.id,
+        label: `${g.name} (${g.members?.length || 0} TV)`,
+      })),
+    [groups]
+  );
 
   const renderSidebarContent = (isMobile = false) => (
     <div className="flex flex-col h-full">
@@ -127,10 +137,7 @@ export default function LayoutShell({
           }}
           className="w-full"
           size="middle"
-          options={groups.map((g) => ({
-            value: g.id,
-            label: `${g.name} (${g.members?.length || 0} TV)`,
-          }))}
+          options={groupOptions}
         />
       </div>
 
@@ -283,7 +290,7 @@ export default function LayoutShell({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 lg:pl-64 overflow-x-clip">
-        <header className="sticky top-0 z-20 pt-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors duration-150">
+        <header className="sticky top-0 z-20 pt-safe bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
           <div className="h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-3">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 justify-self-start">
               <button
@@ -302,11 +309,11 @@ export default function LayoutShell({
                     {activeItem.label}
                   </h1>
                 </div>
-                <RealtimeHeaderClock mobile />
+                {isSmallClockViewport && <RealtimeHeaderClock mobile />}
               </div>
             </div>
 
-            <RealtimeHeaderClock />
+            {!isSmallClockViewport && <RealtimeHeaderClock />}
 
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 justify-self-end">
               {onToggleTheme && (
@@ -367,7 +374,7 @@ export default function LayoutShell({
       <nav
         aria-label="Điều hướng nhanh điện thoại"
         data-testid="mobile-bottom-nav"
-        className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid ${
+        className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 pb-safe bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 grid ${
           canEditActiveGroup ? 'grid-cols-5' : 'grid-cols-4'
         }`}
       >
@@ -424,3 +431,5 @@ export default function LayoutShell({
     </div>
   );
 }
+
+export default memo(LayoutShell);

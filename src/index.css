@@ -31,6 +31,37 @@ body {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+[role='button'],
+[role='tab'],
+input,
+select,
+textarea,
+.ant-btn,
+.ant-switch,
+.ant-checkbox-wrapper,
+.ant-select-selector {
+  touch-action: manipulation;
+}
+
+.ant-btn,
+.ant-switch,
+.ant-checkbox-inner,
+.ant-select-selector {
+  transition-duration: 90ms !important;
+}
+
+.ant-modal-wrap,
+.ant-modal-mask,
+.ant-select-dropdown,
+.ant-popover,
+.ant-tooltip {
+  animation-duration: 90ms !important;
+  transition-duration: 90ms !important;
 }
 
 html.dark,
@@ -85,7 +116,6 @@ html.dark .ant-table-wrapper .ant-table-thead > tr > th {
 
 .ant-table-wrapper .ant-table-tbody > tr > td {
   border-bottom: 1px solid #f1f5f9;
-  transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 html.dark .ant-table-wrapper .ant-table-tbody > tr > td {
@@ -112,7 +142,6 @@ html.dark .ant-table-wrapper .ant-table-thead > tr > th.cap-col-focused {
 
 .ant-table-wrapper .ant-table-thead > tr > th.cap-col-interactive {
   padding: 6px 4px !important;
-  transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .ant-table-wrapper .ant-table-thead > tr > th.cap-col-interactive:hover {
@@ -127,7 +156,6 @@ html.dark .ant-table-wrapper .ant-table-thead > tr > th.cap-col-interactive:hove
 .ant-table-wrapper .ant-table-tbody > tr > td.cap-col-dimmed > *,
 .ant-table-wrapper .ant-table-summary > tr > td.cap-col-dimmed > * {
   opacity: 0.25;
-  transition: opacity 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .ant-table-wrapper .ant-table-tbody > tr.cap-row-dimmed > td {
@@ -140,7 +168,6 @@ html.dark .ant-table-wrapper .ant-table-tbody > tr.cap-row-dimmed > td {
 
 .ant-table-wrapper .ant-table-tbody > tr.cap-row-dimmed > td > * {
   opacity: 0.28;
-  transition: opacity 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .ant-table-wrapper .ant-table-tbody > tr.cap-row-dimmed:hover > td {

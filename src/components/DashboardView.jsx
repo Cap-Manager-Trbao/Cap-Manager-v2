@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, Button, DatePicker, Table } from 'antd';
 import dayjs from 'dayjs';
 import {
@@ -14,13 +14,13 @@ import {
   ChevronRight,
   Eye,
   X,
-  Copy,
   Smartphone,
   Table2,
   Check,
   CheckCircle2,
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
+import { useIsMobileViewport } from '../hooks/useViewport.ts';
 import {
   computeDistributionStats,
   detectDistributionShiftConflicts,
@@ -32,6 +32,7 @@ import {
   sortOffersByPointsDesc,
 } from '../utils/capAlgorithm.js';
 import { getSavedDistributionForDate } from '../utils/dashboardSchedule.js';
+import { createSliceStore } from '../utils/matrixStore.js';
 import {
   addDaysToIso,
   formatCalendarDateHeader,
@@ -39,42 +40,69 @@ import {
   formatVietnamTimeHHMM,
   getTodayDateString,
 } from '../utils/storage.js';
-import { formatMemberCapScheduleText } from '../utils/shareText.js';
+
+const SHIFT_BY_ID = new Map(SHIFTS.map((s) => [s.id, s]));
 
 function formatCompactShifts(shiftIds) {
   if (!Array.isArray(shiftIds) || shiftIds.length === 0) return 'Nghỉ';
   return shiftIds
-    .map((id) => SHIFTS.find((s) => s.id === id)?.label || id)
+    .map((id) => SHIFT_BY_ID.get(id)?.label || id)
     .join(', ');
 }
 
-async function copyTextSafe(text) {
-  if (!text) return false;
-  try {
-    if (navigator?.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // fallback below
-  }
-  try {
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.setAttribute('readonly', '');
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(textarea);
-    return ok;
-  } catch {
-    return false;
-  }
-}
+const DashboardMemberCell = memo(function DashboardMemberCell({
+  store,
+  offerId,
+  offerCode,
+  memberId,
+  memberName,
+  isFocused,
+  onToggleCompletion,
+}) {
+  const packed = useSyncExternalStore(store.subscribe, () => {
+    const s = store.getSnapshot();
+    const val = s.recordMatrix[offerId]?.[memberId] ?? 0;
+    const isDone = val > 0 && Boolean(s.dateCompletions?.[offerId]?.[memberId]);
+    return `${val}:${isDone ? 1 : 0}`;
+  });
+  const sep = packed.indexOf(':');
+  const val = Number(packed.slice(0, sep));
+  const isDone = packed.slice(sep + 1) === '1';
 
-export default function DashboardView({
+  if (val <= 0) {
+    return <span className="font-tabular text-slate-300 dark:text-slate-600 font-normal">0</span>;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onToggleCompletion && onToggleCompletion(offerId, memberId, !isDone)}
+      aria-pressed={isDone}
+      aria-label={`${isDone ? 'Bỏ đánh dấu xong' : 'Đánh dấu đã xong'} ${val} cap của ${memberName} ở offer ${offerCode}`}
+      title={
+        isDone
+          ? 'Đã làm xong cap này (đồng bộ theo thời gian thực). Bấm để bỏ đánh dấu.'
+          : 'Bấm để tích dấu đã làm xong cap này'
+      }
+      className={`inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-md border text-xs font-tabular cursor-pointer ${
+        isDone
+          ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700/80 text-emerald-700 dark:text-emerald-300 font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
+          : isFocused
+          ? 'bg-white dark:bg-slate-900 border-blue-200 dark:border-blue-700 text-[#1D4ED8] dark:text-blue-300 font-bold hover:border-[#2563EB] hover:bg-blue-50 dark:hover:bg-blue-950/60'
+          : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-semibold hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/40'
+      }`}
+    >
+      <span>{val}</span>
+      {isDone ? (
+        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+      ) : (
+        <Check className="w-3 h-3 text-slate-300 dark:text-slate-500 shrink-0" aria-hidden="true" />
+      )}
+    </button>
+  );
+});
+
+function DashboardView({
   activeGroup,
   canEdit,
   members = [],
@@ -87,11 +115,11 @@ export default function DashboardView({
   onOpenDistributeForDate,
   onNavigate,
   onExportRecord,
-  onNotify,
 }) {
   const [focusedMemberId, setFocusedMemberId] = useState(null);
   const [onlyAssignedOffers, setOnlyAssignedOffers] = useState(false);
   const [mobileLayout, setMobileLayout] = useState('cards'); // 'cards' | 'table'
+  const isMobileViewport = useIsMobileViewport();
   const tableContainerRef = useRef(null);
 
   const todayStr = getTodayDateString();
@@ -149,14 +177,14 @@ export default function DashboardView({
     }
   }, [activeGroup?.id, selectedDate, recordMembers, focusedMemberId]);
 
-  // Smoothly scroll focused member column into view if it is horizontally off-screen
+  // Snap focused member column into view immediately without smooth-scroll lag
   useEffect(() => {
     if (!focusedMemberId || !tableContainerRef.current) return;
     const headerBtn = tableContainerRef.current.querySelector(
       `button[data-member-col="${focusedMemberId}"]`
     );
     if (headerBtn && typeof headerBtn.scrollIntoView === 'function') {
-      headerBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+      headerBtn.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
     }
   }, [focusedMemberId]);
 
@@ -166,22 +194,38 @@ export default function DashboardView({
   );
 
   const toggleFocusMember = useCallback((memberId) => {
-    setFocusedMemberId((prev) => {
-      const next = prev === memberId ? null : memberId;
-      if (!next) setOnlyAssignedOffers(false);
-      return next;
+    startTransition(() => {
+      setFocusedMemberId((prev) => {
+        const next = prev === memberId ? null : memberId;
+        if (!next) setOnlyAssignedOffers(false);
+        return next;
+      });
     });
   }, []);
 
-  const clearFocus = () => {
-    setFocusedMemberId(null);
-    setOnlyAssignedOffers(false);
-  };
+  const clearFocus = useCallback(() => {
+    startTransition(() => {
+      setFocusedMemberId(null);
+      setOnlyAssignedOffers(false);
+    });
+  }, []);
 
-  const activeCount = members.filter((m) => m.active !== false).length;
-  const participatingCount = members.filter((m) =>
-    isMemberAvailableForCapCycle(m, selectedDate)
-  ).length;
+  const handleToggleOnlyAssigned = useCallback(() => {
+    startTransition(() => setOnlyAssignedOffers((prev) => !prev));
+  }, []);
+
+  const handleSwitchMobileLayout = useCallback((layout) => {
+    startTransition(() => setMobileLayout(layout));
+  }, []);
+
+  const activeCount = useMemo(
+    () => members.filter((m) => m.active !== false).length,
+    [members]
+  );
+  const participatingCount = useMemo(
+    () => members.filter((m) => isMemberAvailableForCapCycle(m, selectedDate)).length,
+    [members, selectedDate]
+  );
   const shiftConflicts = useMemo(
     () =>
       savedRecord
@@ -199,6 +243,20 @@ export default function DashboardView({
     () => completions?.[selectedDate] || {},
     [completions, selectedDate]
   );
+
+  const cellStoreRef = useRef(null);
+  if (!cellStoreRef.current) {
+    cellStoreRef.current = createSliceStore({
+      recordMatrix,
+      dateCompletions,
+    });
+  }
+  useLayoutEffect(() => {
+    cellStoreRef.current.setState({
+      recordMatrix,
+      dateCompletions,
+    });
+  }, [recordMatrix, dateCompletions]);
 
   const completionStats = useMemo(() => {
     let totalCap = 0;
@@ -271,83 +329,78 @@ export default function DashboardView({
     });
   }, [savedRecord, focusedMember, sortedOffers, recordMatrix]);
 
-  const handleCopyMemberSchedule = async () => {
-    if (!focusedMember || !savedRecord) return;
-    const text = formatMemberCapScheduleText({
-      member: focusedMember,
-      campaigns: sortedOffers,
-      matrix: recordMatrix,
-      stats: recordStats,
-      distributionDate: selectedDate,
-      groupName: activeGroup?.name || 'Nhóm 1',
-    });
-    const ok = await copyTextSafe(text);
-    if (onNotify) {
-      onNotify(
-        ok ? 'success' : 'error',
-        ok
-          ? `Đã sao chép lịch cap của ${focusedMember.name} để gửi Zalo/Telegram.`
-          : 'Trình duyệt chặn tự động sao chép. Vui lòng thử lại.'
-      );
-    }
-  };
-
-  const kpis = [
-    {
-      label: activeGroup?.name || 'Nhóm hiện tại',
-      value: `${activeCount}/${members.length}`,
-      sub:
-        participatingCount < activeCount
-          ? `${participatingCount} TV có ca chia cap`
-          : 'Thành viên hoạt động',
-      icon: Users,
-    },
-    {
-      label: `Offer ngày ${dateHeaderInfo.shortDate}`,
-      value: savedRecord ? sortedOffers.length : 0,
-      sub: savedRecord
-        ? `Tổng ${recordStats.expectedTotalCap} cap`
-        : 'Nhóm trưởng chưa chia cap',
-      icon: Briefcase,
-    },
-    {
-      label: 'Tổng điểm nhóm',
-      value: savedRecord
-        ? `${recordStats.expectedTotalPoints.toLocaleString('vi-VN')} point`
-        : '0 point',
-      sub: savedRecord
-        ? `Độ lệch: ${recordStats.pointSpread} point`
-        : 'Chưa lưu bảng chia cap',
-      icon: Award,
-    },
-    {
-      label: 'Nhiều điểm cap nhất',
-      value: (() => {
-        const topList =
-          recordStats.maxPointsMembers && recordStats.maxPointsMembers.length > 0
-            ? recordStats.maxPointsMembers
-            : recordStats.maxPointsMember
-              ? [recordStats.maxPointsMember]
-              : [];
-        const top = topList[0];
-        if (!savedRecord || !top || (top.totalPoints <= 0 && top.totalCap <= 0)) {
-          return '—';
-        }
-        if (topList.length > 2) {
-          return `${topList[0].name}, ${topList[1].name} +${topList.length - 2}`;
-        }
-        return topList.map((m) => m.name).join(', ');
-      })(),
-      sub: (() => {
-        const top = recordStats.maxPointsMember;
-        if (!savedRecord || !top || (top.totalPoints <= 0 && top.totalCap <= 0)) {
-          return 'Nhóm trưởng chưa chia cap';
-        }
-        return `${top.totalPoints.toLocaleString('vi-VN')} point · ${top.totalCap} cap`;
-      })(),
-      icon: Target,
-    },
-  ];
+  const kpis = useMemo(
+    () => [
+      {
+        label: activeGroup?.name || 'Nhóm hiện tại',
+        value: `${activeCount}/${members.length}`,
+        sub:
+          participatingCount < activeCount
+            ? `${participatingCount} TV có ca chia cap`
+            : 'Thành viên hoạt động',
+        icon: Users,
+      },
+      {
+        label: `Offer ngày ${dateHeaderInfo.shortDate}`,
+        value: savedRecord ? sortedOffers.length : 0,
+        sub: savedRecord
+          ? `Tổng ${recordStats.expectedTotalCap} cap`
+          : 'Nhóm trưởng chưa chia cap',
+        icon: Briefcase,
+      },
+      {
+        label: 'Tổng điểm nhóm',
+        value: savedRecord
+          ? `${recordStats.expectedTotalPoints.toLocaleString('vi-VN')} point`
+          : '0 point',
+        sub: savedRecord
+          ? `Độ lệch: ${recordStats.pointSpread} point`
+          : 'Chưa lưu bảng chia cap',
+        icon: Award,
+      },
+      {
+        label: 'Nhiều điểm cap nhất',
+        value: (() => {
+          const topList =
+            recordStats.maxPointsMembers && recordStats.maxPointsMembers.length > 0
+              ? recordStats.maxPointsMembers
+              : recordStats.maxPointsMember
+                ? [recordStats.maxPointsMember]
+                : [];
+          const top = topList[0];
+          if (!savedRecord || !top || (top.totalPoints <= 0 && top.totalCap <= 0)) {
+            return '—';
+          }
+          if (topList.length > 2) {
+            return `${topList[0].name}, ${topList[1].name} +${topList.length - 2}`;
+          }
+          return topList.map((m) => m.name).join(', ');
+        })(),
+        sub: (() => {
+          const top = recordStats.maxPointsMember;
+          if (!savedRecord || !top || (top.totalPoints <= 0 && top.totalCap <= 0)) {
+            return 'Nhóm trưởng chưa chia cap';
+          }
+          return `${top.totalPoints.toLocaleString('vi-VN')} point · ${top.totalCap} cap`;
+        })(),
+        icon: Target,
+      },
+    ],
+    [
+      activeGroup?.name,
+      activeCount,
+      members.length,
+      participatingCount,
+      dateHeaderInfo.shortDate,
+      savedRecord,
+      sortedOffers.length,
+      recordStats.expectedTotalCap,
+      recordStats.expectedTotalPoints,
+      recordStats.pointSpread,
+      recordStats.maxPointsMembers,
+      recordStats.maxPointsMember,
+    ]
+  );
 
   const columns = useMemo(
     () => [
@@ -504,41 +557,17 @@ export default function DashboardView({
             ? 'cap-col-dimmed'
             : '',
         }),
-        render: (_, camp) => {
-          const val = recordMatrix[camp.id]?.[mem.id] ?? 0;
-          if (val <= 0) {
-            return <span className="font-tabular text-slate-300 dark:text-slate-600 font-normal">0</span>;
-          }
-
-          const isDone = Boolean(dateCompletions?.[camp.id]?.[mem.id]);
-          return (
-            <button
-              type="button"
-              onClick={() => onToggleCompletion && onToggleCompletion(camp.id, mem.id, !isDone)}
-              aria-pressed={isDone}
-              aria-label={`${isDone ? 'Bỏ đánh dấu xong' : 'Đánh dấu đã xong'} ${val} cap của ${mem.name} ở offer ${camp.code}`}
-              title={
-                isDone
-                  ? 'Đã làm xong cap này (đồng bộ theo thời gian thực). Bấm để bỏ đánh dấu.'
-                  : 'Bấm để tích dấu đã làm xong cap này'
-              }
-              className={`inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-md border text-xs font-tabular transition-colors cursor-pointer ${
-                isDone
-                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700/80 text-emerald-700 dark:text-emerald-300 font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
-                  : isFocused
-                  ? 'bg-white dark:bg-slate-900 border-blue-200 dark:border-blue-700 text-[#1D4ED8] dark:text-blue-300 font-bold hover:border-[#2563EB] hover:bg-blue-50 dark:hover:bg-blue-950/60'
-                  : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-semibold hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/40'
-              }`}
-            >
-              <span>{val}</span>
-              {isDone ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
-              ) : (
-                <Check className="w-3 h-3 text-slate-300 dark:text-slate-500 shrink-0" aria-hidden="true" />
-              )}
-            </button>
-          );
-        },
+        render: (_, camp) => (
+          <DashboardMemberCell
+            store={cellStoreRef.current}
+            offerId={camp.id}
+            offerCode={camp.code}
+            memberId={mem.id}
+            memberName={mem.name}
+            isFocused={isFocused}
+            onToggleCompletion={onToggleCompletion}
+          />
+        ),
       };
     }),
   ],
@@ -547,7 +576,6 @@ export default function DashboardView({
     recordMatrix,
     orderedMembers,
     selectedDate,
-    dateCompletions,
     onToggleCompletion,
     toggleFocusMember,
   ]
@@ -824,15 +852,7 @@ export default function DashboardView({
                 <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
                   <button
                     type="button"
-                    onClick={handleCopyMemberSchedule}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border border-[#2563EB] bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    Copy lịch {focusedMember.name}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOnlyAssignedOffers((prev) => !prev)}
+                    onClick={handleToggleOnlyAssigned}
                     aria-pressed={onlyAssignedOffers}
                     className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       onlyAssignedOffers
@@ -890,7 +910,7 @@ export default function DashboardView({
           <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
             <button
               type="button"
-              onClick={() => setMobileLayout('cards')}
+              onClick={() => handleSwitchMobileLayout('cards')}
               aria-pressed={mobileLayout === 'cards'}
               className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
                 mobileLayout === 'cards' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-300'
@@ -901,7 +921,7 @@ export default function DashboardView({
             </button>
             <button
               type="button"
-              onClick={() => setMobileLayout('table')}
+              onClick={() => handleSwitchMobileLayout('table')}
               aria-pressed={mobileLayout === 'table'}
               className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
                 mobileLayout === 'table' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-300'
@@ -914,7 +934,7 @@ export default function DashboardView({
         </div>
 
         {/* Mobile Compact Cards Grouped by Giờ CAP chung */}
-        {mobileLayout === 'cards' && (
+        {isMobileViewport && mobileLayout === 'cards' && (
           <div className="flex flex-col gap-3 md:hidden">
             {mobileGroupedByHour.length === 0 ? (
               <div className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
@@ -1032,11 +1052,12 @@ export default function DashboardView({
         )}
 
         {/* Full Matrix Table (Always visible on md+, or when toggled to table on mobile) */}
-        <div
-          ref={tableContainerRef}
-          className={mobileLayout === 'cards' ? 'hidden md:block' : 'block'}
-        >
-          <Table
+        {(!isMobileViewport || mobileLayout === 'table') && (
+          <div
+            ref={tableContainerRef}
+            className={mobileLayout === 'cards' ? 'hidden md:block' : 'block'}
+          >
+            <Table
             dataSource={displayedOffers}
             columns={columns}
             rowKey="id"
@@ -1130,9 +1151,12 @@ export default function DashboardView({
               </Table.Summary>
             )}
           />
-        </div>
+          </div>
+        )}
       </section>
       )}
     </div>
   );
 }
+
+export default memo(DashboardView);

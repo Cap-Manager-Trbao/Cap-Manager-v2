@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Minus, Plus } from 'lucide-react';
 import {
   computeSteppedCapValue,
@@ -12,7 +12,7 @@ import {
  * Supports compact stacked up/down ('vertical') or side-by-side ('horizontal') controls,
  * prevents focus/blur races during rapid clicks, and commits normalized integers cleanly.
  */
-export default function CapMatrixCellInput({
+function CapMatrixCellInput({
   value = 0,
   min = 0,
   max = 999,
@@ -204,7 +204,7 @@ export default function CapMatrixCellInput({
 
   if (isVerticalStepper) {
     return (
-      <div className="inline-flex items-stretch h-7 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 overflow-hidden focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-blue-500/20 transition-colors">
+      <div className="inline-flex items-stretch h-7 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 overflow-hidden focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-blue-500/20">
         {inputElement}
         <div className="flex flex-col w-[18px] border-l border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 divide-y divide-slate-200 dark:divide-slate-700 shrink-0">
           <button
@@ -214,7 +214,7 @@ export default function CapMatrixCellInput({
             title="Tăng 1 cap"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => handleStepClick(1)}
-            className="flex-1 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-[#2563EB] dark:hover:bg-slate-700 dark:hover:text-blue-400 active:bg-blue-100 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+            className="flex-1 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-[#2563EB] dark:hover:bg-slate-700 dark:hover:text-blue-400 active:bg-blue-100 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
           >
             <ChevronUp className="w-3 h-3 stroke-[2.25]" aria-hidden="true" />
           </button>
@@ -225,7 +225,7 @@ export default function CapMatrixCellInput({
             title="Giảm 1 cap"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => handleStepClick(-1)}
-            className="flex-1 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-[#2563EB] dark:hover:bg-slate-700 dark:hover:text-blue-400 active:bg-blue-100 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+            className="flex-1 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-[#2563EB] dark:hover:bg-slate-700 dark:hover:text-blue-400 active:bg-blue-100 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
           >
             <ChevronDown className="w-3 h-3 stroke-[2.25]" aria-hidden="true" />
           </button>
@@ -258,11 +258,13 @@ export default function CapMatrixCellInput({
         title="Tăng 1 cap"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => handleStepClick(1)}
-        className={`${btnSizeClass} rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 flex items-center justify-center text-slate-700 dark:text-slate-200 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed shrink-0`}
+        className={`${btnSizeClass} rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed shrink-0`}
       >
         <Plus className={iconSizeClass} aria-hidden="true" />
       </button>
     </div>
   );
 }
+
+export default memo(CapMatrixCellInput);
 

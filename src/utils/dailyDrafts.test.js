@@ -7,6 +7,7 @@ import {
   sanitizeDailyDraftsMap,
   syncCatalogFromDailySelection,
   syncDateDraftFromCatalog,
+  updateDailyDraftSingleDate,
 } from './dailyDrafts.js';
 
 const MEMBERS = [
@@ -264,3 +265,36 @@ test('syncCatalogFromDailySelection unhides checked offers and syncs totalCap ba
   assert.equal(blue.totalCap, 9);
 });
 
+test('updateDailyDraftSingleDate updates target date without cloning sibling dates and enforces 14-day cap', () => {
+  const siblingEntry = {
+    campaigns: [RED],
+    matrix: { 'off-red': { m1: 2, m2: 3 } },
+    updatedAt: '2026-11-29T08:00:00.000Z',
+  };
+  const existing = { '2026-11-29': siblingEntry };
+
+  const next = updateDailyDraftSingleDate(
+    existing,
+    '2026-11-30',
+    [BLUE],
+    { 'off-blue': { m1: 4, m2: 2 } },
+    '2026-11-30T09:00:00.000Z'
+  );
+
+  // Sibling entry stays identical by reference (no re-sanitization cost)
+  assert.equal(next['2026-11-29'], siblingEntry);
+  assert.deepEqual(next['2026-11-30'].matrix['off-blue'], { m1: 4, m2: 2 });
+  assert.equal(next['2026-11-30'].updatedAt, '2026-11-30T09:00:00.000Z');
+
+  // Adding beyond 14 dates keeps only the 14 most recent ISO keys
+  let rolling = { ...next };
+  for (let day = 1; day <= 15; day++) {
+    const d = `2026-12-${String(day).padStart(2, '0')}`;
+    rolling = updateDailyDraftSingleDate(rolling, d, [RED], { 'off-red': { m1: day, m2: 0 } });
+  }
+  const keys = Object.keys(rolling).sort();
+  assert.equal(keys.length, 14);
+  assert.equal(rolling['2026-11-29'], undefined);
+  assert.equal(rolling['2026-12-01'], undefined);
+  assert.equal(rolling['2026-12-15'].matrix['off-red'].m1, 15);
+});

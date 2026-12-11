@@ -54,14 +54,14 @@ export function resolvePwaInstallAction({
 }
 
 /**
- * Only Group 1's authenticated Leader (viewing Group 1) should see the
- * "Cài App về điện thoại" install UI; regular viewers and other groups stay hidden.
+ * Any authenticated Leader viewing their group can see the
+ * "Cài đặt App điện thoại (PWA)" install UI; regular viewers stay hidden.
  */
 export function canShowPwaInstallFeature({ authSession = null, activeGroupId = '' } = {}) {
   return Boolean(
     authSession &&
-      authSession.groupId === 'group-1' &&
-      (!activeGroupId || activeGroupId === 'group-1')
+      authSession.groupId &&
+      (!activeGroupId || authSession.groupId === activeGroupId)
   );
 }
 

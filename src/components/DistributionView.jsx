@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Alert,
   Button,
@@ -34,6 +34,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
+import { useIsMobileViewport } from '../hooks/useViewport.ts';
 import {
   detectDistributionShiftConflicts,
   detectMissingShiftSchedules,
@@ -55,6 +56,7 @@ import {
   applyQuickDailyOfferSelection,
   buildQuickDailyOfferList,
 } from '../utils/dailyDrafts.js';
+import { createSliceStore, stabilizeArrayByElementRef } from '../utils/matrixStore.js';
 import {
   addDaysToIso,
   formatCalendarDateHeader,
@@ -63,12 +65,712 @@ import {
   getTodayDateString,
 } from '../utils/storage.js';
 
+const SHIFT_BY_ID = new Map(SHIFTS.map((s) => [s.id, s]));
+
 function formatShiftShort(shifts) {
   if (!Array.isArray(shifts) || shifts.length === 0) return 'Nghỉ';
-  return shifts.map((id) => SHIFTS.find((s) => s.id === id)?.label || id).join(', ');
+  return shifts.map((id) => SHIFT_BY_ID.get(id)?.label || id).join(', ');
 }
 
-export default function DistributionView({
+const OfferAssignedTotalCell = memo(function OfferAssignedTotalCell({
+  store,
+  offerId,
+  targetCap,
+}) {
+  const packed = useSyncExternalStore(store.subscribe, () => {
+    const val = store.getSnapshot().validationByCampId[offerId];
+    if (!val) return '0:0:none';
+    return `${val.assignedCap}:${val.diff}:${val.status}`;
+  });
+  const [assignedStr, diffStr, status] = packed.split(':');
+  const assignedCap = Number(assignedStr) || 0;
+  const diff = Number(diffStr) || 0;
+  const hasVal = status !== 'none';
+  const isOk = hasVal && status === 'valid';
+
+  return (
+    <div className="font-tabular text-right whitespace-nowrap text-xs">
+      <span
+        className={`font-semibold ${
+          isOk ? 'text-slate-900 dark:text-slate-100' : 'text-red-600 dark:text-red-400'
+        }`}
+      >
+        {assignedCap}
+      </span>
+      <span className="text-slate-400 dark:text-slate-500"> / {targetCap}</span>
+      {!isOk && hasVal && (
+        <div className="text-[11px] font-medium text-red-600 dark:text-red-400">
+          {diff > 0 ? `Vượt +${diff}` : `Thiếu ${diff}`}
+        </div>
+      )}
+    </div>
+  );
+});
+
+const DistributionGridCell = memo(function DistributionGridCell({
+  store,
+  offerId,
+  offerCode,
+  memberId,
+  memberName,
+  memActive,
+  isBaseEligible,
+  isAvailableForCycle,
+  isShiftAutoExcluded,
+  excludedCategory,
+  canEdit,
+  onCellChange,
+  onCellStep,
+  onToggleLockCell,
+}) {
+  const packed = useSyncExternalStore(store.subscribe, () => {
+    const s = store.getSnapshot();
+    const val = s.matrix[offerId]?.[memberId] ?? 0;
+    const locked = s.lockedCells?.[offerId]?.[memberId] ? 1 : 0;
+    return `${val}:${locked}`;
+  });
+  const sep = packed.indexOf(':');
+  const cellVal = Number(packed.slice(0, sep));
+  const isLocked = packed.slice(sep + 1) === '1';
+
+  const handleCommit = useCallback(
+    (nextVal) => onCellChange(offerId, memberId, nextVal),
+    [onCellChange, offerId, memberId]
+  );
+
+  const handleStep = useMemo(
+    () => (onCellStep ? (delta) => onCellStep(offerId, memberId, delta) : null),
+    [onCellStep, offerId, memberId]
+  );
+
+  if (!isBaseEligible && cellVal === 0 && !isLocked) {
+    const reason = !memActive
+      ? 'Thành viên tạm nghỉ'
+      : !isAvailableForCycle
+        ? 'Nghỉ Ca 2, 3 hôm nay & Ca 1 sáng mai (không chia cap)'
+        : 'Không thuộc điều kiện offer';
+    return (
+      <span
+        title={reason}
+        className="text-xs text-slate-300 dark:text-slate-600 font-tabular select-none"
+      >
+        —
+      </span>
+    );
+  }
+
+  if (!canEdit) {
+    return (
+      <span
+        className={`font-tabular ${
+          cellVal > 0
+            ? 'font-semibold text-slate-900 dark:text-slate-100'
+            : 'text-slate-300 dark:text-slate-600'
+        }`}
+      >
+        {cellVal}
+      </span>
+    );
+  }
+
+  const excludedTooltip =
+    isShiftAutoExcluded && !isLocked && cellVal === 0
+      ? excludedCategory === 'evening_20h_cap23h' || excludedCategory === 'all_day_cap23h'
+        ? 'Chỉ làm Ca 1 mai (không có Ca 2, Ca 3 hôm nay — máy tự chia 0 cap offer 23h; vẫn mở ô để chỉnh tay nếu tăng ca)'
+        : 'Không có Ca 3 hôm nay hoặc Ca 1 mai (máy tự chia 0 cap offer mở 20h khác 23h; vẫn mở ô để chỉnh tay nếu tăng ca)'
+      : undefined;
+
+  return (
+    <div
+      title={excludedTooltip}
+      className={`inline-flex items-center justify-center gap-1 rounded-md px-1 py-0.5 ${
+        isLocked
+          ? 'bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/80'
+          : isShiftAutoExcluded && cellVal === 0
+            ? 'bg-slate-50/70 dark:bg-slate-800/60 border border-dashed border-slate-200 dark:border-slate-700'
+            : ''
+      }`}
+    >
+      <CapMatrixCellInput
+        showStepper
+        stepperLayout="vertical"
+        min={0}
+        max={999}
+        value={cellVal}
+        ariaLabel={`cap của ${memberName} cho offer ${offerCode}`}
+        decrementAriaLabel={`Giảm 1 cap của ${memberName} cho offer ${offerCode}`}
+        incrementAriaLabel={`Tăng 1 cap của ${memberName} cho offer ${offerCode}`}
+        onCommit={handleCommit}
+        onStep={handleStep}
+        className="cap-matrix-cell-input"
+      />
+      <button
+        type="button"
+        onClick={() => onToggleLockCell && onToggleLockCell(offerId, memberId)}
+        aria-pressed={isLocked}
+        aria-label={`${isLocked ? 'Mở khóa' : 'Ghim'} cap của ${memberName} cho offer ${offerCode}`}
+        title={
+          isLocked
+            ? 'Đang ghim ô này (giữ nguyên khi chia tự động / xác nhận tăng ca). Bấm để mở khóa.'
+            : 'Ghim cố định số cap ô này trước khi tự động chia'
+        }
+        className={`p-1 rounded cursor-pointer shrink-0 ${
+          isLocked
+            ? 'text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+            : 'text-slate-400 dark:text-slate-500 hover:text-[#2563EB] dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+        }`}
+      >
+        {isLocked ? (
+          <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+        ) : (
+          <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+        )}
+      </button>
+    </div>
+  );
+});
+
+const DistributionFooterAssignedCapCell = memo(function DistributionFooterAssignedCapCell({ store }) {
+  const packed = useSyncExternalStore(store.subscribe, () => {
+    const s = store.getSnapshot();
+    return `${s.assignedTotalCap}:${s.expectedTotalCap}`;
+  });
+  const [assignedStr, expectedStr] = packed.split(':');
+  const assignedTotalCap = Number(assignedStr) || 0;
+  const expectedTotalCap = Number(expectedStr) || 0;
+  return (
+    <>
+      <span
+        className={
+          assignedTotalCap === expectedTotalCap
+            ? 'text-[#0F172A] dark:text-slate-100'
+            : 'text-red-600 dark:text-red-400'
+        }
+      >
+        {assignedTotalCap}
+      </span>
+      <span className="text-slate-500 dark:text-slate-400 font-normal"> / {expectedTotalCap}</span>
+    </>
+  );
+});
+
+const DistributionFooterTotalPointsCell = memo(function DistributionFooterTotalPointsCell({ store }) {
+  const assignedTotalPoints = useSyncExternalStore(
+    store.subscribe,
+    () => store.getSnapshot().assignedTotalPoints
+  );
+  return <>{(assignedTotalPoints || 0).toLocaleString('vi-VN')} point</>;
+});
+
+const DistributionMemberCapCell = memo(function DistributionMemberCapCell({ store, memberId }) {
+  const totalCap = useSyncExternalStore(
+    store.subscribe,
+    () => store.getSnapshot().memberTotalsMap[memberId]?.totalCap ?? 0
+  );
+  return <>{totalCap}</>;
+});
+
+const DistributionMemberPointsCell = memo(function DistributionMemberPointsCell({ store, memberId }) {
+  const totalPoints = useSyncExternalStore(
+    store.subscribe,
+    () => store.getSnapshot().memberTotalsMap[memberId]?.totalPoints ?? 0
+  );
+  return <>{(totalPoints || 0).toLocaleString('vi-VN')} point</>;
+});
+
+const SaveHistoryModal = memo(function SaveHistoryModal({
+  open,
+  onClose,
+  targetDate,
+  history,
+  settings,
+  telegramConfigured,
+  sortedOffersCount,
+  stats,
+  matrix,
+  campaigns,
+  onSaveHistory,
+}) {
+  const [saveDate, setSaveDate] = useState(targetDate);
+  const [saveNote, setSaveNote] = useState('');
+  const [savingHistory, setSavingHistory] = useState(false);
+  const [sendTelegramOnSave, setSendTelegramOnSave] = useState(true);
+
+  useEffect(() => {
+    if (!open) return;
+    setSaveDate(targetDate);
+    setSaveNote('');
+    setSendTelegramOnSave(Boolean(settings?.telegramEnabled));
+  }, [open, targetDate, settings?.telegramEnabled]);
+
+  const existingSameDay = useMemo(
+    () => history.find((h) => h.date === saveDate) || null,
+    [history, saveDate]
+  );
+
+  const handleConfirmSave = async (overwriteHistoryId = null) => {
+    if (!saveDate || savingHistory) return;
+    setSavingHistory(true);
+    try {
+      const shouldSendTelegram = Boolean(settings?.telegramEnabled && sendTelegramOnSave);
+      const ok = await onSaveHistory(
+        saveDate,
+        saveNote,
+        matrix,
+        overwriteHistoryId,
+        null,
+        {
+          sendTelegram: shouldSendTelegram,
+          overrideCampaigns: campaigns,
+        }
+      );
+      if (ok !== false) {
+        onClose();
+        setSaveNote('');
+      }
+    } finally {
+      setSavingHistory(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="Lưu kết quả chia cap vào lịch sử"
+      open={open}
+      onCancel={() => {
+        if (!savingHistory) onClose();
+      }}
+      footer={
+        existingSameDay
+          ? [
+              <Button
+                key="cancel"
+                disabled={savingHistory}
+                onClick={onClose}
+              >
+                Hủy
+              </Button>,
+              <Button
+                key="new"
+                disabled={savingHistory}
+                onClick={() => handleConfirmSave(null)}
+              >
+                Lưu thêm bản mới
+              </Button>,
+              <Button
+                key="overwrite"
+                type="primary"
+                loading={savingHistory}
+                onClick={() => handleConfirmSave(existingSameDay.id)}
+              >
+                Ghi đè bản ngày này
+              </Button>,
+            ]
+          : [
+              <Button
+                key="cancel"
+                disabled={savingHistory}
+                onClick={onClose}
+              >
+                Hủy
+              </Button>,
+              <Button
+                key="save"
+                type="primary"
+                loading={savingHistory}
+                onClick={() => handleConfirmSave(null)}
+              >
+                Lưu kết quả
+              </Button>,
+            ]
+      }
+    >
+      <div className="flex flex-col gap-4 py-2">
+        <div>
+          <label htmlFor="history-save-date" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
+            Ngày thực hiện
+          </label>
+          <DatePicker
+            id="history-save-date"
+            allowClear={false}
+            format="DD/MM/YYYY"
+            value={dayjs(saveDate || targetDate, 'YYYY-MM-DD')}
+            onChange={(val) => val && setSaveDate(val.format('YYYY-MM-DD'))}
+            className="w-full font-tabular"
+          />
+        </div>
+
+        {existingSameDay && (
+          <Alert
+            type="warning"
+            showIcon
+            title={`Đã có bản lưu lịch sử cho ngày ${formatIsoToDdMmYyyy(saveDate)}`}
+            description={
+              <span className="text-xs">
+                Bản trước đó lưu lúc{' '}
+                <strong className="font-tabular">
+                  {formatVietnamTimeHHMM(existingSameDay.savedAt)}
+                </strong>{' '}
+                ({existingSameDay.stats?.assignedTotalCap ?? 0} cap
+                {existingSameDay.note ? ` · "${existingSameDay.note}"` : ''}). Bạn có thể ghi đè bản cũ để tránh trùng hoặc lưu thêm bản mới.
+              </span>
+            }
+          />
+        )}
+
+        <div>
+          <label htmlFor="history-save-note" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
+            Ghi chú (không bắt buộc)
+          </label>
+          <Input
+            id="history-save-note"
+            placeholder="Ví dụ: Chia ca tối ngày 20/11"
+            value={saveNote}
+            onChange={(e) => setSaveNote(e.target.value)}
+          />
+        </div>
+        <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 font-tabular">
+          Tổng offer: {sortedOffersCount} · Tổng cap: {stats.assignedTotalCap}/{stats.expectedTotalCap} · Tổng điểm: {stats.assignedTotalPoints.toLocaleString('vi-VN')} point
+        </div>
+        {settings?.telegramEnabled && (
+          <div className="p-3 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60">
+            <Checkbox
+              checked={sendTelegramOnSave}
+              onChange={(e) => setSendTelegramOnSave(e.target.checked)}
+            >
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                Gửi ảnh bảng chia cap về Group Telegram
+              </span>
+            </Checkbox>
+            <div className="text-xs text-slate-500 dark:text-slate-400 pl-6 mt-1">
+              {!telegramConfigured
+                ? 'Nhóm chưa cấu hình đủ Bot/Chat ID trong Cài đặt.'
+                : existingSameDay
+                ? 'Sẽ gửi kèm ảnh bảng mới cùng thông báo Cập nhật cap vào Group Telegram.'
+                : 'Sẽ gửi kèm ảnh bảng chia cap mới vào Group Telegram.'}
+            </div>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+});
+
+const DailyOfferPickerModal = memo(function DailyOfferPickerModal({
+  open,
+  onClose,
+  targetDate,
+  targetDateDisplay,
+  todayLabel,
+  masterCampaigns,
+  campaigns,
+  matrix,
+  members,
+  validationByCampId,
+  onApplyDailyOffers,
+}) {
+  const [dailyOfferItems, setDailyOfferItems] = useState([]);
+  const [dailyOfferSearch, setDailyOfferSearch] = useState('');
+  const [dailyOfferSaving, setDailyOfferSaving] = useState(false);
+  const deferredSearch = useDeferredValue(dailyOfferSearch);
+
+  useEffect(() => {
+    if (!open) return;
+    const catalog = masterCampaigns.length > 0 ? masterCampaigns : campaigns;
+    setDailyOfferItems(buildQuickDailyOfferList(catalog, campaigns));
+    setDailyOfferSearch('');
+  }, [open, masterCampaigns, campaigns]);
+
+  const filteredDailyOfferItems = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    if (!q) return dailyOfferItems;
+    return dailyOfferItems.filter(
+      (item) =>
+        String(item.code || '').toLowerCase().includes(q) ||
+        String(item.name || '').toLowerCase().includes(q)
+    );
+  }, [dailyOfferItems, deferredSearch]);
+
+  const dailyOfferSummary = useMemo(() => {
+    let selectedCount = 0;
+    let totalCap = 0;
+    let totalPoints = 0;
+    for (const item of dailyOfferItems) {
+      if (!item.checked) continue;
+      selectedCount++;
+      const cap = Math.max(0, Number(item.totalCap) || 0);
+      totalCap += cap;
+      totalPoints += cap * (Number(item.pointsPerCap) || 0);
+    }
+    return { selectedCount, totalCap, totalPoints };
+  }, [dailyOfferItems]);
+
+  const handleApplyDailyOfferModal = async () => {
+    if (!onApplyDailyOffers || dailyOfferSaving) return;
+    setDailyOfferSaving(true);
+    try {
+      const catalog = masterCampaigns.length > 0 ? masterCampaigns : campaigns;
+      const next = applyQuickDailyOfferSelection({
+        catalogCampaigns: catalog,
+        currentDateCampaigns: campaigns,
+        currentDateMatrix: matrix,
+        members,
+        selectionItems: dailyOfferItems,
+      });
+      const ok = await onApplyDailyOffers(
+        targetDate,
+        next.campaigns,
+        next.matrix,
+        dailyOfferItems
+      );
+      if (ok !== false) {
+        onClose();
+      }
+    } finally {
+      setDailyOfferSaving(false);
+    }
+  };
+
+  const modalColumns = useMemo(
+    () => [
+      {
+        title: 'Chọn',
+        key: 'checked',
+        width: 60,
+        align: 'center',
+        render: (_, row) => (
+          <Checkbox
+            checked={row.checked}
+            aria-label={`Chọn offer ${row.code}`}
+            onChange={(e) => {
+              const nextChecked = e.target.checked;
+              setDailyOfferItems((prev) =>
+                prev.map((it) =>
+                  it.id === row.id ? { ...it, checked: nextChecked } : it
+                )
+              );
+            }}
+          />
+        ),
+      },
+      {
+        title: 'ID',
+        dataIndex: 'code',
+        key: 'code',
+        width: 80,
+        render: (code) => (
+          <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100 text-xs">{code}</span>
+        ),
+      },
+      {
+        title: 'Tên offer',
+        dataIndex: 'name',
+        key: 'name',
+        render: (name, row) => {
+          const currentAssigned = validationByCampId[row.id]?.assignedCap || 0;
+          return (
+            <div className="min-w-0">
+              <div
+                className={`text-xs font-medium truncate ${
+                  row.checked ? 'text-slate-900 dark:text-slate-100' : 'text-slate-400 dark:text-slate-500'
+                }`}
+                title={name}
+              >
+                {name}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+                {row.catalogHidden && (
+                  <span
+                    className={
+                      row.checked
+                        ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                        : undefined
+                    }
+                  >
+                    {row.checked
+                      ? 'Sẽ bật hiện bên Quản lý offer'
+                      : 'Đang ẩn ở Quản lý offer'}
+                  </span>
+                )}
+                {row.inCatalog &&
+                  row.checked &&
+                  row.catalogTotalCap !== undefined &&
+                  row.totalCap !== row.catalogTotalCap && (
+                    <span className="text-amber-600 dark:text-amber-400 font-tabular font-medium">
+                      Đồng bộ cap Quản lý offer: {row.catalogTotalCap} → {row.totalCap}
+                    </span>
+                  )}
+                {!row.inCatalog && <span>Offer riêng của ngày này</span>}
+                {currentAssigned > 0 && (
+                  <span className="text-[#2563EB] dark:text-blue-400 font-tabular">
+                    Đang chia {currentAssigned} cap trên bảng
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        title: 'Giờ cap',
+        key: 'capHour',
+        width: 96,
+        align: 'center',
+        render: (_, row) => (
+          <div className="text-xs font-tabular leading-tight">
+            <div className="font-semibold text-slate-700 dark:text-slate-200">{row.capHour || '-'}</div>
+            <div className="text-[10px] text-slate-400 dark:text-slate-500">Mở: {row.openHour}</div>
+          </div>
+        ),
+      },
+      {
+        title: 'Điểm/cap',
+        dataIndex: 'pointsPerCap',
+        key: 'pointsPerCap',
+        width: 92,
+        align: 'right',
+        render: (pts) => (
+          <span className="font-tabular text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap">
+            {pts} point
+          </span>
+        ),
+      },
+      {
+        title: `Số cap (${todayLabel})`,
+        key: 'totalCap',
+        width: 118,
+        align: 'right',
+        render: (_, row) => (
+          <CapMatrixCellInput
+            min={0}
+            max={9999}
+            disabled={!row.checked}
+            ariaLabel={`Số cap ngày ${todayLabel} cho ${row.code}`}
+            value={row.totalCap}
+            onCommit={(nextCap) => {
+              setDailyOfferItems((prev) =>
+                prev.map((it) =>
+                  it.id === row.id ? { ...it, totalCap: nextCap } : it
+                )
+              );
+            }}
+            className="w-20"
+          />
+        ),
+      },
+    ],
+    [validationByCampId, todayLabel]
+  );
+
+  return (
+    <Modal
+      title={`Chọn nhanh offer cho ngày ${targetDateDisplay}`}
+      open={open}
+      onCancel={() => {
+        if (!dailyOfferSaving) onClose();
+      }}
+      width="min(860px, 96vw)"
+      footer={[
+        <Button key="cancel" disabled={dailyOfferSaving} onClick={onClose}>
+          Hủy
+        </Button>,
+        <Button
+          key="apply"
+          type="primary"
+          loading={dailyOfferSaving}
+          onClick={handleApplyDailyOfferModal}
+        >
+          Áp dụng cho ngày {targetDateDisplay}
+        </Button>,
+      ]}
+    >
+      <div className="flex flex-col gap-3 pt-1">
+        <p className="text-xs text-slate-600 dark:text-slate-300 m-0">
+          Tick chọn các offer chạy trong ngày <strong>{targetDateDisplay}</strong> và chỉnh nhanh{' '}
+          <strong>Số cap</strong>. Các offer được chọn sẽ tự động{' '}
+          <strong>bật hiện và đồng bộ Số cap sang Quản lý offer</strong> (không ảnh hưởng các ngày đã lưu khác).
+        </p>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Input
+            value={dailyOfferSearch}
+            onChange={(e) => setDailyOfferSearch(e.target.value)}
+            placeholder="Tìm theo mã ID hoặc tên offer..."
+            prefix={<Search className="w-3.5 h-3.5 text-slate-400" />}
+            allowClear
+            className="w-full sm:flex-1 sm:min-w-[220px]"
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="small"
+              onClick={() =>
+                setDailyOfferItems((prev) => prev.map((it) => ({ ...it, checked: true })))
+              }
+            >
+              Chọn tất cả
+            </Button>
+            <Button
+              size="small"
+              onClick={() =>
+                setDailyOfferItems((prev) => prev.map((it) => ({ ...it, checked: false })))
+              }
+            >
+              Bỏ chọn hết
+            </Button>
+            <Button
+              size="small"
+              icon={<RefreshCw className="w-3 h-3" />}
+              onClick={() => {
+                const catalogMap = new Map(
+                  (masterCampaigns || []).map((c) => [c.id, c])
+                );
+                setDailyOfferItems((prev) =>
+                  prev.map((it) => {
+                    const cat = catalogMap.get(it.id);
+                    if (!cat) return { ...it, checked: false };
+                    return {
+                      ...it,
+                      checked: !cat.hidden,
+                      totalCap: Number(cat.totalCap) || 0,
+                    };
+                  })
+                );
+              }}
+            >
+              Lấy theo Kho đang bật
+            </Button>
+          </div>
+        </div>
+
+        <Table
+          dataSource={filteredDailyOfferItems}
+          rowKey="id"
+          pagination={false}
+          size="small"
+          bordered
+          scroll={{ y: 360, x: 640 }}
+          locale={{ emptyText: 'Không tìm thấy offer phù hợp.' }}
+          columns={modalColumns}
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 font-tabular">
+          <span>
+            Đã chọn <strong>{dailyOfferSummary.selectedCount}</strong> / {dailyOfferItems.length}{' '}
+            offer cho ngày {todayLabel}
+          </span>
+          <span>
+            Tổng mục tiêu: <strong>{dailyOfferSummary.totalCap} cap</strong> ·{' '}
+            <strong className="text-[#2563EB] dark:text-blue-400">
+              {dailyOfferSummary.totalPoints.toLocaleString('vi-VN')} point
+            </strong>
+          </span>
+        </div>
+      </div>
+    </Modal>
+  );
+});
+
+function DistributionView({
   activeGroup,
   canEdit,
   onOpenLogin,
@@ -108,22 +810,13 @@ export default function DistributionView({
   onNotify,
 }) {
   const [saveModalOpen, setSaveModalOpen] = useState(false);
-  const [saveDate, setSaveDate] = useState(distributionDate || getTodayDateString());
-  const [saveNote, setSaveNote] = useState('');
-  const [savingHistory, setSavingHistory] = useState(false);
-  const [sendTelegramOnSave, setSendTelegramOnSave] = useState(true);
   const [dailyOffersModalOpen, setDailyOffersModalOpen] = useState(false);
-  const [dailyOfferItems, setDailyOfferItems] = useState([]);
-  const [dailyOfferSearch, setDailyOfferSearch] = useState('');
-  const [dailyOfferSaving, setDailyOfferSaving] = useState(false);
   const [mobileDistLayout, setMobileDistLayout] = useState('compact'); // 'compact' | 'table'
   const [mobileCompactGroupBy, setMobileCompactGroupBy] = useState('offer'); // 'offer' | 'member'
   const [expandedMobileKeys, setExpandedMobileKeys] = useState({});
-
-  const existingSameDay = useMemo(
-    () => history.find((h) => h.date === saveDate) || null,
-    [history, saveDate]
-  );
+  const isMobileViewport = useIsMobileViewport();
+  const showMobileCompact = isMobileViewport && mobileDistLayout === 'compact';
+  const showFullTable = !isMobileViewport || mobileDistLayout === 'table';
 
   const lockedCount = useMemo(() => {
     let count = 0;
@@ -144,10 +837,13 @@ export default function DistributionView({
   const todayLabel = formatCalendarDateHeader(targetDate).shortDate;
   const nextDayLabel = formatCalendarDateHeader(nextDate).shortDate;
 
-  const orderedMembers = useMemo(
-    () => sortMembersWorkingFirst(members, targetDate, matrix),
-    [members, targetDate, matrix]
-  );
+  const prevOrderedMembersRef = useRef([]);
+  const orderedMembers = useMemo(() => {
+    const next = sortMembersWorkingFirst(members, targetDate, matrix);
+    const stabilized = stabilizeArrayByElementRef(prevOrderedMembersRef.current, next);
+    prevOrderedMembersRef.current = stabilized;
+    return stabilized;
+  }, [members, targetDate, matrix]);
 
   const shiftConflicts = useMemo(
     () =>
@@ -177,87 +873,22 @@ export default function DistributionView({
     [savedForTargetDate, matrix, campaigns, members]
   );
 
-  const handleConfirmSave = async (overwriteHistoryId = null) => {
-    if (!saveDate || savingHistory) return;
-    setSavingHistory(true);
-    try {
-      const shouldSendTelegram = Boolean(settings.telegramEnabled && sendTelegramOnSave);
-      const ok = await onSaveHistory(
-        saveDate,
-        saveNote,
-        matrix,
-        overwriteHistoryId,
-        null,
-        {
-          sendTelegram: shouldSendTelegram,
-          overrideCampaigns: campaigns,
-        }
-      );
-      if (ok !== false) {
-        setSaveModalOpen(false);
-        setSaveNote('');
-      }
-    } finally {
-      setSavingHistory(false);
-    }
-  };
-
-  const handleOpenDailyOffersModal = () => {
-    const catalog = masterCampaigns.length > 0 ? masterCampaigns : campaigns;
-    setDailyOfferItems(buildQuickDailyOfferList(catalog, campaigns));
-    setDailyOfferSearch('');
-    setDailyOffersModalOpen(true);
-  };
-
-  const filteredDailyOfferItems = useMemo(() => {
-    const q = dailyOfferSearch.trim().toLowerCase();
-    if (!q) return dailyOfferItems;
-    return dailyOfferItems.filter(
-      (item) =>
-        String(item.code || '').toLowerCase().includes(q) ||
-        String(item.name || '').toLowerCase().includes(q)
-    );
-  }, [dailyOfferItems, dailyOfferSearch]);
-
-  const dailyOfferSummary = useMemo(() => {
-    let selectedCount = 0;
-    let totalCap = 0;
-    let totalPoints = 0;
-    for (const item of dailyOfferItems) {
-      if (!item.checked) continue;
-      selectedCount++;
-      const cap = Math.max(0, Number(item.totalCap) || 0);
-      totalCap += cap;
-      totalPoints += cap * (Number(item.pointsPerCap) || 0);
-    }
-    return { selectedCount, totalCap, totalPoints };
-  }, [dailyOfferItems]);
-
-  const handleApplyDailyOfferModal = async () => {
-    if (!onApplyDailyOffers || dailyOfferSaving) return;
-    setDailyOfferSaving(true);
-    try {
-      const catalog = masterCampaigns.length > 0 ? masterCampaigns : campaigns;
-      const next = applyQuickDailyOfferSelection({
-        catalogCampaigns: catalog,
-        currentDateCampaigns: campaigns,
-        currentDateMatrix: matrix,
-        members,
-        selectionItems: dailyOfferItems,
-      });
-      const ok = await onApplyDailyOffers(
-        targetDate,
-        next.campaigns,
-        next.matrix,
-        dailyOfferItems
-      );
-      if (ok !== false) {
-        setDailyOffersModalOpen(false);
-      }
-    } finally {
-      setDailyOfferSaving(false);
-    }
-  };
+  const handleOpenSaveModal = useCallback(() => setSaveModalOpen(true), []);
+  const handleCloseSaveModal = useCallback(() => setSaveModalOpen(false), []);
+  const handleOpenDailyOffersModal = useCallback(() => setDailyOffersModalOpen(true), []);
+  const handleCloseDailyOffersModal = useCallback(() => setDailyOffersModalOpen(false), []);
+  const handleSwitchMobileLayout = useCallback((layout) => {
+    startTransition(() => setMobileDistLayout(layout));
+  }, []);
+  const handleSwitchMobileGroupBy = useCallback((groupBy) => {
+    startTransition(() => setMobileCompactGroupBy(groupBy));
+  }, []);
+  const toggleMobileExpandedKey = useCallback((key, defaultExpanded = false) => {
+    setExpandedMobileKeys((prev) => {
+      const current = prev[key] ?? defaultExpanded;
+      return { ...prev, [key]: !current };
+    });
+  }, []);
 
   const validationByCampId = useMemo(() => {
     const map = {};
@@ -266,6 +897,38 @@ export default function DistributionView({
     }
     return map;
   }, [stats.campaignValidation]);
+
+  const distStoreRef = useRef(null);
+  if (!distStoreRef.current) {
+    distStoreRef.current = createSliceStore({
+      matrix,
+      lockedCells,
+      validationByCampId,
+      memberTotalsMap: stats.memberTotalsMap,
+      assignedTotalCap: stats.assignedTotalCap,
+      expectedTotalCap: stats.expectedTotalCap,
+      assignedTotalPoints: stats.assignedTotalPoints,
+    });
+  }
+  useLayoutEffect(() => {
+    distStoreRef.current.setState({
+      matrix,
+      lockedCells,
+      validationByCampId,
+      memberTotalsMap: stats.memberTotalsMap,
+      assignedTotalCap: stats.assignedTotalCap,
+      expectedTotalCap: stats.expectedTotalCap,
+      assignedTotalPoints: stats.assignedTotalPoints,
+    });
+  }, [
+    matrix,
+    lockedCells,
+    validationByCampId,
+    stats.memberTotalsMap,
+    stats.assignedTotalCap,
+    stats.expectedTotalCap,
+    stats.assignedTotalPoints,
+  ]);
 
   const memberShiftMap = useMemo(() => {
     const map = new Map();
@@ -303,6 +966,7 @@ export default function DistributionView({
       map.set(offer.id, {
         baseEligibleIds,
         autoExcludedMemberIds,
+        excludedCategory: getOfferRuleCategory(offer),
       });
     }
     return map;
@@ -371,27 +1035,13 @@ export default function DistributionView({
         key: 'totalCap',
         align: 'right',
         width: 96,
-        render: (targetCap, offer) => {
-          const val = validationByCampId[offer.id];
-          const isOk = val && val.status === 'valid';
-          return (
-            <div className="font-tabular text-right whitespace-nowrap text-xs">
-              <span
-                className={`font-semibold ${
-                  isOk ? 'text-slate-900 dark:text-slate-100' : 'text-red-600 dark:text-red-400'
-                }`}
-              >
-                {val ? val.assignedCap : 0}
-              </span>
-              <span className="text-slate-400 dark:text-slate-500"> / {targetCap}</span>
-              {!isOk && val && (
-                <div className="text-[11px] font-medium text-red-600 dark:text-red-400">
-                  {val.diff > 0 ? `Vượt +${val.diff}` : `Thiếu ${val.diff}`}
-                </div>
-              )}
-            </div>
-          );
-        },
+        render: (targetCap, offer) => (
+          <OfferAssignedTotalCell
+            store={distStoreRef.current}
+            offerId={offer.id}
+            targetCap={targetCap}
+          />
+        ),
       },
       {
         title: 'Điểm/cap',
@@ -447,117 +1097,98 @@ export default function DistributionView({
             const eligMeta = offerEligibilityMap.get(offer.id);
             const isBaseEligible =
               mem.active !== false && Boolean(eligMeta?.baseEligibleIds.has(mem.id));
-            const cellVal = matrix[offer.id]?.[mem.id] ?? 0;
-            const isLocked = Boolean(lockedCells?.[offer.id]?.[mem.id]);
             const isShiftAutoExcluded =
               isBaseEligible && Boolean(eligMeta?.autoExcludedMemberIds.has(mem.id));
-
-            if (!isBaseEligible && cellVal === 0 && !isLocked) {
-              const reason = !mem.active
-                ? 'Thành viên tạm nghỉ'
-                : !isAvailableForCycle
-                  ? 'Nghỉ Ca 2, 3 hôm nay & Ca 1 sáng mai (không chia cap)'
-                  : 'Không thuộc điều kiện offer';
-              return (
-                <Tooltip title={reason}>
-                  <span className="text-xs text-slate-300 dark:text-slate-600 font-tabular select-none">
-                    —
-                  </span>
-                </Tooltip>
-              );
-            }
-
-            if (!canEdit) {
-              return (
-                <span
-                  className={`font-tabular ${
-                    cellVal > 0
-                      ? 'font-semibold text-slate-900 dark:text-slate-100'
-                      : 'text-slate-300 dark:text-slate-600'
-                  }`}
-                >
-                  {cellVal}
-                </span>
-              );
-            }
-
-            const cellEditor = (
-              <div
-                className={`inline-flex items-center justify-center gap-1 rounded-md px-1 py-0.5 transition-colors ${
-                  isLocked
-                    ? 'bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/80'
-                    : isShiftAutoExcluded && cellVal === 0
-                      ? 'bg-slate-50/70 dark:bg-slate-800/60 border border-dashed border-slate-200 dark:border-slate-700'
-                      : ''
-                }`}
-              >
-                <CapMatrixCellInput
-                  showStepper
-                  stepperLayout="vertical"
-                  min={0}
-                  max={999}
-                  value={cellVal}
-                  ariaLabel={`cap của ${mem.name} cho offer ${offer.code}`}
-                  decrementAriaLabel={`Giảm 1 cap của ${mem.name} cho offer ${offer.code}`}
-                  incrementAriaLabel={`Tăng 1 cap của ${mem.name} cho offer ${offer.code}`}
-                  onCommit={(nextVal) => onCellChange(offer.id, mem.id, nextVal)}
-                  onStep={onCellStep ? (delta) => onCellStep(offer.id, mem.id, delta) : null}
-                  className="cap-matrix-cell-input"
-                />
-                <button
-                  type="button"
-                  onClick={() => onToggleLockCell && onToggleLockCell(offer.id, mem.id)}
-                  aria-pressed={isLocked}
-                  aria-label={`${isLocked ? 'Mở khóa' : 'Ghim'} cap của ${mem.name} cho offer ${offer.code}`}
-                  title={
-                    isLocked
-                      ? 'Đang ghim ô này (giữ nguyên khi chia tự động / xác nhận tăng ca). Bấm để mở khóa.'
-                      : 'Ghim cố định số cap ô này trước khi tự động chia'
-                  }
-                  className={`p-1 rounded transition-colors cursor-pointer shrink-0 ${
-                    isLocked
-                      ? 'text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/60'
-                      : 'text-slate-400 dark:text-slate-500 hover:text-[#2563EB] dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  {isLocked ? (
-                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                  ) : (
-                    <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
-                  )}
-                </button>
-              </div>
+            return (
+              <DistributionGridCell
+                store={distStoreRef.current}
+                offerId={offer.id}
+                offerCode={offer.code}
+                memberId={mem.id}
+                memberName={mem.name}
+                memActive={mem.active !== false}
+                isBaseEligible={isBaseEligible}
+                isAvailableForCycle={isAvailableForCycle}
+                isShiftAutoExcluded={isShiftAutoExcluded}
+                excludedCategory={eligMeta?.excludedCategory}
+                canEdit={canEdit}
+                onCellChange={onCellChange}
+                onCellStep={onCellStep}
+                onToggleLockCell={onToggleLockCell}
+              />
             );
-
-            if (isShiftAutoExcluded && !isLocked && cellVal === 0) {
-              const excludedCategory = getOfferRuleCategory(offer);
-              const excludedTooltip =
-                excludedCategory === 'evening_20h_cap23h' || excludedCategory === 'all_day_cap23h'
-                  ? 'Chỉ làm Ca 1 mai (không có Ca 2, Ca 3 hôm nay — máy tự chia 0 cap offer 23h; vẫn mở ô để chỉnh tay nếu tăng ca)'
-                  : 'Không có Ca 3 hôm nay hoặc Ca 1 mai (máy tự chia 0 cap offer mở 20h khác 23h; vẫn mở ô để chỉnh tay nếu tăng ca)';
-              return <Tooltip title={excludedTooltip}>{cellEditor}</Tooltip>;
-            }
-
-            return cellEditor;
           },
         };
       }),
     ],
     [
-      validationByCampId,
       orderedMembers,
       memberShiftMap,
       targetDate,
       todayLabel,
       nextDayLabel,
       offerEligibilityMap,
-      matrix,
-      lockedCells,
       canEdit,
       onCellChange,
       onCellStep,
       onToggleLockCell,
     ]
+  );
+
+  const renderTableSummary = useCallback(
+    () => (
+      <Table.Summary>
+        <Table.Summary.Row className="bg-[#EFF6FF] dark:bg-blue-950/50 font-semibold">
+          <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A] dark:text-slate-100">
+            Tổng cap
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
+            -
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
+            <DistributionFooterAssignedCapCell store={distStoreRef.current} />
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500 dark:text-slate-400">
+            -
+          </Table.Summary.Cell>
+          {orderedMembers.map((mem, idx) => (
+            <Table.Summary.Cell
+              key={mem.id}
+              index={5 + idx}
+              align="center"
+              className="font-tabular font-bold text-[#0F172A] dark:text-slate-100"
+            >
+              <DistributionMemberCapCell store={distStoreRef.current} memberId={mem.id} />
+            </Table.Summary.Cell>
+          ))}
+        </Table.Summary.Row>
+        <Table.Summary.Row className="bg-slate-50 dark:bg-slate-800/80 font-semibold">
+          <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700 dark:text-slate-200">
+            TỔNG ĐIỂM
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
+            -
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
+            <DistributionFooterTotalPointsCell store={distStoreRef.current} />
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500 dark:text-slate-400">
+            -
+          </Table.Summary.Cell>
+          {orderedMembers.map((mem, idx) => (
+            <Table.Summary.Cell
+              key={mem.id}
+              index={5 + idx}
+              align="center"
+              className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap"
+            >
+              <DistributionMemberPointsCell store={distStoreRef.current} memberId={mem.id} />
+            </Table.Summary.Cell>
+          ))}
+        </Table.Summary.Row>
+      </Table.Summary>
+    ),
+    [orderedMembers]
   );
 
   return (
@@ -689,25 +1320,6 @@ export default function DistributionView({
           </div>
         )}
       </section>
-
-      {/* Distribution Summary Status */}
-      {stats.isAllValid && (
-        <Alert
-          type="success"
-          showIcon
-          icon={<CheckCircle2 className="w-4 h-4" />}
-          title={
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-              <span>
-                Đã phân chia khớp <strong className="font-tabular">{stats.assignedTotalCap}/{stats.expectedTotalCap} cap</strong> và{' '}
-                <strong className="font-tabular">{stats.assignedTotalPoints.toLocaleString('vi-VN')} point</strong>
-                {' · '}Chênh lệch cap: <strong className="font-tabular">{stats.capSpread}</strong>
-                {' · '}Chênh lệch điểm: <strong className="font-tabular">{stats.pointSpread} point</strong>
-              </span>
-            </div>
-          }
-        />
-      )}
 
       {missingShiftSchedules.hasMissing && (
         <Alert
@@ -854,11 +1466,7 @@ export default function DistributionView({
                 )}
                 <Button
                   disabled={isPublishing}
-                  onClick={() => {
-                    setSaveDate(targetDate);
-                    setSendTelegramOnSave(Boolean(settings.telegramEnabled));
-                    setSaveModalOpen(true);
-                  }}
+                  onClick={handleOpenSaveModal}
                   className="whitespace-nowrap w-full sm:w-auto"
                 >
                   Lưu kèm ghi chú
@@ -882,7 +1490,7 @@ export default function DistributionView({
             <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
               <button
                 type="button"
-                onClick={() => setMobileDistLayout('compact')}
+                onClick={() => handleSwitchMobileLayout('compact')}
                 aria-pressed={mobileDistLayout === 'compact'}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
                   mobileDistLayout === 'compact'
@@ -895,7 +1503,7 @@ export default function DistributionView({
               </button>
               <button
                 type="button"
-                onClick={() => setMobileDistLayout('table')}
+                onClick={() => handleSwitchMobileLayout('table')}
                 aria-pressed={mobileDistLayout === 'table'}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
                   mobileDistLayout === 'table'
@@ -912,7 +1520,7 @@ export default function DistributionView({
               <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
                 <button
                   type="button"
-                  onClick={() => setMobileCompactGroupBy('offer')}
+                  onClick={() => handleSwitchMobileGroupBy('offer')}
                   aria-pressed={mobileCompactGroupBy === 'offer'}
                   className={`px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
                     mobileCompactGroupBy === 'offer'
@@ -924,7 +1532,7 @@ export default function DistributionView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMobileCompactGroupBy('member')}
+                  onClick={() => handleSwitchMobileGroupBy('member')}
                   aria-pressed={mobileCompactGroupBy === 'member'}
                   className={`px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
                     mobileCompactGroupBy === 'member'
@@ -940,7 +1548,7 @@ export default function DistributionView({
         </div>
 
         {/* Mobile Compact View (< md when mobileDistLayout === 'compact') */}
-        {mobileDistLayout === 'compact' && (
+        {showMobileCompact && (
           <div className="flex flex-col gap-3 md:hidden" data-testid="distribution-mobile-compact">
             {/* Compact Totals Banner */}
             <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-center font-tabular">
@@ -998,12 +1606,7 @@ export default function DistributionView({
                     >
                       <button
                         type="button"
-                        onClick={() =>
-                          setExpandedMobileKeys((prev) => ({
-                            ...prev,
-                            [`offer-${offer.id}`]: !isExpanded,
-                          }))
-                        }
+                        onClick={() => toggleMobileExpandedKey(`offer-${offer.id}`, true)}
                         className="w-full p-3 text-left flex items-start justify-between gap-2 bg-slate-50/70 dark:bg-slate-800/50 cursor-pointer"
                       >
                         <div className="min-w-0 flex-1">
@@ -1150,12 +1753,7 @@ export default function DistributionView({
                     >
                       <button
                         type="button"
-                        onClick={() =>
-                          setExpandedMobileKeys((prev) => ({
-                            ...prev,
-                            [`mem-${mem.id}`]: !isExpanded,
-                          }))
-                        }
+                        onClick={() => toggleMobileExpandedKey(`mem-${mem.id}`, false)}
                         className="w-full p-3 text-left flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-800/50 cursor-pointer"
                       >
                         <div className="min-w-0 flex-1">
@@ -1269,424 +1867,55 @@ export default function DistributionView({
           </div>
         )}
 
-        <div className={mobileDistLayout === 'compact' ? 'hidden md:block' : 'block'}>
-          <Table
-            dataSource={sortedOffers}
-            columns={columns}
-            rowKey="id"
-            pagination={false}
-            size="small"
-            bordered
-            scroll={{ x: Math.max(990, 600 + orderedMembers.length * 112) }}
-            locale={{
-              emptyText:
-                'Chưa có offer nào được chọn cho ngày này. Bấm "Chọn offer ngày này" hoặc bật offer bên Quản lý offer.',
-            }}
-            summary={() => (
-              <Table.Summary>
-                <Table.Summary.Row className="bg-[#EFF6FF] dark:bg-blue-950/50 font-semibold">
-                  <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A] dark:text-slate-100">
-                    Tổng cap
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
-                    -
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
-                    <span className={stats.assignedTotalCap === stats.expectedTotalCap ? 'text-[#0F172A] dark:text-slate-100' : 'text-red-600 dark:text-red-400'}>
-                      {stats.assignedTotalCap}
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400 font-normal"> / {stats.expectedTotalCap}</span>
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500 dark:text-slate-400">
-                    -
-                  </Table.Summary.Cell>
-                  {orderedMembers.map((mem, idx) => {
-                    const mStat = stats.memberTotalsMap[mem.id];
-                    return (
-                      <Table.Summary.Cell key={mem.id} index={5 + idx} align="center" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
-                        {mStat ? mStat.totalCap : 0}
-                      </Table.Summary.Cell>
-                    );
-                  })}
-                </Table.Summary.Row>
-                <Table.Summary.Row className="bg-slate-50 dark:bg-slate-800/80 font-semibold">
-                  <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700 dark:text-slate-200">
-                    TỔNG ĐIỂM
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
-                    -
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
-                    {stats.assignedTotalPoints.toLocaleString('vi-VN')} point
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={4} align="right" className="font-tabular text-slate-500 dark:text-slate-400">
-                    -
-                  </Table.Summary.Cell>
-                  {orderedMembers.map((mem, idx) => {
-                    const mStat = stats.memberTotalsMap[mem.id];
-                    return (
-                      <Table.Summary.Cell key={mem.id} index={5 + idx} align="center" className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
-                        {(mStat ? mStat.totalPoints : 0).toLocaleString('vi-VN')} point
-                      </Table.Summary.Cell>
-                    );
-                  })}
-                </Table.Summary.Row>
-              </Table.Summary>
-            )}
-          />
-        </div>
+        {showFullTable && (
+          <div className={mobileDistLayout === 'compact' ? 'hidden md:block' : 'block'}>
+            <Table
+              dataSource={sortedOffers}
+              columns={columns}
+              rowKey="id"
+              pagination={false}
+              size="small"
+              bordered
+              scroll={{ x: Math.max(990, 600 + orderedMembers.length * 112) }}
+              locale={{
+                emptyText:
+                  'Chưa có offer nào được chọn cho ngày này. Bấm "Chọn offer ngày này" hoặc bật offer bên Quản lý offer.',
+              }}
+              summary={renderTableSummary}
+            />
+          </div>
+        )}
       </section>
 
-      {/* Save History Modal */}
-      <Modal
-        title="Lưu kết quả chia cap vào lịch sử"
+      <SaveHistoryModal
         open={saveModalOpen}
-        onCancel={() => {
-          if (!savingHistory) setSaveModalOpen(false);
-        }}
-        footer={
-          existingSameDay
-            ? [
-                <Button
-                  key="cancel"
-                  disabled={savingHistory}
-                  onClick={() => setSaveModalOpen(false)}
-                >
-                  Hủy
-                </Button>,
-                <Button
-                  key="new"
-                  disabled={savingHistory}
-                  onClick={() => handleConfirmSave(null)}
-                >
-                  Lưu thêm bản mới
-                </Button>,
-                <Button
-                  key="overwrite"
-                  type="primary"
-                  loading={savingHistory}
-                  onClick={() => handleConfirmSave(existingSameDay.id)}
-                >
-                  Ghi đè bản ngày này
-                </Button>,
-              ]
-            : [
-                <Button
-                  key="cancel"
-                  disabled={savingHistory}
-                  onClick={() => setSaveModalOpen(false)}
-                >
-                  Hủy
-                </Button>,
-                <Button
-                  key="save"
-                  type="primary"
-                  loading={savingHistory}
-                  onClick={() => handleConfirmSave(null)}
-                >
-                  Lưu kết quả
-                </Button>,
-              ]
-        }
-      >
-        <div className="flex flex-col gap-4 py-2">
-          <div>
-            <label htmlFor="history-save-date" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
-              Ngày thực hiện
-            </label>
-            <DatePicker
-              id="history-save-date"
-              allowClear={false}
-              format="DD/MM/YYYY"
-              value={dayjs(saveDate || targetDate, 'YYYY-MM-DD')}
-              onChange={(val) => val && setSaveDate(val.format('YYYY-MM-DD'))}
-              className="w-full font-tabular"
-            />
-          </div>
+        onClose={handleCloseSaveModal}
+        targetDate={targetDate}
+        history={history}
+        settings={settings}
+        telegramConfigured={telegramConfigured}
+        sortedOffersCount={sortedOffers.length}
+        stats={stats}
+        matrix={matrix}
+        campaigns={campaigns}
+        onSaveHistory={onSaveHistory}
+      />
 
-          {existingSameDay && (
-            <Alert
-              type="warning"
-              showIcon
-              title={`Đã có bản lưu lịch sử cho ngày ${formatIsoToDdMmYyyy(saveDate)}`}
-              description={
-                <span className="text-xs">
-                  Bản trước đó lưu lúc{' '}
-                  <strong className="font-tabular">
-                    {formatVietnamTimeHHMM(existingSameDay.savedAt)}
-                  </strong>{' '}
-                  ({existingSameDay.stats?.assignedTotalCap ?? 0} cap
-                  {existingSameDay.note ? ` · "${existingSameDay.note}"` : ''}). Bạn có thể ghi đè bản cũ để tránh trùng hoặc lưu thêm bản mới.
-                </span>
-              }
-            />
-          )}
-
-          <div>
-            <label htmlFor="history-save-note" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
-              Ghi chú (không bắt buộc)
-            </label>
-            <Input
-              id="history-save-note"
-              placeholder="Ví dụ: Chia ca tối ngày 20/11"
-              value={saveNote}
-              onChange={(e) => setSaveNote(e.target.value)}
-            />
-          </div>
-          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 font-tabular">
-            Tổng offer: {sortedOffers.length} · Tổng cap: {stats.assignedTotalCap}/{stats.expectedTotalCap} · Tổng điểm: {stats.assignedTotalPoints.toLocaleString('vi-VN')} point
-          </div>
-          {settings.telegramEnabled && (
-            <div className="p-3 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60">
-              <Checkbox
-                checked={sendTelegramOnSave}
-                onChange={(e) => setSendTelegramOnSave(e.target.checked)}
-              >
-                <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                  Gửi ảnh bảng chia cap về Group Telegram
-                </span>
-              </Checkbox>
-              <div className="text-xs text-slate-500 dark:text-slate-400 pl-6 mt-1">
-                {!telegramConfigured
-                  ? 'Nhóm chưa cấu hình đủ Bot/Chat ID trong Cài đặt.'
-                  : existingSameDay
-                  ? 'Sẽ gửi kèm ảnh bảng mới cùng thông báo Cập nhật cap vào Group Telegram.'
-                  : 'Sẽ gửi kèm ảnh bảng chia cap mới vào Group Telegram.'}
-              </div>
-            </div>
-          )}
-        </div>
-      </Modal>
-
-      {/* Quick Per-Day Offer Picker Modal */}
-      <Modal
-        title={`Chọn nhanh offer cho ngày ${targetDateDisplay}`}
+      <DailyOfferPickerModal
         open={dailyOffersModalOpen}
-        onCancel={() => setDailyOffersModalOpen(false)}
-        width="min(860px, 96vw)"
-        footer={[
-          <Button key="cancel" onClick={() => setDailyOffersModalOpen(false)}>
-            Hủy
-          </Button>,
-          <Button
-            key="apply"
-            type="primary"
-            loading={dailyOfferSaving}
-            onClick={handleApplyDailyOfferModal}
-          >
-            Áp dụng cho ngày {targetDateDisplay}
-          </Button>,
-        ]}
-      >
-        <div className="flex flex-col gap-3 pt-1">
-          <p className="text-xs text-slate-600 dark:text-slate-300 m-0">
-            Tick chọn các offer chạy trong ngày <strong>{targetDateDisplay}</strong> và chỉnh nhanh{' '}
-            <strong>Số cap</strong>. Các offer được chọn sẽ tự động{' '}
-            <strong>bật hiện và đồng bộ Số cap sang Quản lý offer</strong> (không ảnh hưởng các ngày đã lưu khác).
-          </p>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Input
-              value={dailyOfferSearch}
-              onChange={(e) => setDailyOfferSearch(e.target.value)}
-              placeholder="Tìm theo mã ID hoặc tên offer..."
-              prefix={<Search className="w-3.5 h-3.5 text-slate-400" />}
-              allowClear
-              className="w-full sm:flex-1 sm:min-w-[220px]"
-            />
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                size="small"
-                onClick={() =>
-                  setDailyOfferItems((prev) => prev.map((it) => ({ ...it, checked: true })))
-                }
-              >
-                Chọn tất cả
-              </Button>
-              <Button
-                size="small"
-                onClick={() =>
-                  setDailyOfferItems((prev) => prev.map((it) => ({ ...it, checked: false })))
-                }
-              >
-                Bỏ chọn hết
-              </Button>
-              <Button
-                size="small"
-                icon={<RefreshCw className="w-3 h-3" />}
-                onClick={() => {
-                  const catalogMap = new Map(
-                    (masterCampaigns || []).map((c) => [c.id, c])
-                  );
-                  setDailyOfferItems((prev) =>
-                    prev.map((it) => {
-                      const cat = catalogMap.get(it.id);
-                      if (!cat) return { ...it, checked: false };
-                      return {
-                        ...it,
-                        checked: !cat.hidden,
-                        totalCap: Number(cat.totalCap) || 0,
-                      };
-                    })
-                  );
-                }}
-              >
-                Lấy theo Kho đang bật
-              </Button>
-            </div>
-          </div>
-
-          <Table
-            dataSource={filteredDailyOfferItems}
-            rowKey="id"
-            pagination={false}
-            size="small"
-            bordered
-            scroll={{ y: 360, x: 640 }}
-            locale={{ emptyText: 'Không tìm thấy offer phù hợp.' }}
-            columns={[
-              {
-                title: 'Chọn',
-                key: 'checked',
-                width: 60,
-                align: 'center',
-                render: (_, row) => (
-                  <Checkbox
-                    checked={row.checked}
-                    aria-label={`Chọn offer ${row.code}`}
-                    onChange={(e) => {
-                      const nextChecked = e.target.checked;
-                      setDailyOfferItems((prev) =>
-                        prev.map((it) =>
-                          it.id === row.id ? { ...it, checked: nextChecked } : it
-                        )
-                      );
-                    }}
-                  />
-                ),
-              },
-              {
-                title: 'ID',
-                dataIndex: 'code',
-                key: 'code',
-                width: 80,
-                render: (code) => (
-                  <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100 text-xs">{code}</span>
-                ),
-              },
-              {
-                title: 'Tên offer',
-                dataIndex: 'name',
-                key: 'name',
-                render: (name, row) => {
-                  const currentAssigned = validationByCampId[row.id]?.assignedCap || 0;
-                  return (
-                    <div className="min-w-0">
-                      <div
-                        className={`text-xs font-medium truncate ${
-                          row.checked ? 'text-slate-900 dark:text-slate-100' : 'text-slate-400 dark:text-slate-500'
-                        }`}
-                        title={name}
-                      >
-                        {name}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
-                        {row.catalogHidden && (
-                          <span
-                            className={
-                              row.checked
-                                ? 'text-emerald-600 dark:text-emerald-400 font-medium'
-                                : undefined
-                            }
-                          >
-                            {row.checked
-                              ? 'Sẽ bật hiện bên Quản lý offer'
-                              : 'Đang ẩn ở Quản lý offer'}
-                          </span>
-                        )}
-                        {row.inCatalog &&
-                          row.checked &&
-                          row.catalogTotalCap !== undefined &&
-                          row.totalCap !== row.catalogTotalCap && (
-                            <span className="text-amber-600 dark:text-amber-400 font-tabular font-medium">
-                              Đồng bộ cap Quản lý offer: {row.catalogTotalCap} → {row.totalCap}
-                            </span>
-                          )}
-                        {!row.inCatalog && <span>Offer riêng của ngày này</span>}
-                        {currentAssigned > 0 && (
-                          <span className="text-[#2563EB] dark:text-blue-400 font-tabular">
-                            Đang chia {currentAssigned} cap trên bảng
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                },
-              },
-              {
-                title: 'Giờ cap',
-                key: 'capHour',
-                width: 96,
-                align: 'center',
-                render: (_, row) => (
-                  <div className="text-xs font-tabular leading-tight">
-                    <div className="font-semibold text-slate-700 dark:text-slate-200">{row.capHour || '-'}</div>
-                    <div className="text-[10px] text-slate-400 dark:text-slate-500">Mở: {row.openHour}</div>
-                  </div>
-                ),
-              },
-              {
-                title: 'Điểm/cap',
-                dataIndex: 'pointsPerCap',
-                key: 'pointsPerCap',
-                width: 92,
-                align: 'right',
-                render: (pts) => (
-                  <span className="font-tabular text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                    {pts} point
-                  </span>
-                ),
-              },
-              {
-                title: `Số cap (${todayLabel})`,
-                key: 'totalCap',
-                width: 118,
-                align: 'right',
-                render: (_, row) => (
-                  <CapMatrixCellInput
-                    min={0}
-                    max={9999}
-                    disabled={!row.checked}
-                    ariaLabel={`Số cap ngày ${todayLabel} cho ${row.code}`}
-                    value={row.totalCap}
-                    onCommit={(nextCap) => {
-                      setDailyOfferItems((prev) =>
-                        prev.map((it) =>
-                          it.id === row.id ? { ...it, totalCap: nextCap } : it
-                        )
-                      );
-                    }}
-                    className="w-20"
-                  />
-                ),
-              },
-            ]}
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 font-tabular">
-            <span>
-              Đã chọn <strong>{dailyOfferSummary.selectedCount}</strong> / {dailyOfferItems.length}{' '}
-              offer cho ngày {todayLabel}
-            </span>
-            <span>
-              Tổng mục tiêu: <strong>{dailyOfferSummary.totalCap} cap</strong> ·{' '}
-              <strong className="text-[#2563EB] dark:text-blue-400">
-                {dailyOfferSummary.totalPoints.toLocaleString('vi-VN')} point
-              </strong>
-            </span>
-          </div>
-        </div>
-      </Modal>
+        onClose={handleCloseDailyOffersModal}
+        targetDate={targetDate}
+        targetDateDisplay={targetDateDisplay}
+        todayLabel={todayLabel}
+        masterCampaigns={masterCampaigns}
+        campaigns={campaigns}
+        matrix={matrix}
+        members={members}
+        validationByCampId={validationByCampId}
+        onApplyDailyOffers={onApplyDailyOffers}
+      />
     </div>
   );
 }
+
+export default memo(DistributionView);

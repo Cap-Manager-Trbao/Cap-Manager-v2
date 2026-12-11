@@ -16,6 +16,11 @@ test('formatCalendarDateHeader formats valid ISO date and safely falls back on u
     shortDate: '27/11',
     weekday: 'T6',
   });
+  // Cached repeat call matches identically
+  assert.deepEqual(formatCalendarDateHeader('2026-11-27'), {
+    shortDate: '27/11',
+    weekday: 'T6',
+  });
 
   const fallbackUndefined = formatCalendarDateHeader(undefined);
   assert.match(fallbackUndefined.shortDate, /^\d{2}\/\d{2}$/);

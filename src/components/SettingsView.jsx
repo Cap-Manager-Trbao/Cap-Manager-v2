@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, startTransition, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Input, Popconfirm, Switch } from 'antd';
 import SafeSelect from './SafeSelect.jsx';
 import CapMatrixCellInput from './CapMatrixCellInput.jsx';
@@ -58,7 +58,7 @@ function toMinutesOfDay(hhmm) {
   return h * 60 + m;
 }
 
-export default function SettingsView({
+function SettingsView({
   activeGroup,
   canEdit,
   telegramSessionActive = false,
@@ -502,7 +502,7 @@ export default function SettingsView({
             type="button"
             role="tab"
             aria-selected={activeTab === 'telegram'}
-            onClick={() => setActiveTab('telegram')}
+            onClick={() => startTransition(() => setActiveTab('telegram'))}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'telegram'
                 ? 'bg-[#2563EB] text-white shadow-xs'
@@ -516,7 +516,7 @@ export default function SettingsView({
             type="button"
             role="tab"
             aria-selected={activeTab === 'algorithm'}
-            onClick={() => setActiveTab('algorithm')}
+            onClick={() => startTransition(() => setActiveTab('algorithm'))}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'algorithm'
                 ? 'bg-[#2563EB] text-white shadow-xs'
@@ -530,7 +530,7 @@ export default function SettingsView({
             type="button"
             role="tab"
             aria-selected={activeTab === 'data'}
-            onClick={() => setActiveTab('data')}
+            onClick={() => startTransition(() => setActiveTab('data'))}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'data'
                 ? 'bg-[#2563EB] text-white shadow-xs'
@@ -983,7 +983,7 @@ export default function SettingsView({
               <button
                 type="button"
                 aria-expanded={showTemplateEditor}
-                onClick={() => setShowTemplateEditor((v) => !v)}
+                onClick={() => startTransition(() => setShowTemplateEditor((v) => !v))}
                 className="w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
               >
                 <div className="min-w-0">
@@ -1028,7 +1028,7 @@ export default function SettingsView({
                 aria-expanded={
                   showAdvancedInfra || (canEditPublicAppUrl && (!isPublicUrlValid || isPublicUrlDirty))
                 }
-                onClick={() => setShowAdvancedInfra((v) => !v)}
+                onClick={() => startTransition(() => setShowAdvancedInfra((v) => !v))}
                 className="w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
               >
                 <div className="min-w-0">
@@ -1308,7 +1308,7 @@ export default function SettingsView({
             </p>
           </div>
 
-          {canEdit && activeGroup?.id === 'group-1' && (
+          {canEdit && (
             <div className="px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
@@ -1377,3 +1377,5 @@ export default function SettingsView({
     </div>
   );
 }
+
+export default memo(SettingsView);

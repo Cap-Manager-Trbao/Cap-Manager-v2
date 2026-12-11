@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Alert, Button, DatePicker, Table } from 'antd';
 import dayjs from 'dayjs';
 import { CalendarRange, FileSpreadsheet, Layers, Moon, Smartphone, Sun, Table2 } from 'lucide-react';
+import { useIsMobileViewport } from '../hooks/useViewport.ts';
 import {
   formatYearMonthLabel,
   getDefaultSummaryMonth,
@@ -10,13 +11,14 @@ import {
 } from '../utils/monthlyShiftSummary.js';
 import { getTodayDateString } from '../utils/storage.js';
 
-export default function MonthlyShiftSummaryPanel({
+function MonthlyShiftSummaryPanel({
   activeGroup,
   members = [],
   onOpenImportModal,
   canEdit,
   onNotify,
 }) {
+  const isMobileViewport = useIsMobileViewport();
   const todayStr = getTodayDateString();
   const currentYm = todayStr.slice(0, 7);
   const prevYm = shiftYearMonth(currentYm, -1);
@@ -25,6 +27,8 @@ export default function MonthlyShiftSummaryPanel({
     getDefaultSummaryMonth(todayStr, members)
   );
   const [mobileSummaryLayout, setMobileSummaryLayout] = useState('cards'); // 'cards' | 'table'
+  const showMobileSummaryCards = isMobileViewport && mobileSummaryLayout === 'cards';
+  const showFullSummaryTable = !isMobileViewport || mobileSummaryLayout === 'table';
 
   useEffect(() => {
     setSelectedMonth(getDefaultSummaryMonth(todayStr, members));
@@ -409,7 +413,7 @@ export default function MonthlyShiftSummaryPanel({
           />
         )}
 
-        {mobileSummaryLayout === 'cards' && (
+        {showMobileSummaryCards && (
           <div className="flex flex-col gap-2.5 md:hidden" data-testid="summary-mobile-cards">
             {summary.memberSummaries.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -525,19 +529,23 @@ export default function MonthlyShiftSummaryPanel({
           </div>
         )}
 
-        <div className={mobileSummaryLayout === 'cards' ? 'hidden md:block' : 'block'}>
-          <Table
-            dataSource={summary.memberSummaries}
-            columns={columns}
-            rowKey="memberId"
-            pagination={false}
-            size="middle"
-            bordered
-            scroll={{ x: 980 }}
-            locale={{ emptyText: 'Chưa có thành viên nào trong nhóm.' }}
-          />
-        </div>
+        {showFullSummaryTable && (
+          <div className={mobileSummaryLayout === 'cards' ? 'hidden md:block' : 'block'}>
+            <Table
+              dataSource={summary.memberSummaries}
+              columns={columns}
+              rowKey="memberId"
+              pagination={false}
+              size="middle"
+              bordered
+              scroll={{ x: 980 }}
+              locale={{ emptyText: 'Chưa có thành viên nào trong nhóm.' }}
+            />
+          </div>
+        )}
       </section>
     </div>
   );
 }
+
+export default memo(MonthlyShiftSummaryPanel);

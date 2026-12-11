@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { memo, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Button,
@@ -31,6 +31,7 @@ import {
   Smartphone,
   Table2,
 } from 'lucide-react';
+import { useIsMobileViewport } from '../hooks/useViewport.ts';
 import { getOfferOpenHour, sortOffersByPointsDesc } from '../utils/capAlgorithm.js';
 import {
   findDuplicateOfferCodes,
@@ -45,163 +46,62 @@ import {
 } from '../utils/offerGrouping.js';
 import { createId } from '../utils/storage.js';
 
-export default function CampaignsView({
-  activeGroup,
-  canEdit,
-  onOpenLogin,
+const OfferEditorModal = memo(function OfferEditorModal({
+  open,
+  editingOffer,
+  presetFolder,
+  activeFolderFilter,
   campaigns,
-  customFolders = [],
   members,
+  availableFolderNames,
+  onClose,
   onAddCampaign,
   onUpdateCampaign,
-  onDeleteCampaign,
-  onReplaceCampaigns,
-  onCreateFolder,
-  onRenameFolder,
-  onMoveOffersToFolder,
-  onDeleteFolder,
   onNotify,
 }) {
-  const [searchText, setSearchText] = useState('');
-  const [viewMode, setViewMode] = useState('grouped'); // 'grouped' | 'flat'
-  const [mobileOffersLayout, setMobileOffersLayout] = useState('cards'); // 'cards' | 'table'
-  const [activeFolderFilter, setActiveFolderFilter] = useState('all');
-  const [expandedFolders, setExpandedFolders] = useState({});
-  const [folderModalOpen, setFolderModalOpen] = useState(false);
-  const [folderModalMode, setFolderModalMode] = useState('create'); // 'create' | 'move'
-  const [targetFolderValue, setTargetFolderValue] = useState('');
-  const [renameModalFolder, setRenameModalFolder] = useState(null);
-  const [renameTargetValue, setRenameTargetValue] = useState('');
-  const [deleteFolderTarget, setDeleteFolderTarget] = useState(null);
-  const [folderSaving, setFolderSaving] = useState(false);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingOffer, setEditingOffer] = useState(null);
-  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
-  const [bulkHourModalOpen, setBulkHourModalOpen] = useState(false);
-  const [bulkOpenHour, setBulkOpenHour] = useState('');
-  const [bulkCapHour, setBulkCapHour] = useState('10h');
   const [form] = Form.useForm();
-
-  useEffect(() => {
-    setExpandedFolders({});
-    setActiveFolderFilter('all');
-    setSearchText('');
-  }, [activeGroup?.id]);
-
-  useEffect(() => {
-    const validIds = new Set(campaigns.map((c) => c.id));
-    setSelectedRowKeys((prev) => prev.filter((id) => validIds.has(id)));
-  }, [campaigns]);
-
-  const persistedCustomFolders = useMemo(
-    () => sanitizeCustomFolders(customFolders),
-    [customFolders]
-  );
-
-  const duplicateCodes = useMemo(() => findDuplicateOfferCodes(campaigns), [campaigns]);
-
+  const [saving, setSaving] = useState(false);
   const eligibilityTypeValue = Form.useWatch('eligibilityType', form);
   const formFolderGroupValue = Form.useWatch('folderGroup', form);
 
-  const sortedOffers = useMemo(() => sortOffersByPointsDesc(campaigns), [campaigns]);
-
-  const allFolderGroups = useMemo(
-    () => groupOffersByFolder(sortedOffers, persistedCustomFolders),
-    [sortedOffers, persistedCustomFolders]
-  );
-
-  const availableFolderNames = useMemo(
-    () => collectAvailableFolderGroups(campaigns, persistedCustomFolders),
-    [campaigns, persistedCustomFolders]
-  );
-
   useEffect(() => {
-    if (
-      activeFolderFilter !== 'all' &&
-      !allFolderGroups.some((g) => g.folderName === activeFolderFilter)
-    ) {
-      setActiveFolderFilter('all');
-    }
-  }, [allFolderGroups, activeFolderFilter]);
-
-  const filteredOffers = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
-    return sortedOffers.filter((c) => {
-      const folderName = resolveOfferFolderGroup(c);
-      if (activeFolderFilter !== 'all' && folderName !== activeFolderFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        String(c.code || '').toLowerCase().includes(q) ||
-        String(c.name || '').toLowerCase().includes(q) ||
-        String(folderName).toLowerCase().includes(q) ||
-        String(c.openHour || getOfferOpenHour(c)).toLowerCase().includes(q) ||
-        String(c.capHour || '').toLowerCase().includes(q) ||
-        String(c.timeWindow || '').toLowerCase().includes(q)
-      );
-    });
-  }, [sortedOffers, activeFolderFilter, searchText]);
-
-  const displayedFolderGroups = useMemo(() => {
-    const q = searchText.trim();
-    const extra = !q
-      ? activeFolderFilter === 'all'
-        ? persistedCustomFolders
-        : persistedCustomFolders.filter((f) => f === activeFolderFilter)
-      : [];
-    return groupOffersByFolder(filteredOffers, extra);
-  }, [filteredOffers, persistedCustomFolders, searchText, activeFolderFilter]);
-
-  const totalCap = filteredOffers
-    .filter((c) => !c.hidden)
-    .reduce((s, c) => s + (Number(c.totalCap) || 0), 0);
-  const totalPoints = filteredOffers
-    .filter((c) => !c.hidden)
-    .reduce((s, c) => s + (Number(c.totalCap) || 0) * (Number(c.pointsPerCap) || 0), 0);
-  const activeOfferCount = campaigns.filter((c) => !c.hidden).length;
-  const hiddenOfferCount = campaigns.length - activeOfferCount;
-
-  const openAddModal = (presetFolder = '') => {
-    setEditingOffer(null);
+    if (!open) return;
     form.resetFields();
-    form.setFieldsValue({
-      code: '',
-      name: '',
-      folderGroup: presetFolder || (activeFolderFilter !== 'all' ? activeFolderFilter : ''),
-      openHour: 'Cả ngày',
-      capHour: '10h',
-      totalCap: 5,
-      pointsPerCap: 25,
-      eligibilityType: 'all',
-      eligibleMemberIds: [],
-      condition: 'Tất cả thành viên',
-      note: '',
-      hidden: false,
-    });
-    setModalOpen(true);
-  };
-
-  const openEditModal = (offer) => {
-    setEditingOffer(offer);
-    form.setFieldsValue({
-      code: offer.code,
-      name: offer.name,
-      folderGroup: sanitizeFolderGroupName(offer.folderGroup),
-      openHour: offer.openHour || getOfferOpenHour(offer),
-      capHour: offer.capHour || '10h',
-      totalCap: offer.totalCap,
-      pointsPerCap: offer.pointsPerCap,
-      eligibilityType: offer.eligibilityType || 'all',
-      eligibleMemberIds: offer.eligibleMemberIds || [],
-      condition: offer.condition || 'Tất cả thành viên',
-      note: offer.note || '',
-      hidden: Boolean(offer.hidden),
-    });
-    setModalOpen(true);
-  };
+    if (editingOffer) {
+      form.setFieldsValue({
+        code: editingOffer.code,
+        name: editingOffer.name,
+        folderGroup: sanitizeFolderGroupName(editingOffer.folderGroup),
+        openHour: editingOffer.openHour || getOfferOpenHour(editingOffer),
+        capHour: editingOffer.capHour || '10h',
+        totalCap: editingOffer.totalCap,
+        pointsPerCap: editingOffer.pointsPerCap,
+        eligibilityType: editingOffer.eligibilityType || 'all',
+        eligibleMemberIds: editingOffer.eligibleMemberIds || [],
+        condition: editingOffer.condition || 'Tất cả thành viên',
+        note: editingOffer.note || '',
+        hidden: Boolean(editingOffer.hidden),
+      });
+    } else {
+      form.setFieldsValue({
+        code: '',
+        name: '',
+        folderGroup: presetFolder || (activeFolderFilter !== 'all' ? activeFolderFilter : ''),
+        openHour: 'Cả ngày',
+        capHour: '10h',
+        totalCap: 5,
+        pointsPerCap: 25,
+        eligibilityType: 'all',
+        eligibleMemberIds: [],
+        condition: 'Tất cả thành viên',
+        note: '',
+        hidden: false,
+      });
+    }
+  }, [open, editingOffer, presetFolder, activeFolderFilter, form]);
 
   const handleSaveForm = async () => {
+    if (saving) return;
     try {
       const values = await form.validateFields();
       const condLabel =
@@ -216,7 +116,6 @@ export default function CampaignsView({
         values.openHour?.trim() ||
         getOfferOpenHour({ capHour: cleanCapHour, timeWindow: editingOffer?.timeWindow || '' });
       const cleanTimeWindow = editingOffer?.timeWindow?.trim() || `${cleanCapHour} (${cleanOpenHour})`;
-
       const cleanFolderGroup = sanitizeFolderGroupName(values.folderGroup);
 
       const payload = {
@@ -246,6 +145,7 @@ export default function CampaignsView({
         return;
       }
 
+      setSaving(true);
       if (editingOffer) {
         const { folderGroup: _removedFolder, ...editingBase } = editingOffer;
         const ok = await onUpdateCampaign({ ...editingBase, ...payload });
@@ -256,11 +156,572 @@ export default function CampaignsView({
         if (!ok) return;
         onNotify('success', `Đã thêm offer ID ${payload.code}`);
       }
-      setModalOpen(false);
+      onClose();
     } catch {
       // inline validation
+    } finally {
+      setSaving(false);
     }
   };
+
+  return (
+    <Modal
+      title={editingOffer ? `Sửa offer ID ${editingOffer.code}` : 'Thêm offer mới'}
+      open={open}
+      confirmLoading={saving}
+      onCancel={() => {
+        if (!saving) onClose();
+      }}
+      onOk={handleSaveForm}
+      okText={editingOffer ? 'Lưu thay đổi' : 'Thêm offer'}
+      cancelText="Hủy"
+      width={600}
+    >
+      <Form form={form} layout="vertical" className="mt-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4">
+          <Form.Item
+            name="code"
+            label="ID"
+            rules={[{ required: true, message: 'Vui lòng nhập ID offer' }]}
+          >
+            <Input placeholder="Ví dụ: 1551" />
+          </Form.Item>
+          <Form.Item
+            name="name"
+            label="Name"
+            className="sm:col-span-2"
+            rules={[{ required: true, message: 'Vui lòng nhập Name offer' }]}
+          >
+            <Input placeholder="Ví dụ: 21997905 - EverydayHealth - Diabetes Snacks" />
+          </Form.Item>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+          <Form.Item
+            name="openHour"
+            label="Giờ mở offer"
+            rules={[{ required: true, message: 'Nhập giờ mở offer (vd: Cả ngày, 20h)' }]}
+          >
+            <Input placeholder="Ví dụ: Cả ngày, 20h" />
+          </Form.Item>
+          <Form.Item
+            name="capHour"
+            label="Giờ cap chung"
+            rules={[{ required: true, message: 'Nhập giờ cap chung (vd: 10h, 23h)' }]}
+          >
+            <Input placeholder="Ví dụ: 10h, 21h30, 23h" />
+          </Form.Item>
+        </div>
+
+        <Form.Item
+          name="folderGroup"
+          label="Thư mục (Group offer)"
+          className="mb-2"
+        >
+          <Input placeholder="Để trống để tự động phân nhóm (vd: Group 47, Group 13, Khác)" />
+        </Form.Item>
+        <div className="flex flex-wrap items-center gap-1.5 mb-4">
+          <button
+            type="button"
+            onClick={() => form.setFieldValue('folderGroup', '')}
+            className={`px-2 py-0.5 rounded border text-xs cursor-pointer transition-colors ${
+              !sanitizeFolderGroupName(formFolderGroupValue)
+                ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 font-semibold'
+                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+            }`}
+          >
+            Tự động theo tên
+          </button>
+          {availableFolderNames.map((folderName) => {
+            const active = sanitizeFolderGroupName(formFolderGroupValue) === folderName;
+            return (
+              <button
+                key={folderName}
+                type="button"
+                onClick={() => form.setFieldValue('folderGroup', folderName)}
+                className={`px-2 py-0.5 rounded border text-xs cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 font-semibold'
+                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                }`}
+              >
+                {folderName}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+          <Form.Item
+            name="totalCap"
+            label="Số cap của cả nhóm"
+            rules={[
+              { required: true, message: 'Nhập số cap' },
+              { type: 'number', min: 0, message: 'Số cap không được âm' },
+            ]}
+          >
+            <InputNumber min={0} max={1000} precision={0} className="w-full" />
+          </Form.Item>
+
+          <Form.Item
+            name="pointsPerCap"
+            label="Điểm cho mỗi cap (point)"
+            rules={[
+              { required: true, message: 'Nhập point/cap' },
+              { type: 'number', min: 1, message: 'Point/cap phải lớn hơn 0' },
+            ]}
+          >
+            <InputNumber min={1} max={10000} precision={0} className="w-full" />
+          </Form.Item>
+        </div>
+
+        <Form.Item name="eligibilityType" label="Điều kiện tham gia">
+          <SafeSelect
+            options={[
+              { value: 'all', label: 'Tất cả thành viên đang hoạt động' },
+              { value: 'exclude_new', label: 'Không áp dụng cho thành viên mới' },
+              { value: 'custom', label: 'Chọn thành viên đủ điều kiện cụ thể' },
+            ]}
+          />
+        </Form.Item>
+
+        {eligibilityTypeValue === 'custom' && (
+          <Form.Item
+            name="eligibleMemberIds"
+            label="Danh sách thành viên đủ điều kiện"
+            rules={[
+              {
+                required: true,
+                type: 'array',
+                min: 1,
+                message: 'Vui lòng chọn ít nhất 1 thành viên',
+              },
+            ]}
+          >
+            <SafeSelect
+              mode="multiple"
+              placeholder="Chọn thành viên..."
+              options={members.map((m) => ({
+                value: m.id,
+                label: `${m.name}${m.active === false ? ' (Tạm nghỉ)' : ''}`,
+              }))}
+            />
+          </Form.Item>
+        )}
+
+        {eligibilityTypeValue === 'all' && (
+          <Form.Item name="condition" label="Mô tả điều kiện (nếu có)">
+            <Input placeholder="Ví dụ: Tất cả thành viên" />
+          </Form.Item>
+        )}
+
+        <Form.Item name="note" label="Ghi chú">
+          <Input.TextArea rows={2} placeholder="Ghi chú thêm cho offer..." />
+        </Form.Item>
+
+        <Form.Item
+          name="hidden"
+          label="Ẩn khỏi bảng Chia cap (vẫn giữ lại trong Quản lý offer)"
+          valuePropName="checked"
+          className="mb-0"
+        >
+          <Switch checkedChildren="Đang ẩn" unCheckedChildren="Đang bật" />
+        </Form.Item>
+      </Form>
+    </Modal>
+  );
+});
+
+const FolderActionModal = memo(function FolderActionModal({
+  open,
+  mode,
+  initialValue,
+  selectedCount,
+  availableFolderNames,
+  onClose,
+  onSubmit,
+}) {
+  const [targetFolderValue, setTargetFolderValue] = useState(initialValue || '');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setTargetFolderValue(initialValue || '');
+  }, [open, initialValue]);
+
+  const handleConfirm = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const done = await onSubmit(mode, targetFolderValue);
+      if (done) onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={
+        mode === 'create'
+          ? 'Tạo thư mục offer mới'
+          : `Chuyển ${selectedCount} offer vào thư mục`
+      }
+      open={open}
+      onCancel={() => {
+        if (!saving) onClose();
+      }}
+      onOk={handleConfirm}
+      confirmLoading={saving}
+      okText={mode === 'create' ? 'Tạo thư mục' : 'Chuyển thư mục'}
+      cancelText="Hủy"
+      width={460}
+    >
+      <div className="py-2 flex flex-col gap-3">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="offer-folder-name-input" className="text-xs font-medium text-slate-700 dark:text-slate-200">
+            {mode === 'create'
+              ? 'Nhập tên thư mục mới (vd: Group 47, Group 13, Khác):'
+              : 'Chọn thư mục có sẵn hoặc nhập tên thư mục mới:'}
+          </label>
+          <Input
+            id="offer-folder-name-input"
+            value={targetFolderValue}
+            onChange={(e) => setTargetFolderValue(e.target.value)}
+            onPressEnter={handleConfirm}
+            maxLength={60}
+            placeholder="Ví dụ: Group 47"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {mode === 'move' && (
+            <button
+              type="button"
+              onClick={() => setTargetFolderValue('')}
+              className={`px-2.5 py-1 text-xs rounded border cursor-pointer transition-colors ${
+                !sanitizeFolderGroupName(targetFolderValue)
+                  ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 font-semibold'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+              }`}
+            >
+              Tự phân loại theo tên offer
+            </button>
+          )}
+          {availableFolderNames.map((folderName) => {
+            const active = sanitizeFolderGroupName(targetFolderValue) === folderName;
+            return (
+              <button
+                key={folderName}
+                type="button"
+                onClick={() => setTargetFolderValue(folderName)}
+                className={`px-2.5 py-1 text-xs rounded border cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 font-semibold'
+                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                }`}
+              >
+                {folderName}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </Modal>
+  );
+});
+
+const RenameFolderModal = memo(function RenameFolderModal({
+  folderName,
+  onClose,
+  onSubmit,
+}) {
+  const [renameTargetValue, setRenameTargetValue] = useState(folderName || '');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!folderName) return;
+    setRenameTargetValue(folderName);
+  }, [folderName]);
+
+  const handleConfirm = async () => {
+    if (saving || !folderName) return;
+    setSaving(true);
+    try {
+      const done = await onSubmit(folderName, renameTargetValue);
+      if (done) onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Đổi tên thư mục "${folderName || ''}"`}
+      open={Boolean(folderName)}
+      onCancel={() => {
+        if (!saving) onClose();
+      }}
+      onOk={handleConfirm}
+      confirmLoading={saving}
+      okText="Lưu tên mới"
+      cancelText="Hủy"
+      width={420}
+    >
+      <div className="py-2 flex flex-col gap-2">
+        <label htmlFor="rename-folder-input" className="text-xs font-medium text-slate-700 dark:text-slate-200">
+          Tên thư mục mới (nếu trùng tên thư mục đã có, các offer sẽ được gộp chung):
+        </label>
+        <Input
+          id="rename-folder-input"
+          value={renameTargetValue}
+          onChange={(e) => setRenameTargetValue(e.target.value)}
+          onPressEnter={handleConfirm}
+          maxLength={60}
+          placeholder="Nhập tên thư mục mới..."
+        />
+      </div>
+    </Modal>
+  );
+});
+
+const BulkHourModal = memo(function BulkHourModal({
+  open,
+  selectedCount,
+  onClose,
+  onSubmit,
+}) {
+  const [bulkOpenHour, setBulkOpenHour] = useState('');
+  const [bulkCapHour, setBulkCapHour] = useState('10h');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setBulkOpenHour('');
+    setBulkCapHour('10h');
+  }, [open]);
+
+  const handleConfirm = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const done = await onSubmit(bulkOpenHour, bulkCapHour);
+      if (done) onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Đổi giờ mở & giờ cap chung (${selectedCount} offer)`}
+      open={open}
+      confirmLoading={saving}
+      onCancel={() => {
+        if (!saving) onClose();
+      }}
+      onOk={handleConfirm}
+      okText="Áp dụng giờ mới"
+      cancelText="Hủy"
+      width={420}
+    >
+      <div className="py-2 flex flex-col gap-3">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+            Giờ mở offer (để trống nếu giữ nguyên từng offer):
+          </span>
+          <Input
+            value={bulkOpenHour}
+            onChange={(e) => setBulkOpenHour(e.target.value)}
+            placeholder="Ví dụ: Cả ngày, 20h"
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            {['Cả ngày', '20h'].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setBulkOpenHour(preset)}
+                className={`px-2.5 py-1 text-xs font-tabular font-medium rounded border cursor-pointer transition-colors ${
+                  bulkOpenHour === preset
+                    ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300'
+                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+            Giờ cap chung áp dụng cho{' '}
+            <strong className="font-tabular text-slate-900 dark:text-slate-100">{selectedCount}</strong> offer đã chọn:
+          </span>
+          <Input
+            value={bulkCapHour}
+            onChange={(e) => setBulkCapHour(e.target.value)}
+            placeholder="Ví dụ: 10h, 21h30, 23h"
+            onPressEnter={handleConfirm}
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            {['10h', '21h30', '23h'].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setBulkCapHour(preset)}
+                className={`px-2.5 py-1 text-xs font-tabular font-medium rounded border cursor-pointer transition-colors ${
+                  bulkCapHour === preset
+                    ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300'
+                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+});
+
+function CampaignsView({
+  activeGroup,
+  canEdit,
+  onOpenLogin,
+  campaigns,
+  customFolders = [],
+  members,
+  onAddCampaign,
+  onUpdateCampaign,
+  onDeleteCampaign,
+  onReplaceCampaigns,
+  onCreateFolder,
+  onRenameFolder,
+  onMoveOffersToFolder,
+  onDeleteFolder,
+  onNotify,
+}) {
+  const isMobileViewport = useIsMobileViewport();
+  const [searchText, setSearchText] = useState('');
+  const deferredSearchText = useDeferredValue(searchText);
+  const [viewMode, setViewMode] = useState('grouped'); // 'grouped' | 'flat'
+  const [mobileOffersLayout, setMobileOffersLayout] = useState('cards'); // 'cards' | 'table'
+  const showMobileOfferCards = isMobileViewport && mobileOffersLayout === 'cards';
+  const showFullOfferTable = !isMobileViewport || mobileOffersLayout === 'table';
+  const [activeFolderFilter, setActiveFolderFilter] = useState('all');
+  const [expandedFolders, setExpandedFolders] = useState({});
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [folderModalMode, setFolderModalMode] = useState('create'); // 'create' | 'move'
+  const [folderModalInitialValue, setFolderModalInitialValue] = useState('');
+  const [renameModalFolder, setRenameModalFolder] = useState(null);
+  const [deleteFolderTarget, setDeleteFolderTarget] = useState(null);
+  const [folderSaving, setFolderSaving] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingOffer, setEditingOffer] = useState(null);
+  const [modalPresetFolder, setModalPresetFolder] = useState('');
+  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+  const [bulkHourModalOpen, setBulkHourModalOpen] = useState(false);
+
+  useEffect(() => {
+    setExpandedFolders({});
+    setActiveFolderFilter('all');
+    setSearchText('');
+  }, [activeGroup?.id]);
+
+  useEffect(() => {
+    const validIds = new Set(campaigns.map((c) => c.id));
+    setSelectedRowKeys((prev) => prev.filter((id) => validIds.has(id)));
+  }, [campaigns]);
+
+  const persistedCustomFolders = useMemo(
+    () => sanitizeCustomFolders(customFolders),
+    [customFolders]
+  );
+
+  const duplicateCodes = useMemo(() => findDuplicateOfferCodes(campaigns), [campaigns]);
+
+  const sortedOffers = useMemo(() => sortOffersByPointsDesc(campaigns), [campaigns]);
+
+  const allFolderGroups = useMemo(
+    () => groupOffersByFolder(sortedOffers, persistedCustomFolders),
+    [sortedOffers, persistedCustomFolders]
+  );
+
+  const availableFolderNames = useMemo(
+    () => collectAvailableFolderGroups(campaigns, persistedCustomFolders),
+    [campaigns, persistedCustomFolders]
+  );
+
+  useEffect(() => {
+    if (
+      activeFolderFilter !== 'all' &&
+      !allFolderGroups.some((g) => g.folderName === activeFolderFilter)
+    ) {
+      setActiveFolderFilter('all');
+    }
+  }, [allFolderGroups, activeFolderFilter]);
+
+  const filteredOffers = useMemo(() => {
+    const q = deferredSearchText.trim().toLowerCase();
+    return sortedOffers.filter((c) => {
+      const folderName = resolveOfferFolderGroup(c);
+      if (activeFolderFilter !== 'all' && folderName !== activeFolderFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        String(c.code || '').toLowerCase().includes(q) ||
+        String(c.name || '').toLowerCase().includes(q) ||
+        String(folderName).toLowerCase().includes(q) ||
+        String(c.openHour || getOfferOpenHour(c)).toLowerCase().includes(q) ||
+        String(c.capHour || '').toLowerCase().includes(q) ||
+        String(c.timeWindow || '').toLowerCase().includes(q)
+      );
+    });
+  }, [sortedOffers, activeFolderFilter, deferredSearchText]);
+
+  const displayedFolderGroups = useMemo(() => {
+    const q = deferredSearchText.trim();
+    const extra = !q
+      ? activeFolderFilter === 'all'
+        ? persistedCustomFolders
+        : persistedCustomFolders.filter((f) => f === activeFolderFilter)
+      : [];
+    return groupOffersByFolder(filteredOffers, extra);
+  }, [filteredOffers, persistedCustomFolders, deferredSearchText, activeFolderFilter]);
+
+  const { totalCap, totalPoints } = useMemo(() => {
+    let capSum = 0;
+    let ptSum = 0;
+    for (const c of filteredOffers) {
+      if (c.hidden) continue;
+      const cap = Number(c.totalCap) || 0;
+      capSum += cap;
+      ptSum += cap * (Number(c.pointsPerCap) || 0);
+    }
+    return { totalCap: capSum, totalPoints: ptSum };
+  }, [filteredOffers]);
+  const activeOfferCount = useMemo(
+    () => campaigns.filter((c) => !c.hidden).length,
+    [campaigns]
+  );
+  const hiddenOfferCount = campaigns.length - activeOfferCount;
+
+  const openAddModal = useCallback((presetFolder = '') => {
+    setEditingOffer(null);
+    setModalPresetFolder(typeof presetFolder === 'string' ? presetFolder : '');
+    setModalOpen(true);
+  }, []);
+
+  const openEditModal = useCallback((offer) => {
+    setEditingOffer(offer);
+    setModalPresetFolder('');
+    setModalOpen(true);
+  }, []);
+
+  const closeEditorModal = useCallback(() => setModalOpen(false), []);
 
   const handleDeduplicateExisting = async () => {
     const { merged } = mergeOffersByCode([], campaigns);
@@ -281,16 +742,19 @@ export default function CampaignsView({
     onNotify('success', `Đã xóa ${count} offer đã chọn.`);
   };
 
-  const handleToggleHideOffer = async (offer, nextHidden) => {
-    const ok = await onUpdateCampaign({ ...offer, hidden: Boolean(nextHidden) });
-    if (!ok) return;
-    onNotify(
-      'success',
-      nextHidden
-        ? `Đã ẩn offer ID ${offer.code} khỏi bảng Chia cap.`
-        : `Đã hiện lại offer ID ${offer.code} bên Chia cap.`
-    );
-  };
+  const handleToggleHideOffer = useCallback(
+    async (offer, nextHidden) => {
+      const ok = await onUpdateCampaign({ ...offer, hidden: Boolean(nextHidden) });
+      if (!ok) return;
+      onNotify(
+        'success',
+        nextHidden
+          ? `Đã ẩn offer ID ${offer.code} khỏi bảng Chia cap.`
+          : `Đã hiện lại offer ID ${offer.code} bên Chia cap.`
+      );
+    },
+    [onUpdateCampaign, onNotify]
+  );
 
   const handleBulkToggleHidden = async (nextHidden) => {
     if (selectedRowKeys.length === 0) return;
@@ -309,136 +773,147 @@ export default function CampaignsView({
     setSelectedRowKeys([]);
   };
 
-  const handleBulkUpdateCapHour = async () => {
-    const nextHour = bulkCapHour.trim();
-    const nextOpen = bulkOpenHour.trim();
-    if (!nextHour || selectedRowKeys.length === 0) {
-      onNotify('warning', 'Vui lòng nhập giờ cap chung cần áp dụng.');
-      return;
-    }
-    const selectedSet = new Set(selectedRowKeys);
-    const updated = campaigns.map((c) =>
-      selectedSet.has(c.id)
-        ? {
-            ...c,
-            capHour: nextHour,
-            ...(nextOpen ? { openHour: nextOpen } : {}),
-          }
-        : c
-    );
-    const ok = await onReplaceCampaigns(updated);
-    if (!ok) return;
-    onNotify(
-      'success',
-      `Đã đổi giờ cap chung thành "${nextHour}"${nextOpen ? ` (mở: ${nextOpen})` : ''} cho ${selectedRowKeys.length} offer.`
-    );
-    setBulkHourModalOpen(false);
-    setSelectedRowKeys([]);
-  };
+  const handleBulkUpdateCapHour = useCallback(
+    async (rawOpenHour, rawCapHour) => {
+      const nextHour = String(rawCapHour || '').trim();
+      const nextOpen = String(rawOpenHour || '').trim();
+      if (!nextHour || selectedRowKeys.length === 0) {
+        onNotify('warning', 'Vui lòng nhập giờ cap chung cần áp dụng.');
+        return false;
+      }
+      const selectedSet = new Set(selectedRowKeys);
+      const updated = campaigns.map((c) =>
+        selectedSet.has(c.id)
+          ? {
+              ...c,
+              capHour: nextHour,
+              ...(nextOpen ? { openHour: nextOpen } : {}),
+            }
+          : c
+      );
+      const ok = await onReplaceCampaigns(updated);
+      if (!ok) return false;
+      onNotify(
+        'success',
+        `Đã đổi giờ cap chung thành "${nextHour}"${nextOpen ? ` (mở: ${nextOpen})` : ''} cho ${selectedRowKeys.length} offer.`
+      );
+      setSelectedRowKeys([]);
+      return true;
+    },
+    [campaigns, selectedRowKeys, onReplaceCampaigns, onNotify]
+  );
 
-  const toggleFolderExpanded = (folderName) => {
-    setExpandedFolders((prev) => ({
-      ...prev,
-      [folderName]: !prev[folderName],
-    }));
-  };
+  const toggleFolderExpanded = useCallback((folderName) => {
+    startTransition(() => {
+      setExpandedFolders((prev) => ({
+        ...prev,
+        [folderName]: !prev[folderName],
+      }));
+    });
+  }, []);
 
-  const handleToggleFolderSelection = (folderOffers) => {
-    const folderIds = folderOffers.map((o) => o.id);
-    const allSelected = folderIds.length > 0 && folderIds.every((id) => selectedRowKeys.includes(id));
-    if (allSelected) {
-      const folderSet = new Set(folderIds);
-      setSelectedRowKeys((prev) => prev.filter((id) => !folderSet.has(id)));
-    } else {
-      setSelectedRowKeys((prev) => Array.from(new Set([...prev, ...folderIds])));
-    }
-  };
+  const handleToggleFolderSelection = useCallback(
+    (folderOffers) => {
+      const folderIds = folderOffers.map((o) => o.id);
+      setSelectedRowKeys((prev) => {
+        const allSelected = folderIds.length > 0 && folderIds.every((id) => prev.includes(id));
+        if (allSelected) {
+          const folderSet = new Set(folderIds);
+          return prev.filter((id) => !folderSet.has(id));
+        }
+        return Array.from(new Set([...prev, ...folderIds]));
+      });
+    },
+    []
+  );
 
-  const openCreateFolderModal = () => {
+  const openCreateFolderModal = useCallback(() => {
     setFolderModalMode('create');
-    setTargetFolderValue('');
+    setFolderModalInitialValue('');
     setFolderModalOpen(true);
-  };
+  }, []);
 
-  const openBulkMoveFolderModal = () => {
+  const openBulkMoveFolderModal = useCallback(() => {
     setFolderModalMode('move');
-    setTargetFolderValue(
+    setFolderModalInitialValue(
       activeFolderFilter !== 'all' ? activeFolderFilter : availableFolderNames[0] || ''
     );
     setFolderModalOpen(true);
-  };
+  }, [activeFolderFilter, availableFolderNames]);
 
-  const handleConfirmFolderModal = async () => {
-    if (folderSaving) return;
-    const cleanName = sanitizeFolderGroupName(targetFolderValue);
-    if (folderModalMode === 'create') {
-      if (!cleanName) {
-        onNotify('warning', 'Vui lòng nhập tên thư mục muốn tạo.');
-        return;
+  const closeFolderModal = useCallback(() => setFolderModalOpen(false), []);
+  const closeRenameModal = useCallback(() => setRenameModalFolder(null), []);
+  const closeBulkHourModal = useCallback(() => setBulkHourModalOpen(false), []);
+
+  const handleConfirmFolderModal = useCallback(
+    async (mode, rawValue) => {
+      const cleanName = sanitizeFolderGroupName(rawValue);
+      if (mode === 'create') {
+        if (!cleanName) {
+          onNotify('warning', 'Vui lòng nhập tên thư mục muốn tạo.');
+          return false;
+        }
+        const existingMatch = availableFolderNames.find(
+          (n) => n.toLowerCase() === cleanName.toLowerCase()
+        );
+        const alreadyCustomPersisted = persistedCustomFolders.some(
+          (n) => n.toLowerCase() === cleanName.toLowerCase()
+        );
+        const finalName = existingMatch || cleanName;
+        if (!alreadyCustomPersisted) {
+          const ok = await onCreateFolder?.(finalName);
+          if (!ok) return false;
+        }
+        startTransition(() => {
+          setViewMode('grouped');
+          setActiveFolderFilter(finalName);
+          setExpandedFolders((prev) => ({ ...prev, [finalName]: true }));
+        });
+        onNotify('success', `Đã lưu thư mục "${finalName}" cho ${activeGroup?.name || 'nhóm'}.`);
+        return true;
       }
-      const existingMatch = availableFolderNames.find(
-        (n) => n.toLowerCase() === cleanName.toLowerCase()
-      );
-      const alreadyCustomPersisted = persistedCustomFolders.some(
-        (n) => n.toLowerCase() === cleanName.toLowerCase()
-      );
-      const finalName = existingMatch || cleanName;
-      if (!alreadyCustomPersisted) {
-        setFolderSaving(true);
-        const ok = await onCreateFolder?.(finalName);
-        setFolderSaving(false);
-        if (!ok) return;
-      }
-      setViewMode('grouped');
-      setActiveFolderFilter(finalName);
-      setExpandedFolders((prev) => ({ ...prev, [finalName]: true }));
-      setFolderModalOpen(false);
-      onNotify('success', `Đã lưu thư mục "${finalName}" cho ${activeGroup?.name || 'nhóm'}.`);
-      return;
-    }
 
-    if (selectedRowKeys.length === 0) return;
-    setFolderSaving(true);
-    const ok = await onMoveOffersToFolder?.(selectedRowKeys, cleanName);
-    setFolderSaving(false);
-    if (!ok) return;
-    setFolderModalOpen(false);
-    setSelectedRowKeys([]);
-    onNotify(
-      'success',
-      cleanName
-        ? `Đã chuyển ${selectedRowKeys.length} offer vào thư mục "${cleanName}".`
-        : `Đã đặt lại ${selectedRowKeys.length} offer về chế độ tự phân nhóm theo tên.`
-    );
-  };
+      if (selectedRowKeys.length === 0) return false;
+      const ok = await onMoveOffersToFolder?.(selectedRowKeys, cleanName);
+      if (!ok) return false;
+      const movedCount = selectedRowKeys.length;
+      setSelectedRowKeys([]);
+      onNotify(
+        'success',
+        cleanName
+          ? `Đã chuyển ${movedCount} offer vào thư mục "${cleanName}".`
+          : `Đã đặt lại ${movedCount} offer về chế độ tự phân nhóm theo tên.`
+      );
+      return true;
+    },
+    [availableFolderNames, persistedCustomFolders, onCreateFolder, activeGroup?.name, selectedRowKeys, onMoveOffersToFolder, onNotify]
+  );
 
-  const handleOpenRenameFolder = (folderName) => {
+  const handleOpenRenameFolder = useCallback((folderName) => {
     setRenameModalFolder(folderName);
-    setRenameTargetValue(folderName);
-  };
+  }, []);
 
-  const handleConfirmRenameFolder = async () => {
-    if (folderSaving) return;
-    const oldName = sanitizeFolderGroupName(renameModalFolder);
-    const nextName = sanitizeFolderGroupName(renameTargetValue);
-    if (!oldName || !nextName) {
-      onNotify('warning', 'Vui lòng nhập tên thư mục hợp lệ.');
-      return;
-    }
-    if (oldName === nextName) {
-      setRenameModalFolder(null);
-      return;
-    }
-    setFolderSaving(true);
-    const ok = await onRenameFolder?.(oldName, nextName);
-    setFolderSaving(false);
-    if (!ok) return;
-    if (activeFolderFilter === oldName) {
-      setActiveFolderFilter(nextName);
-    }
-    setRenameModalFolder(null);
-    onNotify('success', `Đã đổi tên thư mục "${oldName}" thành "${nextName}".`);
-  };
+  const handleConfirmRenameFolder = useCallback(
+    async (rawOldName, rawNextName) => {
+      const oldName = sanitizeFolderGroupName(rawOldName);
+      const nextName = sanitizeFolderGroupName(rawNextName);
+      if (!oldName || !nextName) {
+        onNotify('warning', 'Vui lòng nhập tên thư mục hợp lệ.');
+        return false;
+      }
+      if (oldName === nextName) {
+        return true;
+      }
+      const ok = await onRenameFolder?.(oldName, nextName);
+      if (!ok) return false;
+      if (activeFolderFilter === oldName) {
+        setActiveFolderFilter(nextName);
+      }
+      onNotify('success', `Đã đổi tên thư mục "${oldName}" thành "${nextName}".`);
+      return true;
+    },
+    [onRenameFolder, activeFolderFilter, onNotify]
+  );
 
   const handleDeleteEmptyFolder = async (folderName) => {
     const cleanName = sanitizeFolderGroupName(folderName);
@@ -475,6 +950,18 @@ export default function CampaignsView({
         : `Đã xóa thư mục "${targetName}" và chuyển ${offerCount} offer sang "Khác".`
     );
   };
+
+  const rowSelection = useMemo(
+    () =>
+      canEdit
+        ? {
+            selectedRowKeys,
+            preserveSelectedRowKeys: true,
+            onChange: (keys) => setSelectedRowKeys(keys),
+          }
+        : undefined,
+    [canEdit, selectedRowKeys]
+  );
 
   const columns = useMemo(
     () => [
@@ -641,7 +1128,7 @@ export default function CampaignsView({
         ),
     },
   ],
-  [canEdit, onDeleteCampaign]
+  [canEdit, onDeleteCampaign, openEditModal, handleToggleHideOffer]
   );
 
   const flatColumns = useMemo(
@@ -735,7 +1222,7 @@ export default function CampaignsView({
               <button
                 type="button"
                 aria-pressed={viewMode === 'grouped'}
-                onClick={() => setViewMode('grouped')}
+                onClick={() => startTransition(() => setViewMode('grouped'))}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   viewMode === 'grouped'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
@@ -748,7 +1235,7 @@ export default function CampaignsView({
               <button
                 type="button"
                 aria-pressed={viewMode === 'flat'}
-                onClick={() => setViewMode('flat')}
+                onClick={() => startTransition(() => setViewMode('flat'))}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   viewMode === 'flat'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
@@ -763,7 +1250,7 @@ export default function CampaignsView({
             <div className="inline-flex md:hidden items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
               <button
                 type="button"
-                onClick={() => setMobileOffersLayout('cards')}
+                onClick={() => startTransition(() => setMobileOffersLayout('cards'))}
                 aria-pressed={mobileOffersLayout === 'cards'}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
                   mobileOffersLayout === 'cards'
@@ -776,7 +1263,7 @@ export default function CampaignsView({
               </button>
               <button
                 type="button"
-                onClick={() => setMobileOffersLayout('table')}
+                onClick={() => startTransition(() => setMobileOffersLayout('table'))}
                 aria-pressed={mobileOffersLayout === 'table'}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
                   mobileOffersLayout === 'table'
@@ -799,7 +1286,7 @@ export default function CampaignsView({
           <button
             type="button"
             aria-pressed={activeFolderFilter === 'all'}
-            onClick={() => setActiveFolderFilter('all')}
+            onClick={() => startTransition(() => setActiveFolderFilter('all'))}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer font-tabular ${
               activeFolderFilter === 'all'
                 ? 'bg-[#2563EB] text-white border-[#2563EB]'
@@ -818,7 +1305,7 @@ export default function CampaignsView({
                 key={group.folderName}
                 type="button"
                 aria-pressed={isActive}
-                onClick={() => setActiveFolderFilter(isActive ? 'all' : group.folderName)}
+                onClick={() => startTransition(() => setActiveFolderFilter(isActive ? 'all' : group.folderName))}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer font-tabular ${
                   isActive
                     ? 'bg-[#EFF6FF] dark:bg-blue-950/60 text-[#1D4ED8] dark:text-blue-300 border-[#2563EB] dark:border-blue-500 font-semibold'
@@ -889,11 +1376,7 @@ export default function CampaignsView({
             <Button
               size="small"
               icon={<Clock className="w-3.5 h-3.5" />}
-              onClick={() => {
-                setBulkOpenHour('');
-                setBulkCapHour('10h');
-                setBulkHourModalOpen(true);
-              }}
+              onClick={() => setBulkHourModalOpen(true)}
             >
               Đổi giờ cap chung ({selectedRowKeys.length})
             </Button>
@@ -940,7 +1423,7 @@ export default function CampaignsView({
             {displayedFolderGroups.map((group) => {
               const isCollapsed =
                 !expandedFolders[group.folderName] &&
-                !searchText.trim() &&
+                !deferredSearchText.trim() &&
                 activeFolderFilter === 'all';
               const folderOfferIds = group.offers.map((o) => o.id);
               const allFolderSelected =
@@ -1054,7 +1537,7 @@ export default function CampaignsView({
                       </div>
                     ) : (
                       <div className="p-2 sm:p-3">
-                        {mobileOffersLayout === 'cards' && (
+                        {showMobileOfferCards && (
                           <div className="flex flex-col gap-2 md:hidden" data-testid="offers-mobile-cards">
                             {group.offers.map((offer) => {
                               const isSelected = selectedRowKeys.includes(offer.id);
@@ -1177,26 +1660,20 @@ export default function CampaignsView({
                           </div>
                         )}
 
-                        <div className={mobileOffersLayout === 'cards' ? 'hidden md:block' : 'block'}>
-                          <Table
-                            dataSource={group.offers}
-                            columns={columns}
-                            rowKey="id"
-                            rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
-                            rowSelection={
-                              canEdit
-                                ? {
-                                    selectedRowKeys,
-                                    preserveSelectedRowKeys: true,
-                                    onChange: (keys) => setSelectedRowKeys(keys),
-                                  }
-                                : undefined
-                            }
-                            pagination={false}
-                            size="middle"
-                            scroll={{ x: 980 }}
-                          />
-                        </div>
+                        {showFullOfferTable && (
+                          <div className={mobileOffersLayout === 'cards' ? 'hidden md:block' : 'block'}>
+                            <Table
+                              dataSource={group.offers}
+                              columns={columns}
+                              rowKey="id"
+                              rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
+                              rowSelection={rowSelection}
+                              pagination={false}
+                              size="middle"
+                              scroll={{ x: 980 }}
+                            />
+                          </div>
+                        )}
                       </div>
                     )
                   )}
@@ -1207,7 +1684,7 @@ export default function CampaignsView({
         )
       ) : (
         <section className="cap-card p-3 sm:p-4">
-          {mobileOffersLayout === 'cards' && (
+          {showMobileOfferCards && (
             <div className="flex flex-col gap-2 md:hidden" data-testid="offers-mobile-flat-cards">
               {filteredOffers.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -1338,289 +1815,53 @@ export default function CampaignsView({
             </div>
           )}
 
-          <div className={mobileOffersLayout === 'cards' ? 'hidden md:block' : 'block'}>
-            <Table
-              dataSource={filteredOffers}
-              columns={flatColumns}
-              rowKey="id"
-              rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
-              rowSelection={
-                canEdit
-                  ? {
-                      selectedRowKeys,
-                      preserveSelectedRowKeys: true,
-                      onChange: (keys) => setSelectedRowKeys(keys),
-                    }
-                  : undefined
-              }
-              pagination={false}
-              size="middle"
-              scroll={{ x: 1080 }}
-              locale={{ emptyText: 'Chưa có offer nào. Nhấn "Thêm offer" để bắt đầu.' }}
-            />
-          </div>
+          {showFullOfferTable && (
+            <div className={mobileOffersLayout === 'cards' ? 'hidden md:block' : 'block'}>
+              <Table
+                dataSource={filteredOffers}
+                columns={flatColumns}
+                rowKey="id"
+                rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
+                rowSelection={rowSelection}
+                pagination={false}
+                size="middle"
+                scroll={{ x: 1080 }}
+                locale={{ emptyText: 'Chưa có offer nào. Nhấn "Thêm offer" để bắt đầu.' }}
+              />
+            </div>
+          )}
         </section>
       )}
 
-      {/* Add/Edit Offer Modal */}
-      <Modal
-        title={editingOffer ? `Sửa offer ID ${editingOffer.code}` : 'Thêm offer mới'}
+      <OfferEditorModal
         open={modalOpen}
-        onCancel={() => setModalOpen(false)}
-        onOk={handleSaveForm}
-        okText={editingOffer ? 'Lưu thay đổi' : 'Thêm offer'}
-        cancelText="Hủy"
-        width={600}
-      >
-        <Form form={form} layout="vertical" className="mt-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4">
-            <Form.Item
-              name="code"
-              label="ID"
-              rules={[{ required: true, message: 'Vui lòng nhập ID offer' }]}
-            >
-              <Input placeholder="Ví dụ: 1551" />
-            </Form.Item>
-            <Form.Item
-              name="name"
-              label="Name"
-              className="sm:col-span-2"
-              rules={[{ required: true, message: 'Vui lòng nhập Name offer' }]}
-            >
-              <Input placeholder="Ví dụ: 21997905 - EverydayHealth - Diabetes Snacks" />
-            </Form.Item>
-          </div>
+        editingOffer={editingOffer}
+        presetFolder={modalPresetFolder}
+        activeFolderFilter={activeFolderFilter}
+        campaigns={campaigns}
+        members={members}
+        availableFolderNames={availableFolderNames}
+        onClose={closeEditorModal}
+        onAddCampaign={onAddCampaign}
+        onUpdateCampaign={onUpdateCampaign}
+        onNotify={onNotify}
+      />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
-            <Form.Item
-              name="openHour"
-              label="Giờ mở offer"
-              rules={[{ required: true, message: 'Nhập giờ mở offer (vd: Cả ngày, 20h)' }]}
-            >
-              <Input placeholder="Ví dụ: Cả ngày, 20h" />
-            </Form.Item>
-            <Form.Item
-              name="capHour"
-              label="Giờ cap chung"
-              rules={[{ required: true, message: 'Nhập giờ cap chung (vd: 10h, 23h)' }]}
-            >
-              <Input placeholder="Ví dụ: 10h, 21h30, 23h" />
-            </Form.Item>
-          </div>
-
-          <Form.Item
-            name="folderGroup"
-            label="Thư mục (Group offer)"
-            className="mb-2"
-          >
-            <Input placeholder="Để trống để tự động phân nhóm (vd: Group 47, Group 13, Khác)" />
-          </Form.Item>
-          <div className="flex flex-wrap items-center gap-1.5 mb-4">
-            <button
-              type="button"
-              onClick={() => form.setFieldValue('folderGroup', '')}
-              className={`px-2 py-0.5 rounded border text-xs cursor-pointer transition-colors ${
-                !sanitizeFolderGroupName(formFolderGroupValue)
-                  ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 font-semibold'
-                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
-              }`}
-            >
-              Tự động theo tên
-            </button>
-            {availableFolderNames.map((folderName) => {
-              const active = sanitizeFolderGroupName(formFolderGroupValue) === folderName;
-              return (
-                <button
-                  key={folderName}
-                  type="button"
-                  onClick={() => form.setFieldValue('folderGroup', folderName)}
-                  className={`px-2 py-0.5 rounded border text-xs cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 font-semibold'
-                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  {folderName}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
-            <Form.Item
-              name="totalCap"
-              label="Số cap của cả nhóm"
-              rules={[
-                { required: true, message: 'Nhập số cap' },
-                { type: 'number', min: 0, message: 'Số cap không được âm' },
-              ]}
-            >
-              <InputNumber min={0} max={1000} precision={0} className="w-full" />
-            </Form.Item>
-
-            <Form.Item
-              name="pointsPerCap"
-              label="Điểm cho mỗi cap (point)"
-              rules={[
-                { required: true, message: 'Nhập point/cap' },
-                { type: 'number', min: 1, message: 'Point/cap phải lớn hơn 0' },
-              ]}
-            >
-              <InputNumber min={1} max={10000} precision={0} className="w-full" />
-            </Form.Item>
-          </div>
-
-          <Form.Item name="eligibilityType" label="Điều kiện tham gia">
-            <SafeSelect
-              options={[
-                { value: 'all', label: 'Tất cả thành viên đang hoạt động' },
-                { value: 'exclude_new', label: 'Không áp dụng cho thành viên mới' },
-                { value: 'custom', label: 'Chọn thành viên đủ điều kiện cụ thể' },
-              ]}
-            />
-          </Form.Item>
-
-          {eligibilityTypeValue === 'custom' && (
-            <Form.Item
-              name="eligibleMemberIds"
-              label="Danh sách thành viên đủ điều kiện"
-              rules={[
-                {
-                  required: true,
-                  type: 'array',
-                  min: 1,
-                  message: 'Vui lòng chọn ít nhất 1 thành viên',
-                },
-              ]}
-            >
-              <SafeSelect
-                mode="multiple"
-                placeholder="Chọn thành viên..."
-                options={members.map((m) => ({
-                  value: m.id,
-                  label: `${m.name}${m.active === false ? ' (Tạm nghỉ)' : ''}`,
-                }))}
-              />
-            </Form.Item>
-          )}
-
-          {eligibilityTypeValue === 'all' && (
-            <Form.Item name="condition" label="Mô tả điều kiện (nếu có)">
-              <Input placeholder="Ví dụ: Tất cả thành viên" />
-            </Form.Item>
-          )}
-
-          <Form.Item name="note" label="Ghi chú">
-            <Input.TextArea rows={2} placeholder="Ghi chú thêm cho offer..." />
-          </Form.Item>
-
-          <Form.Item
-            name="hidden"
-            label="Ẩn khỏi bảng Chia cap (vẫn giữ lại trong Quản lý offer)"
-            valuePropName="checked"
-            className="mb-0"
-          >
-            <Switch checkedChildren="Đang ẩn" unCheckedChildren="Đang bật" />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      {/* Create / Move Folder Modal */}
-      <Modal
-        title={
-          folderModalMode === 'create'
-            ? 'Tạo thư mục offer mới'
-            : `Chuyển ${selectedRowKeys.length} offer vào thư mục`
-        }
+      <FolderActionModal
         open={folderModalOpen}
-        onCancel={() => {
-          if (!folderSaving) setFolderModalOpen(false);
-        }}
-        onOk={handleConfirmFolderModal}
-        confirmLoading={folderSaving}
-        okText={folderModalMode === 'create' ? 'Tạo thư mục' : 'Chuyển thư mục'}
-        cancelText="Hủy"
-        width={460}
-      >
-        <div className="py-2 flex flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="offer-folder-name-input" className="text-xs font-medium text-slate-700 dark:text-slate-200">
-              {folderModalMode === 'create'
-                ? 'Nhập tên thư mục mới (vd: Group 47, Group 13, Khác):'
-                : 'Chọn thư mục có sẵn hoặc nhập tên thư mục mới:'}
-            </label>
-            <Input
-              id="offer-folder-name-input"
-              value={targetFolderValue}
-              onChange={(e) => setTargetFolderValue(e.target.value)}
-              onPressEnter={handleConfirmFolderModal}
-              maxLength={60}
-              placeholder="Ví dụ: Group 47"
-            />
-          </div>
+        mode={folderModalMode}
+        initialValue={folderModalInitialValue}
+        selectedCount={selectedRowKeys.length}
+        availableFolderNames={availableFolderNames}
+        onClose={closeFolderModal}
+        onSubmit={handleConfirmFolderModal}
+      />
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {folderModalMode === 'move' && (
-              <button
-                type="button"
-                onClick={() => setTargetFolderValue('')}
-                className={`px-2.5 py-1 text-xs rounded border cursor-pointer transition-colors ${
-                  !sanitizeFolderGroupName(targetFolderValue)
-                    ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 font-semibold'
-                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
-                }`}
-              >
-                Tự phân loại theo tên offer
-              </button>
-            )}
-            {availableFolderNames.map((folderName) => {
-              const active = sanitizeFolderGroupName(targetFolderValue) === folderName;
-              return (
-                <button
-                  key={folderName}
-                  type="button"
-                  onClick={() => setTargetFolderValue(folderName)}
-                  className={`px-2.5 py-1 text-xs rounded border cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 font-semibold'
-                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  {folderName}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </Modal>
-
-      {/* Rename Folder Modal */}
-      <Modal
-        title={`Đổi tên thư mục "${renameModalFolder || ''}"`}
-        open={Boolean(renameModalFolder)}
-        onCancel={() => {
-          if (!folderSaving) setRenameModalFolder(null);
-        }}
-        onOk={handleConfirmRenameFolder}
-        confirmLoading={folderSaving}
-        okText="Lưu tên mới"
-        cancelText="Hủy"
-        width={420}
-      >
-        <div className="py-2 flex flex-col gap-2">
-          <label htmlFor="rename-folder-input" className="text-xs font-medium text-slate-700 dark:text-slate-200">
-            Tên thư mục mới (nếu trùng tên thư mục đã có, các offer sẽ được gộp chung):
-          </label>
-          <Input
-            id="rename-folder-input"
-            value={renameTargetValue}
-            onChange={(e) => setRenameTargetValue(e.target.value)}
-            onPressEnter={handleConfirmRenameFolder}
-            maxLength={60}
-            placeholder="Nhập tên thư mục mới..."
-          />
-        </div>
-      </Modal>
+      <RenameFolderModal
+        folderName={renameModalFolder}
+        onClose={closeRenameModal}
+        onSubmit={handleConfirmRenameFolder}
+      />
 
       {/* Delete Non-Empty Folder Modal */}
       <Modal
@@ -1673,74 +1914,14 @@ export default function CampaignsView({
         </div>
       </Modal>
 
-      {/* Bulk Change CAP Hour Modal */}
-      <Modal
-        title={`Đổi giờ mở & giờ cap chung (${selectedRowKeys.length} offer)`}
+      <BulkHourModal
         open={bulkHourModalOpen}
-        onCancel={() => setBulkHourModalOpen(false)}
-        onOk={handleBulkUpdateCapHour}
-        okText="Áp dụng giờ mới"
-        cancelText="Hủy"
-        width={420}
-      >
-        <div className="py-2 flex flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-              Giờ mở offer (để trống nếu giữ nguyên từng offer):
-            </span>
-            <Input
-              value={bulkOpenHour}
-              onChange={(e) => setBulkOpenHour(e.target.value)}
-              placeholder="Ví dụ: Cả ngày, 20h"
-            />
-            <div className="flex flex-wrap items-center gap-1.5">
-              {['Cả ngày', '20h'].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setBulkOpenHour(preset)}
-                  className={`px-2.5 py-1 text-xs font-tabular font-medium rounded border cursor-pointer transition-colors ${
-                    bulkOpenHour === preset
-                      ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300'
-                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-              Giờ cap chung áp dụng cho{' '}
-              <strong className="font-tabular text-slate-900 dark:text-slate-100">{selectedRowKeys.length}</strong> offer đã chọn:
-            </span>
-            <Input
-              value={bulkCapHour}
-              onChange={(e) => setBulkCapHour(e.target.value)}
-              placeholder="Ví dụ: 10h, 21h30, 23h"
-              onPressEnter={handleBulkUpdateCapHour}
-            />
-            <div className="flex flex-wrap items-center gap-1.5">
-              {['10h', '21h30', '23h'].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setBulkCapHour(preset)}
-                  className={`px-2.5 py-1 text-xs font-tabular font-medium rounded border cursor-pointer transition-colors ${
-                    bulkCapHour === preset
-                      ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300'
-                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      </Modal>
+        selectedCount={selectedRowKeys.length}
+        onClose={closeBulkHourModal}
+        onSubmit={handleBulkUpdateCapHour}
+      />
     </div>
   );
 }
+
+export default memo(CampaignsView);

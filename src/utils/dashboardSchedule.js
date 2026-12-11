@@ -1,5 +1,3 @@
-import { normalizeMatrix } from './capAlgorithm.js';
-
 /**
  * Find the latest saved history record for a given YYYY-MM-DD date.
  * Only saved history records are published to Dashboard.
@@ -52,13 +50,16 @@ export function hasMatrixChangesSinceSaved(savedRecord, currentMatrix, campaigns
     }
   }
 
-  const normalizedDraft = normalizeMatrix(currentMatrix, campaigns, members);
-  const normalizedSaved = normalizeMatrix(savedRecord.matrix, campaigns, members);
+  const draftMatrix = currentMatrix && typeof currentMatrix === 'object' ? currentMatrix : {};
+  const savedMatrix =
+    savedRecord.matrix && typeof savedRecord.matrix === 'object' ? savedRecord.matrix : {};
 
   for (const camp of campaigns) {
+    const draftRow = draftMatrix[camp.id];
+    const savedRow = savedMatrix[camp.id];
     for (const mem of members) {
-      const a = Number(normalizedDraft[camp.id]?.[mem.id] ?? 0);
-      const b = Number(normalizedSaved[camp.id]?.[mem.id] ?? 0);
+      const a = Math.max(0, Math.round(Number(draftRow?.[mem.id] || 0)));
+      const b = Math.max(0, Math.round(Number(savedRow?.[mem.id] || 0)));
       if (a !== b) return true;
     }
   }

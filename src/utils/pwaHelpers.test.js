@@ -49,7 +49,7 @@ describe('pwaHelpers', () => {
     );
   });
 
-  it('allows PWA install UI strictly for authenticated Group 1 Leader on Group 1', () => {
+  it('allows PWA install UI for authenticated Leaders of any group when viewing their group', () => {
     assert.equal(
       canShowPwaInstallFeature({ authSession: { groupId: 'group-1', username: 'leader1' }, activeGroupId: 'group-1' }),
       true
@@ -60,7 +60,7 @@ describe('pwaHelpers', () => {
     );
     assert.equal(
       canShowPwaInstallFeature({ authSession: { groupId: 'group-2', username: 'leader2' }, activeGroupId: 'group-2' }),
-      false
+      true
     );
     assert.equal(
       canShowPwaInstallFeature({ authSession: { groupId: 'group-1', username: 'leader1' }, activeGroupId: 'group-2' }),

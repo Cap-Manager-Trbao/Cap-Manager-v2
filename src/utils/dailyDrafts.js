@@ -81,6 +81,45 @@ export function sanitizeDailyDraftsMap(raw, members = []) {
   return out;
 }
 
+/**
+ * Fast O(1)-key draft update for rapid interactive cell edits when `campaigns` and `matrix`
+ * are already normalized for `targetDate`. Preserves existing sibling dates without re-sanitizing
+ * every historical draft entry on every single click, while enforcing `MAX_DAILY_DRAFTS`.
+ */
+export function updateDailyDraftSingleDate(
+  existingDrafts,
+  targetDate,
+  campaigns,
+  matrix,
+  updatedAt = new Date().toISOString()
+) {
+  const base = existingDrafts && typeof existingDrafts === 'object' ? existingDrafts : {};
+  const nextEntry = {
+    campaigns: Array.isArray(campaigns) ? campaigns : [],
+    matrix: matrix && typeof matrix === 'object' ? matrix : {},
+    updatedAt,
+  };
+  if (!targetDate || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
+    return base;
+  }
+
+  const next = { ...base, [targetDate]: nextEntry };
+  const keys = Object.keys(next);
+  if (keys.length <= MAX_DAILY_DRAFTS) {
+    return next;
+  }
+
+  const keptDates = keys
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort((a, b) => b.localeCompare(a))
+    .slice(0, MAX_DAILY_DRAFTS);
+  const trimmed = {};
+  for (const d of keptDates) {
+    trimmed[d] = next[d];
+  }
+  return trimmed;
+}
+
 export function hasNonZeroAllocation(matrix, campaigns = [], members = []) {
   if (!matrix || typeof matrix !== 'object') return false;
   for (const camp of campaigns) {

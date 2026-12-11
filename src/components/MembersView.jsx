@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, memo, startTransition, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button,
   Checkbox,
@@ -30,6 +30,7 @@ import {
   Table2,
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
+import { useIsMobileViewport } from '../hooks/useViewport.ts';
 import MonthlyShiftSummaryPanel from './MonthlyShiftSummaryPanel.jsx';
 
 const ShiftScheduleImportModal = lazy(() => import('./ShiftScheduleImportModal.jsx'));
@@ -45,83 +46,108 @@ import {
 } from '../utils/storage.js';
 import { normalizeTelegramUsername } from '../utils/telegramCommands.js';
 
-export default function MembersView({
-  activeGroup,
+const SHIFT_BY_ID = new Map(SHIFTS.map((s) => [s.id, s]));
+
+const ScheduleShiftCell = memo(function ScheduleShiftCell({
+  member,
+  dateStr,
+  shortDate,
+  isPast,
   canEdit,
-  onOpenLogin,
-  members,
+  selectedViewerMemberId,
+  onToggleDateShift,
+}) {
+  const selectedShifts = getMemberShiftsOnDate(member, dateStr);
+  const isRowEditable = canEdit || (member.id === selectedViewerMemberId && !isPast);
+
+  if (!isRowEditable) {
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-1.5 py-1">
+        {selectedShifts.length > 0 ? (
+          selectedShifts.map((shiftId) => {
+            const info = SHIFT_BY_ID.get(shiftId);
+            return (
+              <span
+                key={shiftId}
+                className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium font-tabular select-none"
+              >
+                {info?.label || shiftId}
+              </span>
+            );
+          })
+        ) : (
+          <span className="text-xs font-medium text-slate-400 dark:text-slate-500">Nghỉ</span>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-center justify-center gap-1.5 py-0.5">
+      {SHIFTS.map((shift) => {
+        const active = selectedShifts.includes(shift.id);
+        return (
+          <button
+            key={shift.id}
+            type="button"
+            onClick={() => onToggleDateShift(member, dateStr, shift.id)}
+            title={`${member.name} (${shortDate}): ${shift.shortLabel}`}
+            aria-pressed={active}
+            className={`px-2.5 py-1 rounded-md text-xs font-semibold border cursor-pointer font-tabular whitespace-nowrap ${
+              active
+                ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs hover:bg-[#1D4ED8]'
+                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:border-[#2563EB] dark:hover:border-blue-500 hover:text-[#2563EB] dark:hover:text-blue-400'
+            }`}
+          >
+            {shift.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+});
+
+const MemberEditorModal = memo(function MemberEditorModal({
+  open,
+  editingMember,
+  activeGroupName,
+  todayStr,
+  onClose,
   onAddMember,
   onUpdateMember,
-  onUpdateMemberDateShifts,
-  onBatchImportShiftSchedule,
-  onDeleteMember,
   onNotify,
-  onRequestReauth,
 }) {
-  const todayStr = getTodayDateString();
-  const [leaderSubView, setLeaderSubView] = useState('schedule');
-  const [scheduleStartDate, setScheduleStartDate] = useState(todayStr);
-  const [mobileSelectedDate, setMobileSelectedDate] = useState(todayStr);
-  const [mobileScheduleLayout, setMobileScheduleLayout] = useState('cards'); // 'cards' | 'table'
-  const [mobileMembersLayout, setMobileMembersLayout] = useState('cards'); // 'cards' | 'table'
-  const [modalOpen, setModalOpen] = useState(false);
-  const [savingMember, setSavingMember] = useState(false);
-  const [importModalOpen, setImportModalOpen] = useState(false);
-  const [editingMember, setEditingMember] = useState(null);
   const [form] = Form.useForm();
-
-  const viewerStorageKey = `cap_manager_viewer_member_${activeGroup?.id || 'default'}`;
-  const [selectedViewerMemberId, setSelectedViewerMemberId] = useState(() => {
-    const saved = loadFromStorage(viewerStorageKey, null);
-    if (saved && members.some((m) => m.id === saved)) return saved;
-    const nonLeader = members.find((m) => !m.isLeader) || members[0];
-    return nonLeader?.id || null;
-  });
+  const [savingMember, setSavingMember] = useState(false);
 
   useEffect(() => {
-    const saved = loadFromStorage(viewerStorageKey, null);
-    if (saved && members.some((m) => m.id === saved)) {
-      setSelectedViewerMemberId(saved);
-    } else if (!members.some((m) => m.id === selectedViewerMemberId)) {
-      const nonLeader = members.find((m) => !m.isLeader) || members[0];
-      setSelectedViewerMemberId(nonLeader?.id || null);
+    if (!open) return;
+    form.resetFields();
+    if (editingMember) {
+      form.setFieldsValue({
+        name: editingMember.name,
+        telegramUsername: editingMember.telegramUsername || '',
+        isLeader: Boolean(editingMember.isLeader),
+        isNew: Boolean(editingMember.isNew),
+        active: editingMember.active !== false,
+        priority: editingMember.priority || 'normal',
+        shifts:
+          Array.isArray(editingMember.shifts) && editingMember.shifts.length > 0
+            ? editingMember.shifts
+            : ['ca1', 'ca2', 'ca3'],
+      });
+    } else {
+      form.setFieldsValue({
+        name: '',
+        telegramUsername: '',
+        isLeader: false,
+        isNew: false,
+        active: true,
+        priority: 'normal',
+        shifts: ['ca1', 'ca2', 'ca3'],
+      });
     }
-  }, [activeGroup?.id, members]);
-
-  const handleSelectViewerMember = (memId) => {
-    setSelectedViewerMemberId(memId);
-    saveToStorage(viewerStorageKey, memId);
-  };
-
-  const openAddModal = () => {
-    setEditingMember(null);
-    form.resetFields();
-    form.setFieldsValue({
-      name: '',
-      telegramUsername: '',
-      isLeader: false,
-      isNew: false,
-      active: true,
-      priority: 'normal',
-      shifts: ['ca1', 'ca2', 'ca3'],
-    });
-    setModalOpen(true);
-  };
-
-  const openEditModal = (member) => {
-    setEditingMember(member);
-    form.resetFields();
-    form.setFieldsValue({
-      name: member.name,
-      telegramUsername: member.telegramUsername || '',
-      isLeader: Boolean(member.isLeader),
-      isNew: Boolean(member.isNew),
-      active: member.active !== false,
-      priority: member.priority || 'normal',
-      shifts: Array.isArray(member.shifts) && member.shifts.length > 0 ? member.shifts : ['ca1', 'ca2', 'ca3'],
-    });
-    setModalOpen(true);
-  };
+  }, [open, editingMember, form]);
 
   const handleSave = async () => {
     if (savingMember) return;
@@ -152,9 +178,9 @@ export default function MembersView({
         }
         const ok = await onAddMember({ id: createId('mem'), ...payload, shiftSchedule: schedule });
         if (ok === false) return;
-        onNotify('success', `Đã thêm thành viên ${payload.name} vào ${activeGroup?.name}`);
+        onNotify('success', `Đã thêm thành viên ${payload.name} vào ${activeGroupName || 'nhóm'}`);
       }
-      setModalOpen(false);
+      onClose();
     } catch {
       // inline validation
     } finally {
@@ -162,294 +188,407 @@ export default function MembersView({
     }
   };
 
-  const handleToggleDateShift = (member, dateStr, shiftId) => {
-    const isPast = dateStr < todayStr;
-    if (!canEdit) {
-      if (member.id !== selectedViewerMemberId) {
-        onNotify('warning', 'Bạn chỉ có thể chỉnh sửa ca làm của chính mình.');
-        return;
-      }
-      if (isPast) {
-        onNotify('warning', 'Không thể chỉnh sửa ca làm của ngày đã qua.');
-        return;
-      }
-    }
+  return (
+    <Modal
+      title={editingMember ? `Chỉnh sửa thành viên: ${editingMember.name}` : `Thêm thành viên mới vào ${activeGroupName || 'nhóm'}`}
+      open={open}
+      confirmLoading={savingMember}
+      onCancel={() => {
+        if (!savingMember) onClose();
+      }}
+      onOk={handleSave}
+      okText={editingMember ? 'Lưu thay đổi' : 'Thêm thành viên'}
+      cancelText="Hủy"
+    >
+      <Form form={form} layout="vertical" className="mt-3">
+        <Form.Item
+          name="name"
+          label="Họ và Tên"
+          rules={[{ required: true, message: 'Vui lòng nhập họ và tên' }]}
+        >
+          <Input placeholder="Ví dụ: Minh Anh" />
+        </Form.Item>
 
-    const current = getMemberShiftsOnDate(member, dateStr);
-    const exists = current.includes(shiftId);
-    let next;
-    if (exists) {
-      next = current.filter((s) => s !== shiftId);
-    } else {
-      next = [...current, shiftId];
-      next.sort((a, b) => a.localeCompare(b));
-    }
-    onUpdateMemberDateShifts(member.id, dateStr, next);
-  };
+        <Form.Item
+          name="telegramUsername"
+          label="Telegram @username (tuỳ chọn)"
+          extra="Dùng để Bot tag nhắc khi chưa xong cap trên Group Telegram."
+        >
+          <Input prefix="@" placeholder="Ví dụ: minhanh_99" />
+        </Form.Item>
 
-  const visibleDates = getDateRange(scheduleStartDate, 6);
+        <Form.Item
+          name="shifts"
+          label="Ca làm mặc định"
+          rules={[{ required: true, type: 'array', min: 1, message: 'Chọn ít nhất 1 ca làm' }]}
+        >
+          <Checkbox.Group
+            options={SHIFTS.map((s) => ({
+              value: s.id,
+              label: s.shortLabel,
+            }))}
+          />
+        </Form.Item>
+
+        <Form.Item name="priority" label="Mức ưu tiên phân chia cap">
+          <SafeSelect
+            options={[
+              { value: 'low', label: 'Thấp (-8%)' },
+              { value: 'normal', label: 'Bình thường' },
+              { value: 'high', label: 'Ưu tiên (+8%)' },
+            ]}
+          />
+        </Form.Item>
+
+        <div className="grid grid-cols-3 gap-3 pt-1">
+          <Form.Item name="isLeader" label="Nhóm trưởng" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+          <Form.Item name="isNew" label="Thành viên mới" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+          <Form.Item name="active" label="Hoạt động" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+        </div>
+      </Form>
+    </Modal>
+  );
+});
+
+function MembersView({
+  activeGroup,
+  canEdit,
+  onOpenLogin,
+  members,
+  onAddMember,
+  onUpdateMember,
+  onUpdateMemberDateShifts,
+  onBatchImportShiftSchedule,
+  onDeleteMember,
+  onNotify,
+  onRequestReauth,
+}) {
+  const todayStr = getTodayDateString();
+  const isMobileViewport = useIsMobileViewport();
+  const [leaderSubView, setLeaderSubView] = useState('schedule');
+  const [scheduleStartDate, setScheduleStartDate] = useState(todayStr);
+  const [mobileSelectedDate, setMobileSelectedDate] = useState(todayStr);
+  const [mobileScheduleLayout, setMobileScheduleLayout] = useState('cards'); // 'cards' | 'table'
+  const [mobileMembersLayout, setMobileMembersLayout] = useState('cards'); // 'cards' | 'table'
+  const [modalOpen, setModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState(null);
+  const showMobileScheduleCards = isMobileViewport && mobileScheduleLayout === 'cards';
+  const showFullScheduleTable = !isMobileViewport || mobileScheduleLayout === 'table';
+  const showMobileMemberCards = isMobileViewport && mobileMembersLayout === 'cards';
+  const showFullMemberTable = !isMobileViewport || mobileMembersLayout === 'table';
+
+  const viewerStorageKey = `cap_manager_viewer_member_${activeGroup?.id || 'default'}`;
+  const [selectedViewerMemberId, setSelectedViewerMemberId] = useState(() => {
+    const saved = loadFromStorage(viewerStorageKey, null);
+    if (saved && members.some((m) => m.id === saved)) return saved;
+    const nonLeader = members.find((m) => !m.isLeader) || members[0];
+    return nonLeader?.id || null;
+  });
+
+  useEffect(() => {
+    const saved = loadFromStorage(viewerStorageKey, null);
+    if (saved && members.some((m) => m.id === saved)) {
+      setSelectedViewerMemberId(saved);
+    } else if (!members.some((m) => m.id === selectedViewerMemberId)) {
+      const nonLeader = members.find((m) => !m.isLeader) || members[0];
+      setSelectedViewerMemberId(nonLeader?.id || null);
+    }
+  }, [activeGroup?.id, members]);
+
+  const handleSelectViewerMember = useCallback(
+    (memId) => {
+      setSelectedViewerMemberId(memId);
+      saveToStorage(viewerStorageKey, memId);
+    },
+    [viewerStorageKey]
+  );
+
+  const openAddModal = useCallback(() => {
+    setEditingMember(null);
+    setModalOpen(true);
+  }, []);
+
+  const openEditModal = useCallback((member) => {
+    setEditingMember(member);
+    setModalOpen(true);
+  }, []);
+
+  const closeEditorModal = useCallback(() => setModalOpen(false), []);
+
+  const handleToggleDateShift = useCallback(
+    (member, dateStr, shiftId) => {
+      const isPast = dateStr < todayStr;
+      if (!canEdit) {
+        if (member.id !== selectedViewerMemberId) {
+          onNotify('warning', 'Bạn chỉ có thể chỉnh sửa ca làm của chính mình.');
+          return;
+        }
+        if (isPast) {
+          onNotify('warning', 'Không thể chỉnh sửa ca làm của ngày đã qua.');
+          return;
+        }
+      }
+
+      const current = getMemberShiftsOnDate(member, dateStr);
+      const exists = current.includes(shiftId);
+      let next;
+      if (exists) {
+        next = current.filter((s) => s !== shiftId);
+      } else {
+        next = [...current, shiftId];
+        next.sort((a, b) => a.localeCompare(b));
+      }
+      onUpdateMemberDateShifts(member.id, dateStr, next);
+    },
+    [canEdit, selectedViewerMemberId, todayStr, onNotify, onUpdateMemberDateShifts]
+  );
+
+  const handleOpenImportModal = useCallback(() => setImportModalOpen(true), []);
+
+  const visibleDates = useMemo(() => getDateRange(scheduleStartDate, 6), [scheduleStartDate]);
   const tomorrowStr = addDaysToIso(todayStr, 1);
-  const selectedViewerMember = members.find((m) => m.id === selectedViewerMemberId) || null;
+  const selectedViewerMember = useMemo(
+    () => members.find((m) => m.id === selectedViewerMemberId) || null,
+    [members, selectedViewerMemberId]
+  );
   const activeMobileDate = visibleDates.includes(mobileSelectedDate)
     ? mobileSelectedDate
     : visibleDates[0] || todayStr;
   const activeMobileDateMeta = formatCalendarDateHeader(activeMobileDate);
-  const mobileOrderedMembers = !canEdit && selectedViewerMemberId
-    ? [
-        ...members.filter((m) => m.id === selectedViewerMemberId),
-        ...members.filter((m) => m.id !== selectedViewerMemberId),
-      ]
-    : members;
+  const mobileOrderedMembers = useMemo(
+    () =>
+      !canEdit && selectedViewerMemberId
+        ? [
+            ...members.filter((m) => m.id === selectedViewerMemberId),
+            ...members.filter((m) => m.id !== selectedViewerMemberId),
+          ]
+        : members,
+    [canEdit, selectedViewerMemberId, members]
+  );
 
-  const scheduleColumns = [
-    {
-      title: 'STT',
-      key: 'stt',
-      fixed: 'left',
-      width: 52,
-      align: 'center',
-      render: (_, __, index) => (
-        <span className="font-tabular text-xs font-semibold text-slate-600 dark:text-slate-300">{index + 1}</span>
-      ),
-    },
-    {
-      title: 'Họ và Tên',
-      dataIndex: 'name',
-      key: 'name',
-      fixed: 'left',
-      width: 175,
-      render: (name, m) => {
-        const isSelfViewer = !canEdit && m.id === selectedViewerMemberId;
-        return (
-          <div className="leading-snug py-0.5">
-            <div className={`text-sm font-semibold ${isSelfViewer ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-slate-900 dark:text-slate-100'}`}>
-              {name}
-              {isSelfViewer && <span className="ml-1.5 text-xs font-bold text-[#2563EB] dark:text-blue-400">(Tôi)</span>}
+  const scheduleColumns = useMemo(
+    () => [
+      {
+        title: 'STT',
+        key: 'stt',
+        fixed: 'left',
+        width: 52,
+        align: 'center',
+        render: (_, __, index) => (
+          <span className="font-tabular text-xs font-semibold text-slate-600 dark:text-slate-300">{index + 1}</span>
+        ),
+      },
+      {
+        title: 'Họ và Tên',
+        dataIndex: 'name',
+        key: 'name',
+        fixed: 'left',
+        width: 175,
+        render: (name, m) => {
+          const isSelfViewer = !canEdit && m.id === selectedViewerMemberId;
+          return (
+            <div className="leading-snug py-0.5">
+              <div className={`text-sm font-semibold ${isSelfViewer ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-slate-900 dark:text-slate-100'}`}>
+                {name}
+                {isSelfViewer && <span className="ml-1.5 text-xs font-bold text-[#2563EB] dark:text-blue-400">(Tôi)</span>}
+              </div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                {m.isLeader ? 'Nhóm trưởng' : m.isNew ? 'TV mới' : 'Thành viên'}
+                {m.active === false ? ' · Nghỉ' : ''}
+                {m.telegramUsername ? ` · @${m.telegramUsername}` : ''}
+              </div>
+            </div>
+          );
+        },
+      },
+      ...visibleDates.map((dateStr) => {
+        const { shortDate, weekday } = formatCalendarDateHeader(dateStr);
+        const isToday = dateStr === todayStr;
+        const isTomorrow = dateStr === tomorrowStr;
+        const isPast = dateStr < todayStr;
+        return {
+          title: (
+            <div className={`text-center leading-tight py-0.5 rounded ${isToday ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-slate-900 dark:text-slate-100'}`}>
+              <div className="text-xs font-bold font-tabular">
+                {shortDate}
+                {isToday && <span className="ml-1 text-[11px] font-bold text-[#2563EB] dark:text-blue-400">(Nay)</span>}
+                {isTomorrow && <span className="ml-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">(Mai)</span>}
+              </div>
+            </div>
+          ),
+          key: `col-group-${dateStr}`,
+          children: [
+            {
+              title: (
+                <div className={`text-center text-xs font-medium ${isToday ? 'text-[#1D4ED8] dark:text-blue-400' : isPast ? 'text-slate-400 dark:text-slate-500' : 'text-slate-600 dark:text-slate-300'}`}>
+                  {weekday}
+                </div>
+              ),
+              key: `col-${dateStr}`,
+              align: 'center',
+              width: 158,
+              onCell: () => ({
+                className: isToday ? 'bg-blue-50/35 dark:bg-blue-950/25' : '',
+              }),
+              render: (_, mem) => (
+                <ScheduleShiftCell
+                  member={mem}
+                  dateStr={dateStr}
+                  shortDate={shortDate}
+                  isPast={isPast}
+                  canEdit={canEdit}
+                  selectedViewerMemberId={selectedViewerMemberId}
+                  onToggleDateShift={handleToggleDateShift}
+                />
+              ),
+            },
+          ],
+        };
+      }),
+    ],
+    [canEdit, selectedViewerMemberId, visibleDates, todayStr, tomorrowStr, handleToggleDateShift]
+  );
+
+  const memberCrudColumns = useMemo(
+    () => [
+      {
+        title: 'STT',
+        key: 'stt',
+        width: 60,
+        align: 'center',
+        render: (_, __, idx) => <span className="font-tabular text-sm font-medium text-slate-600 dark:text-slate-300">{idx + 1}</span>,
+      },
+      {
+        title: 'Họ và Tên',
+        dataIndex: 'name',
+        key: 'name',
+        minWidth: 190,
+        render: (name, m) => (
+          <div className="py-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">{name}</span>
+              {m.telegramUserId && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold whitespace-nowrap">
+                  Đã liên kết Bot
+                </span>
+              )}
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
-              {m.isLeader ? 'Nhóm trưởng' : m.isNew ? 'TV mới' : 'Thành viên'}
-              {m.active === false ? ' · Nghỉ' : ''}
+              {m.isLeader ? 'Nhóm trưởng' : m.isNew ? 'Thành viên mới' : 'Thành viên chính thức'}
               {m.telegramUsername ? ` · @${m.telegramUsername}` : ''}
             </div>
           </div>
-        );
-      },
-    },
-    ...visibleDates.map((dateStr) => {
-      const { shortDate, weekday } = formatCalendarDateHeader(dateStr);
-      const isToday = dateStr === todayStr;
-      const isTomorrow = dateStr === tomorrowStr;
-      const isPast = dateStr < todayStr;
-      return {
-        title: (
-          <div className={`text-center leading-tight py-0.5 rounded ${isToday ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-slate-900 dark:text-slate-100'}`}>
-            <div className="text-xs font-bold font-tabular">
-              {shortDate}
-              {isToday && <span className="ml-1 text-[11px] font-bold text-[#2563EB] dark:text-blue-400">(Nay)</span>}
-              {isTomorrow && <span className="ml-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">(Mai)</span>}
-            </div>
-          </div>
         ),
-        key: `col-group-${dateStr}`,
-        children: [
-          {
-            title: (
-              <div className={`text-center text-xs font-medium ${isToday ? 'text-[#1D4ED8] dark:text-blue-400' : isPast ? 'text-slate-400 dark:text-slate-500' : 'text-slate-600 dark:text-slate-300'}`}>
-                {weekday}
-              </div>
-            ),
-            key: `col-${dateStr}`,
-            align: 'center',
-            width: 158,
-            onCell: () => ({
-              className: isToday ? 'bg-blue-50/35 dark:bg-blue-950/25' : '',
-            }),
-            render: (_, mem) => {
-              const selectedShifts = getMemberShiftsOnDate(mem, dateStr);
-              const isRowEditable = canEdit || (mem.id === selectedViewerMemberId && !isPast);
-
-              if (!isRowEditable) {
-                return (
-                  <div className="flex flex-wrap items-center justify-center gap-1.5 py-1">
-                    {selectedShifts.length > 0 ? (
-                      selectedShifts.map((shiftId) => {
-                        const info = SHIFTS.find((s) => s.id === shiftId);
-                        return (
-                          <span
-                            key={shiftId}
-                            className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium font-tabular select-none"
-                          >
-                            {info?.label || shiftId}
-                          </span>
-                        );
-                      })
-                    ) : (
-                      <span className="text-xs font-medium text-slate-400 dark:text-slate-500">Nghỉ</span>
-                    )}
-                  </div>
-                );
-              }
-
-              return (
-                <div className="flex items-center justify-center gap-1.5 py-0.5">
-                  {SHIFTS.map((shift) => {
-                    const active = selectedShifts.includes(shift.id);
-                    return (
-                      <button
-                        key={shift.id}
-                        type="button"
-                        onClick={() => handleToggleDateShift(mem, dateStr, shift.id)}
-                        title={`${mem.name} (${shortDate}): ${shift.shortLabel}`}
-                        aria-pressed={active}
-                        className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors cursor-pointer font-tabular whitespace-nowrap ${
-                          active
-                            ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs hover:bg-[#1D4ED8]'
-                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:border-[#2563EB] dark:hover:border-blue-500 hover:text-[#2563EB] dark:hover:text-blue-400'
-                        }`}
-                      >
-                        {shift.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            },
-          },
-        ],
-      };
-    }),
-  ];
-
-  const memberCrudColumns = [
-    {
-      title: 'STT',
-      key: 'stt',
-      width: 60,
-      align: 'center',
-      render: (_, __, idx) => <span className="font-tabular text-sm font-medium text-slate-600 dark:text-slate-300">{idx + 1}</span>,
-    },
-    {
-      title: 'Họ và Tên',
-      dataIndex: 'name',
-      key: 'name',
-      minWidth: 190,
-      render: (name, m) => (
-        <div className="py-0.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">{name}</span>
-            {m.telegramUserId && (
-              <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold whitespace-nowrap">
-                Đã liên kết Bot
-              </span>
-            )}
-          </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            {m.isLeader ? 'Nhóm trưởng' : m.isNew ? 'Thành viên mới' : 'Thành viên chính thức'}
-            {m.telegramUsername ? ` · @${m.telegramUsername}` : ''}
-          </div>
-        </div>
-      ),
-    },
-    {
-      title: 'Nhóm trưởng',
-      dataIndex: 'isLeader',
-      key: 'isLeader',
-      align: 'center',
-      width: 120,
-      render: (isLeader, m) => (
-        <Switch
-          disabled={!canEdit}
-          checked={Boolean(isLeader)}
-          aria-label={`Đánh dấu nhóm trưởng cho ${m.name}`}
-          onChange={(checked) => onUpdateMember({ ...m, isLeader: checked })}
-        />
-      ),
-    },
-    {
-      title: 'TV mới',
-      dataIndex: 'isNew',
-      key: 'isNew',
-      align: 'center',
-      width: 100,
-      render: (isNew, m) => (
-        <Switch
-          disabled={!canEdit}
-          checked={Boolean(isNew)}
-          aria-label={`Đánh dấu thành viên mới cho ${m.name}`}
-          onChange={(checked) => onUpdateMember({ ...m, isNew: checked })}
-        />
-      ),
-    },
-    {
-      title: 'Hoạt động',
-      dataIndex: 'active',
-      key: 'active',
-      align: 'center',
-      width: 105,
-      render: (active, m) => (
-        <Switch
-          disabled={!canEdit}
-          checked={active !== false}
-          aria-label={`Bật tắt hoạt động cho ${m.name}`}
-          onChange={(checked) => onUpdateMember({ ...m, active: checked })}
-        />
-      ),
-    },
-    {
-      title: 'Ưu tiên cap',
-      dataIndex: 'priority',
-      key: 'priority',
-      width: 165,
-      render: (priority, m) => (
-        <SafeSelect
-          disabled={!canEdit}
-          value={priority || 'normal'}
-          size="middle"
-          className="w-36"
-          aria-label={`Mức ưu tiên cap cho ${m.name}`}
-          onChange={(val) => onUpdateMember({ ...m, priority: val })}
-          options={[
-            { value: 'low', label: 'Thấp (-8%)' },
-            { value: 'normal', label: 'Bình thường' },
-            { value: 'high', label: 'Ưu tiên (+8%)' },
-          ]}
-        />
-      ),
-    },
-    {
-      title: 'Thao tác',
-      key: 'actions',
-      align: 'right',
-      width: 105,
-      render: (_, m) => (
-        <div className="flex items-center justify-end gap-1">
-          <Button
-            type="text"
-            size="small"
-            aria-label={`Sửa thành viên ${m.name}`}
-            icon={<Pencil className="w-4 h-4 text-slate-600 dark:text-slate-300" />}
-            onClick={() => openEditModal(m)}
+      },
+      {
+        title: 'Nhóm trưởng',
+        dataIndex: 'isLeader',
+        key: 'isLeader',
+        align: 'center',
+        width: 120,
+        render: (isLeader, m) => (
+          <Switch
+            disabled={!canEdit}
+            checked={Boolean(isLeader)}
+            aria-label={`Đánh dấu nhóm trưởng cho ${m.name}`}
+            onChange={(checked) => onUpdateMember({ ...m, isLeader: checked })}
           />
-          <Popconfirm
-            title="Xóa thành viên này?"
-            description={`Xác nhận xóa ${m.name} khỏi ${activeGroup?.name}?`}
-            okText="Xóa"
-            cancelText="Hủy"
-            okButtonProps={{ danger: true }}
-            onConfirm={() => onDeleteMember(m.id)}
-          >
+        ),
+      },
+      {
+        title: 'TV mới',
+        dataIndex: 'isNew',
+        key: 'isNew',
+        align: 'center',
+        width: 100,
+        render: (isNew, m) => (
+          <Switch
+            disabled={!canEdit}
+            checked={Boolean(isNew)}
+            aria-label={`Đánh dấu thành viên mới cho ${m.name}`}
+            onChange={(checked) => onUpdateMember({ ...m, isNew: checked })}
+          />
+        ),
+      },
+      {
+        title: 'Hoạt động',
+        dataIndex: 'active',
+        key: 'active',
+        align: 'center',
+        width: 105,
+        render: (active, m) => (
+          <Switch
+            disabled={!canEdit}
+            checked={active !== false}
+            aria-label={`Bật tắt hoạt động cho ${m.name}`}
+            onChange={(checked) => onUpdateMember({ ...m, active: checked })}
+          />
+        ),
+      },
+      {
+        title: 'Ưu tiên cap',
+        dataIndex: 'priority',
+        key: 'priority',
+        width: 165,
+        render: (priority, m) => (
+          <SafeSelect
+            disabled={!canEdit}
+            value={priority || 'normal'}
+            size="middle"
+            className="w-36"
+            aria-label={`Mức ưu tiên cap cho ${m.name}`}
+            onChange={(val) => onUpdateMember({ ...m, priority: val })}
+            options={[
+              { value: 'low', label: 'Thấp (-8%)' },
+              { value: 'normal', label: 'Bình thường' },
+              { value: 'high', label: 'Ưu tiên (+8%)' },
+            ]}
+          />
+        ),
+      },
+      {
+        title: 'Thao tác',
+        key: 'actions',
+        align: 'right',
+        width: 105,
+        render: (_, m) => (
+          <div className="flex items-center justify-end gap-1">
             <Button
               type="text"
               size="small"
-              danger
-              aria-label={`Xóa thành viên ${m.name}`}
-              icon={<Trash2 className="w-4 h-4" />}
+              aria-label={`Sửa thành viên ${m.name}`}
+              icon={<Pencil className="w-4 h-4 text-slate-600 dark:text-slate-300" />}
+              onClick={() => openEditModal(m)}
             />
-          </Popconfirm>
-        </div>
-      ),
-    },
-  ];
+            <Popconfirm
+              title="Xóa thành viên này?"
+              description={`Xác nhận xóa ${m.name} khỏi ${activeGroup?.name}?`}
+              okText="Xóa"
+              cancelText="Hủy"
+              okButtonProps={{ danger: true }}
+              onConfirm={() => onDeleteMember(m.id)}
+            >
+              <Button
+                type="text"
+                size="small"
+                danger
+                aria-label={`Xóa thành viên ${m.name}`}
+                icon={<Trash2 className="w-4 h-4" />}
+              />
+            </Popconfirm>
+          </div>
+        ),
+      },
+    ],
+    [canEdit, activeGroup?.name, onUpdateMember, openEditModal, onDeleteMember]
+  );
 
   const activeCount = members.filter((m) => m.active !== false).length;
 
@@ -493,7 +632,7 @@ export default function MembersView({
           <Button
             size="middle"
             icon={<CalendarDays className="w-4 h-4" />}
-            onClick={() => setScheduleStartDate(todayStr)}
+            onClick={() => startTransition(() => setScheduleStartDate(todayStr))}
             className="w-full sm:w-auto"
           >
             Từ hôm nay
@@ -501,14 +640,14 @@ export default function MembersView({
           <Button
             size="middle"
             icon={<ChevronLeft className="w-4 h-4" />}
-            onClick={() => setScheduleStartDate(addDaysToIso(scheduleStartDate, -6))}
+            onClick={() => startTransition(() => setScheduleStartDate(addDaysToIso(scheduleStartDate, -6)))}
             className="w-full sm:w-auto"
           >
             6 ngày trước
           </Button>
           <Button
             size="middle"
-            onClick={() => setScheduleStartDate(addDaysToIso(scheduleStartDate, 6))}
+            onClick={() => startTransition(() => setScheduleStartDate(addDaysToIso(scheduleStartDate, 6)))}
             className="w-full sm:w-auto"
           >
             6 ngày sau
@@ -523,7 +662,7 @@ export default function MembersView({
         <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
           <button
             type="button"
-            onClick={() => setMobileScheduleLayout('cards')}
+            onClick={() => startTransition(() => setMobileScheduleLayout('cards'))}
             aria-pressed={mobileScheduleLayout === 'cards'}
             className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
               mobileScheduleLayout === 'cards'
@@ -536,7 +675,7 @@ export default function MembersView({
           </button>
           <button
             type="button"
-            onClick={() => setMobileScheduleLayout('table')}
+            onClick={() => startTransition(() => setMobileScheduleLayout('table'))}
             aria-pressed={mobileScheduleLayout === 'table'}
             className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
               mobileScheduleLayout === 'table'
@@ -551,7 +690,7 @@ export default function MembersView({
       </div>
 
       {/* Mobile Compact Shift Cards (< md when mobileScheduleLayout === 'cards') */}
-      {mobileScheduleLayout === 'cards' && (
+      {showMobileScheduleCards && (
         <div className="flex flex-col gap-3 md:hidden" data-testid="members-mobile-cards">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
             {visibleDates.map((d) => {
@@ -563,7 +702,7 @@ export default function MembersView({
                 <button
                   key={d}
                   type="button"
-                  onClick={() => setMobileSelectedDate(d)}
+                  onClick={() => startTransition(() => setMobileSelectedDate(d))}
                   aria-pressed={isSelected}
                   className={`shrink-0 px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer min-h-[44px] ${
                     isSelected
@@ -648,7 +787,7 @@ export default function MembersView({
                     <div className="flex flex-wrap items-center gap-1.5">
                       {selectedShifts.length > 0 ? (
                         selectedShifts.map((shiftId) => {
-                          const info = SHIFTS.find((s) => s.id === shiftId);
+                          const info = SHIFT_BY_ID.get(shiftId);
                           return (
                             <span
                               key={shiftId}
@@ -670,21 +809,23 @@ export default function MembersView({
         </div>
       )}
 
-      <div className={mobileScheduleLayout === 'cards' ? 'hidden md:block' : 'block'}>
-        <Table
-          dataSource={members}
-          columns={scheduleColumns}
-          rowKey="id"
-          pagination={false}
-          size="middle"
-          bordered
-          rowClassName={(mem) =>
-            !canEdit && mem.id === selectedViewerMemberId ? 'bg-blue-50/75 dark:bg-blue-950/35' : ''
-          }
-          scroll={{ x: Math.max(960, 227 + visibleDates.length * 158) }}
-          locale={{ emptyText: 'Chưa có thành viên nào trong nhóm.' }}
-        />
-      </div>
+      {showFullScheduleTable && (
+        <div className={mobileScheduleLayout === 'cards' ? 'hidden md:block' : 'block'}>
+          <Table
+            dataSource={members}
+            columns={scheduleColumns}
+            rowKey="id"
+            pagination={false}
+            size="middle"
+            bordered
+            rowClassName={(mem) =>
+              !canEdit && mem.id === selectedViewerMemberId ? 'bg-blue-50/75 dark:bg-blue-950/35' : ''
+            }
+            scroll={{ x: Math.max(960, 227 + visibleDates.length * 158) }}
+            locale={{ emptyText: 'Chưa có thành viên nào trong nhóm.' }}
+          />
+        </div>
+      )}
 
       {!canEdit && (
         <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1">
@@ -719,7 +860,7 @@ export default function MembersView({
                   type="button"
                   role="tab"
                   aria-selected={leaderSubView !== 'summary'}
-                  onClick={() => setLeaderSubView('schedule')}
+                  onClick={() => startTransition(() => setLeaderSubView('schedule'))}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     leaderSubView !== 'summary'
                       ? 'bg-[#2563EB] text-white shadow-xs'
@@ -733,7 +874,7 @@ export default function MembersView({
                   type="button"
                   role="tab"
                   aria-selected={leaderSubView === 'summary'}
-                  onClick={() => setLeaderSubView('summary')}
+                  onClick={() => startTransition(() => setLeaderSubView('summary'))}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     leaderSubView === 'summary'
                       ? 'bg-[#2563EB] text-white shadow-xs'
@@ -832,7 +973,7 @@ export default function MembersView({
               type="button"
               role="tab"
               aria-selected={leaderSubView === 'schedule'}
-              onClick={() => setLeaderSubView('schedule')}
+              onClick={() => startTransition(() => setLeaderSubView('schedule'))}
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 leaderSubView === 'schedule'
                   ? 'bg-[#2563EB] text-white shadow-xs'
@@ -846,7 +987,7 @@ export default function MembersView({
               type="button"
               role="tab"
               aria-selected={leaderSubView === 'summary'}
-              onClick={() => setLeaderSubView('summary')}
+              onClick={() => startTransition(() => setLeaderSubView('summary'))}
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 leaderSubView === 'summary'
                   ? 'bg-[#2563EB] text-white shadow-xs'
@@ -860,7 +1001,7 @@ export default function MembersView({
               type="button"
               role="tab"
               aria-selected={leaderSubView === 'members'}
-              onClick={() => setLeaderSubView('members')}
+              onClick={() => startTransition(() => setLeaderSubView('members'))}
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 leaderSubView === 'members'
                   ? 'bg-[#2563EB] text-white shadow-xs'
@@ -877,7 +1018,7 @@ export default function MembersView({
               type="default"
               size="middle"
               icon={<FileSpreadsheet className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />}
-              onClick={() => setImportModalOpen(true)}
+              onClick={handleOpenImportModal}
               className="font-semibold whitespace-nowrap w-full sm:w-auto"
             >
               Nhập lịch tháng
@@ -903,7 +1044,7 @@ export default function MembersView({
           activeGroup={activeGroup}
           members={members}
           canEdit={canEdit}
-          onOpenImportModal={() => setImportModalOpen(true)}
+          onOpenImportModal={handleOpenImportModal}
           onNotify={onNotify}
         />
       ) : (
@@ -915,7 +1056,7 @@ export default function MembersView({
             <div className="inline-flex md:hidden items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
               <button
                 type="button"
-                onClick={() => setMobileMembersLayout('cards')}
+                onClick={() => startTransition(() => setMobileMembersLayout('cards'))}
                 aria-pressed={mobileMembersLayout === 'cards'}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
                   mobileMembersLayout === 'cards'
@@ -928,7 +1069,7 @@ export default function MembersView({
               </button>
               <button
                 type="button"
-                onClick={() => setMobileMembersLayout('table')}
+                onClick={() => startTransition(() => setMobileMembersLayout('table'))}
                 aria-pressed={mobileMembersLayout === 'table'}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
                   mobileMembersLayout === 'table'
@@ -942,7 +1083,7 @@ export default function MembersView({
             </div>
           </div>
 
-          {mobileMembersLayout === 'cards' && (
+          {showMobileMemberCards && (
             <div className="flex flex-col gap-2.5 md:hidden" data-testid="members-list-mobile-cards">
               {members.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -1056,85 +1197,33 @@ export default function MembersView({
             </div>
           )}
 
-          <div className={mobileMembersLayout === 'cards' ? 'hidden md:block' : 'block'}>
-            <Table
-              dataSource={members}
-              columns={memberCrudColumns}
-              rowKey="id"
-              pagination={false}
-              size="middle"
-              bordered
-              scroll={{ x: 900 }}
-              locale={{ emptyText: 'Chưa có thành viên nào trong nhóm.' }}
-            />
-          </div>
+          {showFullMemberTable && (
+            <div className={mobileMembersLayout === 'cards' ? 'hidden md:block' : 'block'}>
+              <Table
+                dataSource={members}
+                columns={memberCrudColumns}
+                rowKey="id"
+                pagination={false}
+                size="middle"
+                bordered
+                scroll={{ x: 900 }}
+                locale={{ emptyText: 'Chưa có thành viên nào trong nhóm.' }}
+              />
+            </div>
+          )}
         </section>
       )}
 
-      <Modal
-        title={editingMember ? `Chỉnh sửa thành viên: ${editingMember.name}` : `Thêm thành viên mới vào ${activeGroup?.name}`}
+      <MemberEditorModal
         open={modalOpen}
-        confirmLoading={savingMember}
-        onCancel={() => {
-          if (!savingMember) setModalOpen(false);
-        }}
-        onOk={handleSave}
-        okText={editingMember ? 'Lưu thay đổi' : 'Thêm thành viên'}
-        cancelText="Hủy"
-      >
-        <Form form={form} layout="vertical" className="mt-3">
-          <Form.Item
-            name="name"
-            label="Họ và Tên"
-            rules={[{ required: true, message: 'Vui lòng nhập họ và tên' }]}
-          >
-            <Input placeholder="Ví dụ: Minh Anh" />
-          </Form.Item>
-
-          <Form.Item
-            name="telegramUsername"
-            label="Telegram @username (tuỳ chọn)"
-            extra="Dùng để Bot tag nhắc khi chưa xong cap trên Group Telegram."
-          >
-            <Input prefix="@" placeholder="Ví dụ: minhanh_99" />
-          </Form.Item>
-
-          <Form.Item
-            name="shifts"
-            label="Ca làm mặc định"
-            rules={[{ required: true, type: 'array', min: 1, message: 'Chọn ít nhất 1 ca làm' }]}
-          >
-            <Checkbox.Group
-              options={SHIFTS.map((s) => ({
-                value: s.id,
-                label: s.shortLabel,
-              }))}
-            />
-          </Form.Item>
-
-          <Form.Item name="priority" label="Mức ưu tiên phân chia cap">
-            <SafeSelect
-              options={[
-                { value: 'low', label: 'Thấp (-8%)' },
-                { value: 'normal', label: 'Bình thường' },
-                { value: 'high', label: 'Ưu tiên (+8%)' },
-              ]}
-            />
-          </Form.Item>
-
-          <div className="grid grid-cols-3 gap-3 pt-1">
-            <Form.Item name="isLeader" label="Nhóm trưởng" valuePropName="checked">
-              <Switch />
-            </Form.Item>
-            <Form.Item name="isNew" label="Thành viên mới" valuePropName="checked">
-              <Switch />
-            </Form.Item>
-            <Form.Item name="active" label="Hoạt động" valuePropName="checked">
-              <Switch />
-            </Form.Item>
-          </div>
-        </Form>
-      </Modal>
+        editingMember={editingMember}
+        activeGroupName={activeGroup?.name}
+        todayStr={todayStr}
+        onClose={closeEditorModal}
+        onAddMember={onAddMember}
+        onUpdateMember={onUpdateMember}
+        onNotify={onNotify}
+      />
 
       {importModalOpen && (
         <Suspense fallback={null}>
@@ -1155,3 +1244,5 @@ export default function MembersView({
     </div>
   );
 }
+
+export default memo(MembersView);

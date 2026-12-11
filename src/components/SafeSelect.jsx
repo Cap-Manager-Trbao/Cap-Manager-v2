@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Select } from 'antd';
 
 const POPUP_INTERACTION_GRACE_MS = 650;
@@ -10,7 +10,7 @@ const TOUCH_TAP_MOVE_THRESHOLD_PX = 10;
  * blur-before-click races from collapsing dropdowns before an option can be
  * tapped, and ensures non-drag taps on options commit reliably.
  */
-export default function SafeSelect({
+function SafeSelect({
   open: controlledOpen,
   onOpenChange,
   onDropdownVisibleChange,
@@ -37,9 +37,9 @@ export default function SafeSelect({
 
   const notifyOpenChange = onOpenChange || onDropdownVisibleChange;
 
-  const markPopupInteraction = () => {
+  const markPopupInteraction = useCallback(() => {
     popupPointerUntilRef.current = Date.now() + POPUP_INTERACTION_GRACE_MS;
-  };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -76,26 +76,29 @@ export default function SafeSelect({
     };
   }, [mergedOpen, isControlledOpen, notifyOpenChange]);
 
-  const handleInternalOpenChange = (nextOpen) => {
-    const now = Date.now();
-    if (!nextOpen && (now < popupPointerUntilRef.current || now < justOpenedUntilRef.current)) {
-      return;
-    }
+  const handleInternalOpenChange = useCallback(
+    (nextOpen) => {
+      const now = Date.now();
+      if (!nextOpen && (now < popupPointerUntilRef.current || now < justOpenedUntilRef.current)) {
+        return;
+      }
 
-    if (nextOpen) {
-      justOpenedUntilRef.current = now + OPEN_STABILIZE_GRACE_MS;
-    } else {
-      popupPointerUntilRef.current = 0;
-      justOpenedUntilRef.current = 0;
-    }
+      if (nextOpen) {
+        justOpenedUntilRef.current = now + OPEN_STABILIZE_GRACE_MS;
+      } else {
+        popupPointerUntilRef.current = 0;
+        justOpenedUntilRef.current = 0;
+      }
 
-    if (!isControlledOpen) {
-      setInnerOpen(nextOpen);
-    }
-    notifyOpenChange?.(nextOpen);
-  };
+      if (!isControlledOpen) {
+        setInnerOpen(nextOpen);
+      }
+      notifyOpenChange?.(nextOpen);
+    },
+    [isControlledOpen, notifyOpenChange]
+  );
 
-  const closeAfterSingleSelection = () => {
+  const closeAfterSingleSelection = useCallback(() => {
     popupPointerUntilRef.current = 0;
     justOpenedUntilRef.current = 0;
     if (!isMultiple) {
@@ -104,21 +107,28 @@ export default function SafeSelect({
       }
       notifyOpenChange?.(false);
     }
-  };
+  }, [isMultiple, isControlledOpen, notifyOpenChange]);
 
-  const handleInternalSelect = (...args) => {
-    closeAfterSingleSelection();
-    onSelect?.(...args);
-  };
+  const handleInternalSelect = useCallback(
+    (...args) => {
+      closeAfterSingleSelection();
+      onSelect?.(...args);
+    },
+    [closeAfterSingleSelection, onSelect]
+  );
 
-  const handleInternalChange = (...args) => {
-    closeAfterSingleSelection();
-    onChange?.(...args);
-  };
+  const handleInternalChange = useCallback(
+    (...args) => {
+      closeAfterSingleSelection();
+      onChange?.(...args);
+    },
+    [closeAfterSingleSelection, onChange]
+  );
 
   const basePopupRender = popupRender || dropdownRender;
 
-  const wrappedPopupRender = (menu) => {
+  const wrappedPopupRender = useCallback(
+    (menu) => {
     const renderedMenu = basePopupRender ? basePopupRender(menu) : menu;
     return (
       <div
@@ -183,7 +193,9 @@ export default function SafeSelect({
         {renderedMenu}
       </div>
     );
-  };
+    },
+    [basePopupRender, markPopupInteraction]
+  );
 
   const mergedStyles = useMemo(() => {
     const userPopupRoot =
@@ -228,5 +240,8 @@ export default function SafeSelect({
   );
 }
 
-SafeSelect.Option = Select.Option;
-SafeSelect.OptGroup = Select.OptGroup;
+const MemoSafeSelect = memo(SafeSelect);
+MemoSafeSelect.Option = Select.Option;
+MemoSafeSelect.OptGroup = Select.OptGroup;
+
+export default MemoSafeSelect;

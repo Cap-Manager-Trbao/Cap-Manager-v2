@@ -101,20 +101,43 @@ export function getVietnamNowDate(nowOverride = null) {
   return new Date(Date.now() + vietnamServerTimeOffsetMs);
 }
 
+const VN_ISO_PARTS_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+  hourCycle: 'h23',
+});
+
+const VN_TIME_HHMM_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+  hourCycle: 'h23',
+});
+
+const VN_REALTIME_CLOCK_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  weekday: 'short',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+  hourCycle: 'h23',
+});
+
 export function getVietnamIsoDateParts(now = getVietnamNowDate()) {
   const safeDate =
     now instanceof Date && !Number.isNaN(now.getTime()) ? now : getVietnamNowDate();
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-    hourCycle: 'h23',
-  }).formatToParts(safeDate);
+  const parts = VN_ISO_PARTS_FORMATTER.formatToParts(safeDate);
   const map = {};
   for (const p of parts) {
     if (p.type !== 'literal') map[p.type] = p.value;
@@ -169,13 +192,7 @@ export function formatVietnamTimeHHMM(value) {
   if (!value) return '';
   const dt = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(dt.getTime())) return '';
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    hourCycle: 'h23',
-  }).formatToParts(dt);
+  const parts = VN_TIME_HHMM_FORMATTER.formatToParts(dt);
   const map = {};
   for (const p of parts) {
     if (p.type !== 'literal') map[p.type] = p.value;
@@ -186,21 +203,29 @@ export function formatVietnamTimeHHMM(value) {
 }
 
 const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+const CALENDAR_HEADER_CACHE = new Map();
 
 export function formatCalendarDateHeader(dateStr) {
   const safeStr =
     typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())
       ? dateStr.trim()
       : getTodayDateString();
+  const cached = CALENDAR_HEADER_CACHE.get(safeStr);
+  if (cached) return cached;
   const [y, m, d] = safeStr.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
   const dd = String(d).padStart(2, '0');
   const mm = String(m).padStart(2, '0');
   const wd = WEEKDAY_VI[dt.getUTCDay()];
-  return {
+  const result = {
     shortDate: `${dd}/${mm}`,
     weekday: wd,
   };
+  if (CALENDAR_HEADER_CACHE.size >= 365) {
+    CALENDAR_HEADER_CACHE.clear();
+  }
+  CALENDAR_HEADER_CACHE.set(safeStr, result);
+  return result;
 }
 
 export function createId(prefix = 'id') {
@@ -220,18 +245,7 @@ const REALTIME_WEEKDAY_VI = {
 export function formatVietnamRealtimeClock(now = null) {
   const safeDate =
     now instanceof Date && !Number.isNaN(now.getTime()) ? now : getVietnamNowDate();
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    weekday: 'short',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-    hourCycle: 'h23',
-  }).formatToParts(safeDate);
+  const parts = VN_REALTIME_CLOCK_FORMATTER.formatToParts(safeDate);
 
   const map = {};
   for (const p of parts) {

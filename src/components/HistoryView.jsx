@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Empty, Input, Modal, Pagination, Popconfirm, Table } from 'antd';
 import {
   Eye,
@@ -12,6 +12,7 @@ import {
   Search,
 } from 'lucide-react';
 import SafeSelect from './SafeSelect.jsx';
+import { useIsMobileViewport } from '../hooks/useViewport.ts';
 import { computeDistributionStats, sortMembersWorkingFirst, sortOffersByPointsDesc } from '../utils/capAlgorithm.js';
 import { countWorkingMembersForRecord } from '../utils/historyHelpers.js';
 import { formatGroupDistributionSummaryText } from '../utils/shareText.js';
@@ -49,13 +50,14 @@ async function copyTextSafe(text) {
   }
 }
 
-export default function HistoryView({
+function HistoryView({
   groupName = 'Nhóm',
   activeGroupId = '',
   history,
   onDeleteHistory,
   onNotify,
 }) {
+  const isMobileViewport = useIsMobileViewport();
   const [inspectRecord, setInspectRecord] = useState(null);
   const [mobileHistoryLayout, setMobileHistoryLayout] = useState('cards');
   const [historySearch, setHistorySearch] = useState('');
@@ -64,6 +66,11 @@ export default function HistoryView({
 
   const [mobileInspectLayout, setMobileInspectLayout] = useState('compact');
   const [mobileInspectGroupBy, setMobileInspectGroupBy] = useState('offer');
+
+  const showMobileHistoryCards = isMobileViewport && mobileHistoryLayout === 'cards';
+  const showFullHistoryTable = !isMobileViewport || mobileHistoryLayout === 'table';
+  const showMobileInspectCompact = isMobileViewport && mobileInspectLayout === 'compact';
+  const showFullInspectTable = !isMobileViewport || mobileInspectLayout === 'table';
 
   useEffect(() => {
     setCurrentPage(1);
@@ -144,26 +151,29 @@ export default function HistoryView({
     );
   };
 
-  const handleExportRecord = async (record) => {
-    try {
-      const formattedDate = formatIsoToDdMmYyyy(record.date);
-      const { exportDistributionToExcel } = await import('../utils/excelService.js');
-      const res = exportDistributionToExcel({
-        matrix: record.matrix,
-        campaigns: record.campaigns,
-        members: sortMembersWorkingFirst(record.members || [], record.date, record.matrix || {}),
-        dateLabel: formattedDate,
-        fileName: `Cap_Manager_${formattedDate.replace(/\//g, '-')}.xlsx`,
-      });
-      if (!res.ok) {
-        onNotify('error', res.error);
-      } else {
-        onNotify('success', `Đã xuất file Excel lịch sử ngày ${formattedDate}`);
+  const handleExportRecord = useCallback(
+    async (record) => {
+      try {
+        const formattedDate = formatIsoToDdMmYyyy(record.date);
+        const { exportDistributionToExcel } = await import('../utils/excelService.js');
+        const res = exportDistributionToExcel({
+          matrix: record.matrix,
+          campaigns: record.campaigns,
+          members: sortMembersWorkingFirst(record.members || [], record.date, record.matrix || {}),
+          dateLabel: formattedDate,
+          fileName: `Cap_Manager_${formattedDate.replace(/\//g, '-')}.xlsx`,
+        });
+        if (!res.ok) {
+          onNotify('error', res.error);
+        } else {
+          onNotify('success', `Đã xuất file Excel lịch sử ngày ${formattedDate}`);
+        }
+      } catch {
+        onNotify('error', 'Không thể tải module xuất Excel. Vui lòng thử lại.');
       }
-    } catch {
-      onNotify('error', 'Không thể tải module xuất Excel. Vui lòng thử lại.');
-    }
-  };
+    },
+    [onNotify]
+  );
 
   const columns = useMemo(
     () => [
@@ -288,8 +298,62 @@ export default function HistoryView({
         ),
       },
     ],
-    [onDeleteHistory]
+    [onDeleteHistory, handleExportRecord]
   );
+
+  const inspectTableColumns = useMemo(() => {
+    if (!inspectRecord) return [];
+    return [
+      {
+        title: 'ID',
+        dataIndex: 'code',
+        key: 'code',
+        width: 85,
+        render: (code) => <span className="font-tabular font-semibold">{code}</span>,
+      },
+      {
+        title: 'Name',
+        dataIndex: 'name',
+        key: 'name',
+        width: 210,
+        render: (name) => <span className="text-xs">{name}</span>,
+      },
+      {
+        title: 'cap',
+        dataIndex: 'totalCap',
+        key: 'totalCap',
+        align: 'right',
+        width: 65,
+        render: (v) => <span className="font-tabular">{v}</span>,
+      },
+      {
+        title: 'Điểm/cap',
+        dataIndex: 'pointsPerCap',
+        key: 'pointsPerCap',
+        align: 'right',
+        width: 92,
+        render: (v) => <span className="font-tabular whitespace-nowrap">{v} point</span>,
+      },
+      ...orderedInspectMembers.map((m) => ({
+        title: m.name,
+        key: m.id,
+        align: 'center',
+        width: 95,
+        render: (_, camp) => {
+          const val = inspectRecord.matrix?.[camp.id]?.[m.id] ?? 0;
+          return (
+            <span
+              className={`font-tabular ${
+                val > 0 ? 'font-semibold text-slate-900 dark:text-slate-100' : 'text-slate-300 dark:text-slate-600'
+              }`}
+            >
+              {val}
+            </span>
+          );
+        },
+      })),
+    ];
+  }, [inspectRecord, orderedInspectMembers]);
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
@@ -347,7 +411,7 @@ export default function HistoryView({
 
         {filteredHistory.length > 0 ? (
           <>
-            {mobileHistoryLayout === 'cards' && (
+            {showMobileHistoryCards && (
               <div
                 className="flex flex-col divide-y divide-slate-100 dark:divide-slate-800 md:hidden"
                 data-testid="history-mobile-cards"
@@ -475,28 +539,30 @@ export default function HistoryView({
               </div>
             )}
 
-            <div className={mobileHistoryLayout === 'table' ? 'block' : 'hidden md:block'}>
-              <Table
-                dataSource={filteredHistory}
-                columns={columns}
-                rowKey="id"
-                pagination={{
-                  current: currentPage,
-                  pageSize,
-                  showSizeChanger: true,
-                  pageSizeOptions: ['10', '20', '50'],
-                  showTotal: (total, range) => `${range[0]}–${range[1]} / ${total} bản lưu`,
-                  onChange: (page, nextSize) => {
-                    setCurrentPage(page);
-                    if (nextSize && nextSize !== pageSize) {
-                      setPageSize(nextSize);
-                    }
-                  },
-                }}
-                size="middle"
-                scroll={{ x: 1080 }}
-              />
-            </div>
+            {showFullHistoryTable && (
+              <div className={mobileHistoryLayout === 'table' ? 'block' : 'hidden md:block'}>
+                <Table
+                  dataSource={filteredHistory}
+                  columns={columns}
+                  rowKey="id"
+                  pagination={{
+                    current: currentPage,
+                    pageSize,
+                    showSizeChanger: true,
+                    pageSizeOptions: ['10', '20', '50'],
+                    showTotal: (total, range) => `${range[0]}–${range[1]} / ${total} bản lưu`,
+                    onChange: (page, nextSize) => {
+                      setCurrentPage(page);
+                      if (nextSize && nextSize !== pageSize) {
+                        setPageSize(nextSize);
+                      }
+                    },
+                  }}
+                  size="middle"
+                  scroll={{ x: 1080 }}
+                />
+              </div>
+            )}
           </>
         ) : (
           <Empty
@@ -639,7 +705,7 @@ export default function HistoryView({
               )}
             </div>
 
-            {mobileInspectLayout === 'compact' && (
+            {showMobileInspectCompact && (
               <div className="flex flex-col divide-y divide-slate-100 dark:divide-slate-800 md:hidden">
                 {mobileInspectGroupBy === 'offer' ? (
                   sortedInspectCampaigns.map((camp) => {
@@ -744,127 +810,82 @@ export default function HistoryView({
               </div>
             )}
 
-            <div className={mobileInspectLayout === 'table' ? 'block' : 'hidden md:block'}>
-              <Table
-                dataSource={sortedInspectCampaigns}
-                rowKey="id"
-                pagination={false}
-                size="small"
-                bordered
-                scroll={{ x: 820 }}
-                columns={[
-                  {
-                    title: 'ID',
-                    dataIndex: 'code',
-                    key: 'code',
-                    width: 85,
-                    render: (code) => <span className="font-tabular font-semibold">{code}</span>,
-                  },
-                  {
-                    title: 'Name',
-                    dataIndex: 'name',
-                    key: 'name',
-                    width: 210,
-                    render: (name) => <span className="text-xs">{name}</span>,
-                  },
-                  {
-                    title: 'cap',
-                    dataIndex: 'totalCap',
-                    key: 'totalCap',
-                    align: 'right',
-                    width: 65,
-                    render: (v) => <span className="font-tabular">{v}</span>,
-                  },
-                  {
-                    title: 'Điểm/cap',
-                    dataIndex: 'pointsPerCap',
-                    key: 'pointsPerCap',
-                    align: 'right',
-                    width: 92,
-                    render: (v) => <span className="font-tabular whitespace-nowrap">{v} point</span>,
-                  },
-                  ...orderedInspectMembers.map((m) => ({
-                    title: m.name,
-                    key: m.id,
-                    align: 'center',
-                    width: 95,
-                    render: (_, camp) => {
-                      const val = inspectRecord.matrix?.[camp.id]?.[m.id] ?? 0;
-                      return (
-                        <span
-                          className={`font-tabular ${
-                            val > 0 ? 'font-semibold text-slate-900 dark:text-slate-100' : 'text-slate-300 dark:text-slate-600'
-                          }`}
-                        >
-                          {val}
-                        </span>
-                      );
-                    },
-                  })),
-                ]}
-                summary={() =>
-                  inspectStats ? (
-                    <Table.Summary>
-                      <Table.Summary.Row className="bg-[#EFF6FF] dark:bg-blue-950/35 font-semibold">
-                        <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A] dark:text-slate-100">
-                          Tổng cap
-                        </Table.Summary.Cell>
-                        <Table.Summary.Cell index={2} align="right" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
-                          {inspectStats.assignedTotalCap}
-                        </Table.Summary.Cell>
-                        <Table.Summary.Cell index={3} align="right" className="text-slate-400 dark:text-slate-500">
-                          -
-                        </Table.Summary.Cell>
-                        {orderedInspectMembers.map((m, idx) => {
-                          const mStat = inspectStats.memberTotalsMap[m.id];
-                          return (
-                            <Table.Summary.Cell
-                              key={m.id}
-                              index={4 + idx}
-                              align="center"
-                              className="font-tabular font-bold text-[#0F172A] dark:text-slate-100"
-                            >
-                              {mStat ? mStat.totalCap : 0}
-                            </Table.Summary.Cell>
-                          );
-                        })}
-                      </Table.Summary.Row>
-                      <Table.Summary.Row className="bg-slate-50 dark:bg-slate-800/70 font-semibold">
-                        <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700 dark:text-slate-300">
-                          TỔNG ĐIỂM
-                        </Table.Summary.Cell>
-                        <Table.Summary.Cell
-                          index={2}
-                          align="right"
-                          className="font-tabular font-bold text-[#2563EB] dark:text-blue-400 whitespace-nowrap"
-                        >
-                          {inspectStats.assignedTotalPoints.toLocaleString('vi-VN')} point
-                        </Table.Summary.Cell>
-                        <Table.Summary.Cell index={3} align="right" className="text-slate-400 dark:text-slate-500">
-                          -
-                        </Table.Summary.Cell>
-                        {orderedInspectMembers.map((m, idx) => {
-                          const mStat = inspectStats.memberTotalsMap[m.id];
-                          return (
-                            <Table.Summary.Cell
-                              key={m.id}
-                              index={4 + idx}
-                              align="center"
-                              className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap"
-                            >
-                              {(mStat ? mStat.totalPoints : 0).toLocaleString('vi-VN')} point
-                            </Table.Summary.Cell>
-                          );
-                        })}
-                      </Table.Summary.Row>
-                    </Table.Summary>
-                  ) : null
-                }
-              />
-            </div>
+            {showFullInspectTable && (
+              <div className={mobileInspectLayout === 'table' ? 'block' : 'hidden md:block'}>
+                <Table
+                  dataSource={sortedInspectCampaigns}
+                  rowKey="id"
+                  pagination={false}
+                  size="small"
+                  bordered
+                  scroll={{ x: 820 }}
+                  columns={inspectTableColumns}
+                  summary={() =>
+                    inspectStats ? (
+                      <Table.Summary>
+                        <Table.Summary.Row className="bg-[#EFF6FF] dark:bg-blue-950/35 font-semibold">
+                          <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A] dark:text-slate-100">
+                            Tổng cap
+                          </Table.Summary.Cell>
+                          <Table.Summary.Cell index={2} align="right" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
+                            {inspectStats.assignedTotalCap}
+                          </Table.Summary.Cell>
+                          <Table.Summary.Cell index={3} align="right" className="text-slate-400 dark:text-slate-500">
+                            -
+                          </Table.Summary.Cell>
+                          {orderedInspectMembers.map((m, idx) => {
+                            const mStat = inspectStats.memberTotalsMap[m.id];
+                            return (
+                              <Table.Summary.Cell
+                                key={m.id}
+                                index={4 + idx}
+                                align="center"
+                                className="font-tabular font-bold text-[#0F172A] dark:text-slate-100"
+                              >
+                                {mStat ? mStat.totalCap : 0}
+                              </Table.Summary.Cell>
+                            );
+                          })}
+                        </Table.Summary.Row>
+                        <Table.Summary.Row className="bg-slate-50 dark:bg-slate-800/70 font-semibold">
+                          <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700 dark:text-slate-300">
+                            TỔNG ĐIỂM
+                          </Table.Summary.Cell>
+                          <Table.Summary.Cell
+                            index={2}
+                            align="right"
+                            className="font-tabular font-bold text-[#2563EB] dark:text-blue-400 whitespace-nowrap"
+                          >
+                            {inspectStats.assignedTotalPoints.toLocaleString('vi-VN')} point
+                          </Table.Summary.Cell>
+                          <Table.Summary.Cell index={3} align="right" className="text-slate-400 dark:text-slate-500">
+                            -
+                          </Table.Summary.Cell>
+                          {orderedInspectMembers.map((m, idx) => {
+                            const mStat = inspectStats.memberTotalsMap[m.id];
+                            return (
+                              <Table.Summary.Cell
+                                key={m.id}
+                                index={4 + idx}
+                                align="center"
+                                className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap"
+                              >
+                                {(mStat ? mStat.totalPoints : 0).toLocaleString('vi-VN')} point
+                              </Table.Summary.Cell>
+                            );
+                          })}
+                        </Table.Summary.Row>
+                      </Table.Summary>
+                    ) : null
+                  }
+                />
+              </div>
+            )}
           </div>
         )}
       </Modal>
     </div>
   );
 }
+
+export default memo(HistoryView);

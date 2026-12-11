@@ -175,13 +175,51 @@ export async function seedInitialGroupsIfEmpty() {
   }
 }
 
+function normalizeGroupSignatureValue(val) {
+  if (val && typeof val.toMillis === 'function') {
+    return val.toMillis();
+  }
+  return val;
+}
+
+function buildGroupSnapshotSignature(data) {
+  try {
+    return JSON.stringify(data, (_k, v) => normalizeGroupSignatureValue(v));
+  } catch {
+    return '';
+  }
+}
+
 export function subscribeGroups(onGroups, onError) {
   const path = 'groups';
   const q = query(collection(db, path), where('visibility', '==', 'shared'));
+  const mappedCache = new Map();
+
   return onSnapshot(
     q,
     (snapshot) => {
-      const list = snapshot.docs.map(mapGroupDoc);
+      const activeIds = new Set();
+      const list = snapshot.docs.map((docSnap) => {
+        const data = docSnap.data();
+        const sig = buildGroupSnapshotSignature(data);
+        const docId = data.id || docSnap.id;
+        activeIds.add(docId);
+
+        const cached = mappedCache.get(docId);
+        if (cached && sig && cached.sig === sig) {
+          return cached.mapped;
+        }
+        const mapped = mapGroupDoc(docSnap);
+        if (sig) {
+          mappedCache.set(docId, { sig, mapped });
+        }
+        return mapped;
+      });
+      for (const cachedId of mappedCache.keys()) {
+        if (!activeIds.has(cachedId)) {
+          mappedCache.delete(cachedId);
+        }
+      }
       list.sort((a, b) => {
         if (a.id === 'group-1') return -1;
         if (b.id === 'group-1') return 1;
