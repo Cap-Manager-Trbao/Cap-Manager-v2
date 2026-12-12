@@ -1,10 +1,11 @@
 import React, { memo, startTransition, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Input, Popconfirm, Switch } from 'antd';
+import { Alert, Button, Input, Modal, Popconfirm, Switch } from 'antd';
 import SafeSelect from './SafeSelect.jsx';
 import CapMatrixCellInput from './CapMatrixCellInput.jsx';
 import {
   RotateCcw,
   Download,
+  Upload,
   KeyRound,
   Send,
   Bell,
@@ -35,7 +36,8 @@ import {
   sanitizeTelegramTemplates,
   splitTimeHHMM,
 } from '../utils/telegramMessages.js';
-import { formatIsoToDdMmYyyy } from '../utils/storage.js';
+import { formatIsoToDdMmYyyy, formatVietnamTimeHHMM } from '../utils/storage.js';
+import { MAX_BACKUP_JSON_BYTES, parseBackupJsonContent } from '../utils/backupJson.js';
 import { isValidTelegramBotToken, normalizeGroupEnvKey } from '../utils/telegramBotConfig.js';
 import { usePWAInstall } from '../hooks/usePWAInstall.ts';
 import { PWAInstallButton } from './PWAInstallButton.jsx';
@@ -89,6 +91,7 @@ function SettingsView({
   onRunCronCheck,
   onResetDefaults,
   onExportBackupJson,
+  onRestoreBackupJson,
   onNotify,
   publicShareBaseUrl = '',
 }) {
@@ -114,12 +117,16 @@ function SettingsView({
     () => splitTimeHHMM(settings.telegramDailySummaryTime).minute
   );
   const botTokenInputRef = useRef(null);
+  const backupFileInputRef = useRef(null);
   const [savingScheduleField, setSavingScheduleField] = useState('');
   const [savingBotToken, setSavingBotToken] = useState(false);
   const [deletingBotToken, setDeletingBotToken] = useState(false);
   const [testingTelegram, setTestingTelegram] = useState(false);
   const [runningCronCheck, setRunningCronCheck] = useState(false);
   const [syncingPublicUrl, setSyncingPublicUrl] = useState(false);
+  const [backupPreview, setBackupPreview] = useState(null);
+  const [selectedBackupKey, setSelectedBackupKey] = useState('');
+  const [restoringBackup, setRestoringBackup] = useState(false);
   const { isInstalled: isPwaInstalled } = usePWAInstall();
 
   useEffect(() => {
@@ -1400,6 +1407,56 @@ function SettingsView({
           {canEdit && (
             <div className="px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium text-slate-900 dark:text-slate-100">Khôi phục từ bản sao lưu JSON</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Tải lên file sao lưu JSON đã xuất để khôi phục thành viên, offer, bảng chia và cài đặt cho nhóm này.
+                </div>
+              </div>
+              <input
+                ref={backupFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                aria-label="Chọn file sao lưu JSON"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  if (file.size > MAX_BACKUP_JSON_BYTES) {
+                    onNotify?.('error', 'File sao lưu vượt quá giới hạn 5 MB.');
+                    return;
+                  }
+                  try {
+                    const text = await file.text();
+                    const parsed = parseBackupJsonContent(text, activeGroup?.id || '');
+                    if (!parsed.ok) {
+                      onNotify?.('error', parsed.error);
+                      return;
+                    }
+                    setBackupPreview({
+                      fileName: file.name,
+                      exportedAt: parsed.exportedAt,
+                      candidates: parsed.candidates,
+                    });
+                    setSelectedBackupKey(parsed.defaultCandidateKey);
+                  } catch {
+                    onNotify?.('error', 'Không thể đọc file JSON đã chọn.');
+                  }
+                }}
+              />
+              <Button
+                icon={<Upload className="w-4 h-4" />}
+                onClick={() => backupFileInputRef.current?.click()}
+                className="w-full sm:w-44 shrink-0"
+              >
+                Tải lên JSON
+              </Button>
+            </div>
+          )}
+
+          {canEdit && (
+            <div className="px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-slate-900 dark:text-slate-100">Khôi phục dữ liệu mặc định</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Đưa danh sách thành viên về mặc định và làm trống danh sách offer của nhóm.
@@ -1425,6 +1482,133 @@ function SettingsView({
           )}
         </section>
       )}
+
+      {(() => {
+        const selectedCandidate =
+          backupPreview?.candidates?.find((c) => c.key === selectedBackupKey) ||
+          backupPreview?.candidates?.[0] ||
+          null;
+        const exportedDate = backupPreview?.exportedAt ? new Date(backupPreview.exportedAt) : null;
+        const exportedLabel =
+          exportedDate && !Number.isNaN(exportedDate.getTime())
+            ? `${formatVietnamTimeHHMM(exportedDate)} · ${formatIsoToDdMmYyyy(
+                exportedDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
+              )}`
+            : '';
+
+        return (
+          <Modal
+            title="Khôi phục từ bản sao lưu JSON"
+            open={Boolean(backupPreview)}
+            onCancel={() => {
+              if (!restoringBackup) {
+                setBackupPreview(null);
+              }
+            }}
+            centered
+            destroyOnHidden
+            width={540}
+            styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
+            footer={
+              backupPreview ? (
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <Button
+                    disabled={restoringBackup}
+                    onClick={() => setBackupPreview(null)}
+                  >
+                    Hủy
+                  </Button>
+                  <Button
+                    type="primary"
+                    loading={restoringBackup}
+                    disabled={!selectedCandidate || !onRestoreBackupJson}
+                    onClick={async () => {
+                      if (!selectedCandidate || !onRestoreBackupJson) return;
+                      setRestoringBackup(true);
+                      try {
+                        const ok = await onRestoreBackupJson(selectedCandidate.groupData);
+                        if (ok) {
+                          setBackupPreview(null);
+                        }
+                      } finally {
+                        setRestoringBackup(false);
+                      }
+                    }}
+                  >
+                    Xác nhận khôi phục
+                  </Button>
+                </div>
+              ) : null
+            }
+          >
+            {backupPreview && selectedCandidate && (
+              <div className="flex flex-col gap-3.5 pt-1">
+                <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80">
+                  <span className="font-medium truncate min-w-0 sm:flex-1" title={backupPreview.fileName}>
+                    File: <strong className="text-slate-900 dark:text-slate-100">{backupPreview.fileName}</strong>
+                  </span>
+                  {exportedLabel && (
+                    <span className="font-tabular text-slate-500 dark:text-slate-400 shrink-0">
+                      Xuất lúc {exportedLabel}
+                    </span>
+                  )}
+                </div>
+
+                {backupPreview.candidates.length > 1 && (
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Chọn nhóm dữ liệu trong file để nạp vào {activeGroup?.name}
+                    </label>
+                    <SafeSelect
+                      value={selectedCandidate.key}
+                      onChange={setSelectedBackupKey}
+                      className="w-full"
+                      options={backupPreview.candidates.map((c) => ({
+                        value: c.key,
+                        label: `${c.name} (${c.membersCount} TV · ${c.campaignsCount} offer)`,
+                      }))}
+                    />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 text-xs">
+                  <div>
+                    <div className="text-slate-500 dark:text-slate-400">Áp dụng vào</div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5 truncate" title={activeGroup?.name}>
+                      {activeGroup?.name}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 dark:text-slate-400">Thành viên</div>
+                    <div className="font-tabular font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
+                      {selectedCandidate.membersCount}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 dark:text-slate-400">Danh sách offer</div>
+                    <div className="font-tabular font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
+                      {selectedCandidate.campaignsCount}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 dark:text-slate-400">Ngày bảng chia</div>
+                    <div className="font-tabular font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
+                      {selectedCandidate.draftDaysCount}
+                    </div>
+                  </div>
+                </div>
+
+                <Alert
+                  type="warning"
+                  showIcon
+                  title="Thay thế dữ liệu nhóm hiện tại"
+                  description="Thành viên, danh sách offer, bảng chia cap và cài đặt của nhóm đang chọn sẽ được ghi đè theo bản sao lưu này. Mật khẩu đăng nhập và lịch sử đã lưu vẫn được giữ nguyên."
+                />
+              </div>
+            )}
+          </Modal>
+        );
+      })()}
     </div>
   );
 }

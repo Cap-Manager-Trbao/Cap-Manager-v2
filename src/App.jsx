@@ -51,6 +51,7 @@ import {
   updateDailyDraftSingleDate,
 } from './utils/dailyDrafts.js';
 import { reconcileSyncedGroups } from './utils/groupSync.js';
+import { buildRestoredGroupState } from './utils/backupJson.js';
 import {
   buildDashboardShareLink,
   computeDistributionDiff,
@@ -3235,6 +3236,23 @@ export default function App() {
     messageApi.success('Đã tải file sao lưu JSON.');
   };
 
+  const handleRestoreBackupJson = async (backupGroupData) => {
+    if (!requireLeaderPermission()) return false;
+    await flushPendingCellEdits();
+    const targetGroupId = activeGroup?.id;
+    const synced = await updateActiveGroup(
+      (g) => buildRestoredGroupState(g, backupGroupData),
+      '',
+      { preserveLatestCompletions: false }
+    );
+    if (!synced) return false;
+    if (targetGroupId) {
+      pruneGroupScopedCaches(targetGroupId);
+    }
+    messageApi.success(`Đã khôi phục dữ liệu từ bản sao lưu JSON cho ${activeGroup.name}.`);
+    return true;
+  };
+
   const handleTabChange = useCallback((nextTab) => {
     void flushPendingCellEdits();
     startTransition(() => {
@@ -3506,6 +3524,7 @@ export default function App() {
               onRunCronCheck={handleRunCronCheck}
               onResetDefaults={handleResetDefaults}
               onExportBackupJson={handleExportBackupJson}
+              onRestoreBackupJson={handleRestoreBackupJson}
               onNotify={notify}
               publicShareBaseUrl={publicShareBaseUrl}
             />
