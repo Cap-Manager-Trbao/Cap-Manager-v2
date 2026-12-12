@@ -55,6 +55,7 @@ export default function ResetGroupPasswordModal({
       destroyOnHidden
       centered
       width={440}
+      styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
     >
       <div className="flex flex-col gap-3 pt-2">
         <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">

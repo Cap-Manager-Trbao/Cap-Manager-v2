@@ -56,12 +56,15 @@ export default function LoginModal({
         </div>
       }
       open={open}
+      centered
+      destroyOnHidden
       onCancel={onClose}
       onOk={handleSubmit}
       confirmLoading={submitting}
       okText="Đăng nhập"
       cancelText="Hủy"
       width={440}
+      styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
     >
       <div className="pt-2 flex flex-col gap-3">
         <Form form={form} layout="vertical" onFinish={handleSubmit}>

@@ -85,7 +85,9 @@ export function PWAInstallButton({
         open={guideOpen}
         onCancel={() => setGuideOpen(false)}
         centered
+        destroyOnHidden
         width="min(420px, 94vw)"
+        styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
         title={
           <span className="inline-flex items-center gap-2 text-base font-semibold">
             <Smartphone className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />

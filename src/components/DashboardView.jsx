@@ -619,6 +619,7 @@ function DashboardView({
               size="small"
               allowClear={false}
               format="DD/MM/YYYY"
+              transitionName="cap-select-dropdown"
               value={dayjs(selectedDate, 'YYYY-MM-DD')}
               onChange={(val) =>
                 val && onChangeDashboardDate && onChangeDashboardDate(val.format('YYYY-MM-DD'))

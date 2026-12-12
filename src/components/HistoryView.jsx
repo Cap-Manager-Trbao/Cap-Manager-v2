@@ -2,7 +2,6 @@ import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Empty, Input, Modal, Pagination, Popconfirm, Table } from 'antd';
 import {
   Eye,
-  Copy,
   FileSpreadsheet,
   Trash2,
   Smartphone,
@@ -15,7 +14,6 @@ import SafeSelect from './SafeSelect.jsx';
 import { useIsMobileViewport } from '../hooks/useViewport.ts';
 import { computeDistributionStats, sortMembersWorkingFirst, sortOffersByPointsDesc } from '../utils/capAlgorithm.js';
 import { countWorkingMembersForRecord } from '../utils/historyHelpers.js';
-import { formatGroupDistributionSummaryText } from '../utils/shareText.js';
 import { formatIsoToDdMmYyyy, formatVietnamTimeHHMM } from '../utils/storage.js';
 
 const PAGE_SIZE_OPTIONS = [
@@ -24,34 +22,8 @@ const PAGE_SIZE_OPTIONS = [
   { value: 50, label: '50 / trang' },
 ];
 
-async function copyTextSafe(text) {
-  if (!text) return false;
-  try {
-    if (navigator?.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // fallback below
-  }
-  try {
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.setAttribute('readonly', '');
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(textarea);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 function HistoryView({
-  groupName = 'Nhóm',
+  canEdit = true,
   activeGroupId = '',
   history,
   onDeleteHistory,
@@ -130,26 +102,6 @@ function HistoryView({
         : [],
     [inspectRecord]
   );
-
-  const handleCopyInspectSummary = async () => {
-    if (!inspectRecord || !inspectStats) return;
-    const text = formatGroupDistributionSummaryText({
-      groupName,
-      distributionDate: inspectRecord.date,
-      members: inspectRecord.members || [],
-      campaigns: sortOffersByPointsDesc(inspectRecord.campaigns || []),
-      matrix: inspectRecord.matrix || {},
-      stats: inspectStats,
-    });
-    const formattedDate = formatIsoToDdMmYyyy(inspectRecord.date);
-    const ok = await copyTextSafe(text);
-    onNotify(
-      ok ? 'success' : 'error',
-      ok
-        ? `Đã sao chép tóm tắt lịch sử ngày ${formattedDate}.`
-        : 'Trình duyệt chặn tự động sao chép. Vui lòng thử lại.'
-    );
-  };
 
   const handleExportRecord = useCallback(
     async (record) => {
@@ -263,7 +215,7 @@ function HistoryView({
         title: 'Thao tác',
         key: 'actions',
         align: 'right',
-        width: 210,
+        width: canEdit ? 210 : 165,
         render: (_, rec) => (
           <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
             <Button
@@ -280,25 +232,27 @@ function HistoryView({
             >
               Excel
             </Button>
-            <Popconfirm
-              title="Xóa bản lưu này?"
-              okText="Xóa"
-              cancelText="Hủy"
-              okButtonProps={{ danger: true }}
-              onConfirm={() => onDeleteHistory(rec.id)}
-            >
-              <Button
-                size="small"
-                danger
-                aria-label={`Xóa lịch sử ngày ${formatIsoToDdMmYyyy(rec.date)}`}
-                icon={<Trash2 className="w-3.5 h-3.5" />}
-              />
-            </Popconfirm>
+            {canEdit && (
+              <Popconfirm
+                title="Xóa bản lưu này?"
+                okText="Xóa"
+                cancelText="Hủy"
+                okButtonProps={{ danger: true }}
+                onConfirm={() => onDeleteHistory(rec.id)}
+              >
+                <Button
+                  size="small"
+                  danger
+                  aria-label={`Xóa lịch sử ngày ${formatIsoToDdMmYyyy(rec.date)}`}
+                  icon={<Trash2 className="w-3.5 h-3.5" />}
+                />
+              </Popconfirm>
+            )}
           </div>
         ),
       },
     ],
-    [onDeleteHistory, handleExportRecord]
+    [canEdit, onDeleteHistory, handleExportRecord]
   );
 
   const inspectTableColumns = useMemo(() => {
@@ -493,20 +447,22 @@ function HistoryView({
                         >
                           Excel
                         </Button>
-                        <Popconfirm
-                          title="Xóa bản lưu này?"
-                          okText="Xóa"
-                          cancelText="Hủy"
-                          okButtonProps={{ danger: true }}
-                          onConfirm={() => onDeleteHistory(rec.id)}
-                        >
-                          <Button
-                            size="middle"
-                            danger
-                            aria-label={`Xóa lịch sử ngày ${formattedDate}`}
-                            icon={<Trash2 className="w-3.5 h-3.5" />}
-                          />
-                        </Popconfirm>
+                        {canEdit && (
+                          <Popconfirm
+                            title="Xóa bản lưu này?"
+                            okText="Xóa"
+                            cancelText="Hủy"
+                            okButtonProps={{ danger: true }}
+                            onConfirm={() => onDeleteHistory(rec.id)}
+                          >
+                            <Button
+                              size="middle"
+                              danger
+                              aria-label={`Xóa lịch sử ngày ${formattedDate}`}
+                              icon={<Trash2 className="w-3.5 h-3.5" />}
+                            />
+                          </Popconfirm>
+                        )}
                       </div>
                     </div>
                   );
@@ -570,7 +526,9 @@ function HistoryView({
             description={
               history.length > 0
                 ? 'Không tìm thấy bản lưu lịch sử khớp với từ khóa tìm kiếm.'
-                : 'Chưa có lịch sử nào được lưu. Vào mục "Chia cap" và nhấn "Lưu bảng chia cap" sau khi phân chia.'
+                : canEdit
+                ? 'Chưa có lịch sử nào được lưu. Vào mục "Chia cap" và nhấn "Lưu bảng chia cap" sau khi phân chia.'
+                : 'Chưa có bản lưu lịch sử nào trong nhóm này.'
             }
             className="py-12"
           />
@@ -584,18 +542,13 @@ function HistoryView({
         onCancel={() => setInspectRecord(null)}
         width={980}
         centered
-        styles={{ body: { maxHeight: '78vh', overflowY: 'auto', paddingRight: 4 } }}
+        destroyOnHidden
+        styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
         footer={
           inspectRecord ? (
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button onClick={() => setInspectRecord(null)}>
                 Đóng
-              </Button>
-              <Button
-                icon={<Copy className="w-4 h-4" />}
-                onClick={handleCopyInspectSummary}
-              >
-                Copy tóm tắt
               </Button>
               <Button
                 type="primary"

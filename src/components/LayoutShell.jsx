@@ -90,6 +90,7 @@ const VIEWER_MENU_ITEMS = [
   { key: 'dashboard', label: 'Xem chia cap', icon: LayoutDashboard },
   { key: 'members', label: 'Quản lý ca làm', icon: Users },
   { key: 'groups', label: 'Nhóm & Leader', icon: FolderKanban },
+  { key: 'history', label: 'Lịch sử', icon: History },
 ];
 
 function LayoutShell({
@@ -289,8 +290,8 @@ function LayoutShell({
       </Drawer>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 lg:pl-64 overflow-x-clip">
-        <header className="sticky top-0 z-20 pt-safe bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+      <div className="flex-1 flex flex-col min-w-0 lg:pl-64 overflow-x-clip pt-[calc(3.5rem+1px+env(safe-area-inset-top,0px))] sm:pt-[calc(4rem+1px+env(safe-area-inset-top,0px))]">
+        <header className="fixed top-0 left-0 right-0 lg:left-64 z-20 pt-safe bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
           <div className="h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-3">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 justify-self-start">
               <button
@@ -415,7 +416,8 @@ function LayoutShell({
           onClick={() => setMobileMenuOpen(true)}
           aria-label={canEditActiveGroup ? 'Mở thêm chức năng' : 'Mở menu nhóm và tài khoản'}
           className={`h-[54px] flex flex-col items-center justify-center gap-0.5 px-1 transition-colors cursor-pointer ${
-            canEditActiveGroup && ['groups', 'history', 'settings'].includes(activeTab)
+            (canEditActiveGroup && ['groups', 'history', 'settings'].includes(activeTab)) ||
+            (!canEditActiveGroup && activeTab === 'history')
               ? 'text-[#2563EB] dark:text-blue-400 font-semibold'
               : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 font-medium'
           }`}

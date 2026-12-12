@@ -592,7 +592,9 @@ export default function ShiftScheduleImportModal({
     <Modal
       open={open}
       onCancel={onClose}
+      centered
       width={980}
+      styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
       title={
         <div className="flex items-center gap-2">
           <FileSpreadsheet className="w-5 h-5 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
@@ -782,6 +784,7 @@ export default function ShiftScheduleImportModal({
                   size="small"
                   allowClear={false}
                   format="MM/YYYY"
+                  transitionName="cap-select-dropdown"
                   value={dayjs(pasteYearMonth, 'YYYY-MM')}
                   onChange={(val) => val && setPasteYearMonth(val.format('YYYY-MM'))}
                   className="w-32 font-tabular"

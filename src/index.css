@@ -30,6 +30,7 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100% !important;
   overflow-x: clip;
   background-color: var(--slate-50);
   color: var(--slate-900);
@@ -60,12 +61,66 @@ textarea,
   transition-duration: 90ms !important;
 }
 
-.ant-modal-wrap,
-.ant-modal-mask,
-.ant-select-dropdown,
-.ant-popover,
-.ant-tooltip {
-  animation-duration: 90ms !important;
+@keyframes capModalIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes capModalOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.985);
+  }
+}
+
+@keyframes capMaskIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes capMaskOut {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes capPopoverIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes capPopoverOut {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.97);
+  }
 }
 
 @keyframes capDropdownIn {
@@ -90,24 +145,129 @@ textarea,
   }
 }
 
-.cap-select-dropdown-appear,
-.cap-select-dropdown-enter {
+/* Unified Modal Motion (shared by every Modal across the entire app) */
+html body .ant-modal.ant-zoom-appear,
+html body .ant-modal.ant-zoom-enter {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0) scale(0.975);
+  transform-origin: center center !important;
+}
+
+html body .ant-modal.ant-zoom-appear.ant-zoom-appear-prepare,
+html body .ant-modal.ant-zoom-enter.ant-zoom-enter-prepare {
+  transform: none;
+}
+
+html body .ant-modal.ant-zoom-appear.ant-zoom-appear-active,
+html body .ant-modal.ant-zoom-enter.ant-zoom-enter-active {
+  animation-name: capModalIn !important;
+  animation-duration: 130ms !important;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
+  animation-fill-mode: both !important;
+  transform-origin: center center !important;
+}
+
+html body .ant-modal.ant-zoom-leave.ant-zoom-leave-active {
+  animation-name: capModalOut !important;
+  animation-duration: 95ms !important;
+  animation-timing-function: cubic-bezier(0.4, 0, 1, 1) !important;
+  animation-fill-mode: both !important;
+  transform-origin: center center !important;
+}
+
+/* Unified Backdrop Mask Motion (Modals & Drawers) */
+html body .ant-modal-mask.ant-fade-appear,
+html body .ant-modal-mask.ant-fade-enter,
+html body .ant-drawer-mask.ant-fade-appear,
+html body .ant-drawer-mask.ant-fade-enter {
   opacity: 0;
 }
 
-.cap-select-dropdown-appear.cap-select-dropdown-appear-active,
-.cap-select-dropdown-enter.cap-select-dropdown-enter-active {
-  animation-name: capDropdownIn;
-  animation-duration: 110ms !important;
-  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-  animation-fill-mode: both;
+html body .ant-modal-mask.ant-fade-appear.ant-fade-appear-active,
+html body .ant-modal-mask.ant-fade-enter.ant-fade-enter-active,
+html body .ant-drawer-mask.ant-fade-appear.ant-fade-appear-active,
+html body .ant-drawer-mask.ant-fade-enter.ant-fade-enter-active {
+  animation-name: capMaskIn !important;
+  animation-duration: 130ms !important;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
+  animation-fill-mode: both !important;
 }
 
-.cap-select-dropdown-leave.cap-select-dropdown-leave-active {
-  animation-name: capDropdownOut;
+html body .ant-modal-mask.ant-fade-leave.ant-fade-leave-active,
+html body .ant-drawer-mask.ant-fade-leave.ant-fade-leave-active {
+  animation-name: capMaskOut !important;
+  animation-duration: 95ms !important;
+  animation-timing-function: cubic-bezier(0.4, 0, 1, 1) !important;
+  animation-fill-mode: both !important;
+}
+
+/* Unified Dropdown & DatePicker Motion */
+.cap-select-dropdown-appear,
+.cap-select-dropdown-enter,
+html body .ant-picker-dropdown.ant-slide-up-appear,
+html body .ant-picker-dropdown.ant-slide-up-enter,
+html body .ant-picker-dropdown.ant-slide-down-appear,
+html body .ant-picker-dropdown.ant-slide-down-enter,
+html body .ant-select-dropdown.ant-slide-up-appear,
+html body .ant-select-dropdown.ant-slide-up-enter,
+html body .ant-select-dropdown.ant-slide-down-appear,
+html body .ant-select-dropdown.ant-slide-down-enter {
+  opacity: 0;
+  transform: translate3d(0, -4px, 0);
+}
+
+.cap-select-dropdown-appear.cap-select-dropdown-appear-active,
+.cap-select-dropdown-enter.cap-select-dropdown-enter-active,
+html body .ant-picker-dropdown.ant-slide-up-appear.ant-slide-up-appear-active,
+html body .ant-picker-dropdown.ant-slide-up-enter.ant-slide-up-enter-active,
+html body .ant-picker-dropdown.ant-slide-down-appear.ant-slide-down-appear-active,
+html body .ant-picker-dropdown.ant-slide-down-enter.ant-slide-down-enter-active,
+html body .ant-select-dropdown.ant-slide-up-appear.ant-slide-up-appear-active,
+html body .ant-select-dropdown.ant-slide-up-enter.ant-slide-up-enter-active,
+html body .ant-select-dropdown.ant-slide-down-appear.ant-slide-down-appear-active,
+html body .ant-select-dropdown.ant-slide-down-enter.ant-slide-down-enter-active {
+  animation-name: capDropdownIn !important;
+  animation-duration: 110ms !important;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
+  animation-fill-mode: both !important;
+}
+
+.cap-select-dropdown-leave.cap-select-dropdown-leave-active,
+html body .ant-picker-dropdown.ant-slide-up-leave.ant-slide-up-leave-active,
+html body .ant-picker-dropdown.ant-slide-down-leave.ant-slide-down-leave-active,
+html body .ant-select-dropdown.ant-slide-up-leave.ant-slide-up-leave-active,
+html body .ant-select-dropdown.ant-slide-down-leave.ant-slide-down-leave-active {
+  animation-name: capDropdownOut !important;
   animation-duration: 80ms !important;
-  animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
-  animation-fill-mode: both;
+  animation-timing-function: cubic-bezier(0.4, 0, 1, 1) !important;
+  animation-fill-mode: both !important;
+}
+
+/* Unified Popconfirm / Popover / Tooltip Motion */
+html body .ant-popover.ant-zoom-big-appear,
+html body .ant-popover.ant-zoom-big-enter,
+html body .ant-tooltip.ant-zoom-big-fast-appear,
+html body .ant-tooltip.ant-zoom-big-fast-enter {
+  opacity: 0;
+  transform: scale(0.97);
+}
+
+html body .ant-popover.ant-zoom-big-appear.ant-zoom-big-appear-active,
+html body .ant-popover.ant-zoom-big-enter.ant-zoom-big-enter-active,
+html body .ant-tooltip.ant-zoom-big-fast-appear.ant-zoom-big-fast-appear-active,
+html body .ant-tooltip.ant-zoom-big-fast-enter.ant-zoom-big-fast-enter-active {
+  animation-name: capPopoverIn !important;
+  animation-duration: 110ms !important;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
+  animation-fill-mode: both !important;
+}
+
+html body .ant-popover.ant-zoom-big-leave.ant-zoom-big-leave-active,
+html body .ant-tooltip.ant-zoom-big-fast-leave.ant-zoom-big-fast-leave-active {
+  animation-name: capPopoverOut !important;
+  animation-duration: 80ms !important;
+  animation-timing-function: cubic-bezier(0.4, 0, 1, 1) !important;
+  animation-fill-mode: both !important;
 }
 
 html.dark,

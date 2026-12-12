@@ -198,7 +198,8 @@ const GroupEditorModal = memo(function GroupEditorModal({
       cancelText="Hủy"
       width={580}
       centered
-      styles={{ body: { maxHeight: '80vh', overflowY: 'auto', paddingRight: 4 } }}
+      destroyOnHidden
+      styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
     >
       <Form form={form} layout="vertical" className="mt-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 items-start">

@@ -295,6 +295,7 @@ function MonthlyShiftSummaryPanel({
                 size="middle"
                 allowClear={false}
                 format="MM/YYYY"
+                transitionName="cap-select-dropdown"
                 aria-label="Chọn tháng tổng kết"
                 value={dayjs(summary.yearMonth, 'YYYY-MM')}
                 onChange={(val) => {

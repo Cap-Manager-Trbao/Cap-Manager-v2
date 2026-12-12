@@ -377,17 +377,42 @@ function SettingsView({
     lastSentAt,
     emptyHint,
   }) => {
+    const renderSavedLine = (detailText, isWaitingNext = false) => (
+      <div className="min-h-[20px] flex items-center text-[11px] leading-[18px]">
+        <span className="inline-flex flex-wrap items-center gap-x-1 text-slate-400 dark:text-slate-500">
+          <span
+            className={`inline-flex items-center gap-1 font-medium ${
+              isWaitingNext
+                ? 'text-slate-600 dark:text-slate-300'
+                : 'text-emerald-700 dark:text-emerald-400'
+            }`}
+          >
+            <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span className="font-tabular">Đã lưu {savedTime} VN</span>
+          </span>
+          <span>·</span>
+          <span>{detailText}</span>
+        </span>
+      </div>
+    );
+
     if (isDirty) {
       return (
-        <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
-          {draftTime
-            ? `Chưa lưu (${draftTime} VN) — bấm "Lưu giờ".`
-            : 'Chưa chọn đủ giờ và phút.'}
-        </span>
+        <div className="min-h-[20px] flex items-center text-[11px] leading-[18px]">
+          <span className="font-medium text-amber-700 dark:text-amber-400">
+            {draftTime
+              ? `Chưa lưu (${draftTime} VN) — bấm "Lưu giờ".`
+              : 'Chưa chọn đủ giờ và phút.'}
+          </span>
+        </div>
       );
     }
     if (!savedTime) {
-      return <span className="text-[11px] text-slate-500 dark:text-slate-400">{emptyHint}</span>;
+      return (
+        <div className="min-h-[20px] flex items-center text-[11px] leading-[18px]">
+          <span className="text-slate-400 dark:text-slate-500">{emptyHint}</span>
+        </div>
+      );
     }
     const srvDate = telegramStatus.serverDateVN || '';
     const srvTime = telegramStatus.serverTimeVN || '';
@@ -397,35 +422,19 @@ function SettingsView({
       (!lastSentTargetTime || lastSentTargetTime === savedTime);
 
     if (alreadyHandledToday) {
-      return (
-        <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
-          Đã lưu <strong>{savedTime} VN</strong> · Đã gửi hôm nay lúc {lastSentAt || `${savedTime} VN`}.
-        </span>
-      );
+      return renderSavedLine(`Đã gửi hôm nay lúc ${lastSentAt || `${savedTime} VN`}.`);
     }
 
     const savedMins = toMinutesOfDay(savedTime);
     const srvMins = toMinutesOfDay(srvTime);
     if (savedMins !== null && srvMins !== null && srvMins > savedMins + 60) {
-      return (
-        <span className="text-[11px] text-slate-600 dark:text-slate-300">
-          Đã lưu <strong>{savedTime} VN</strong> · Hẹn gửi {savedTime} ngày mai.
-        </span>
-      );
+      return renderSavedLine(`Hẹn gửi ${savedTime} ngày mai.`, true);
     }
     if (savedMins !== null && srvMins !== null && srvMins >= savedMins) {
-      return (
-        <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
-          Đã lưu <strong>{savedTime} VN</strong> · Sẽ gửi ở lượt quét tiếp theo ({srvTime} VN).
-        </span>
-      );
+      return renderSavedLine(`Sẽ gửi ở lượt quét tiếp theo (${srvTime} VN).`);
     }
 
-    return (
-      <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
-        Đã lưu <strong>{savedTime} VN</strong> · Hẹn gửi hôm nay lúc {savedTime} VN.
-      </span>
-    );
+    return renderSavedLine(`Hẹn gửi hôm nay lúc ${savedTime} VN.`);
   };
 
   const renderBotStatusLabel = () => {
@@ -624,10 +633,10 @@ function SettingsView({
               />
             </div>
 
-            {/* Row 2: Chat ID & Bot Token (evenly aligned) */}
-            <div className="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-              <div className="flex flex-col gap-1.5 min-w-0">
-                <div className="min-h-[24px] flex items-center justify-between gap-2">
+            {/* Row 2: Chat ID & Bot Token (evenly aligned with vertical divider on desktop) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-100 dark:divide-slate-800 items-start">
+              <div className="p-4 sm:p-5 flex flex-col gap-1.5 min-w-0">
+                <div className="min-h-[22px] flex items-center gap-2">
                   <label
                     htmlFor="settings-telegram-chat-id"
                     className="text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5"
@@ -635,17 +644,6 @@ function SettingsView({
                     <Bell className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
                     <span>Telegram Group Chat ID</span>
                   </label>
-                  <span
-                    className={`text-[11px] font-medium whitespace-nowrap ${
-                      isChatIdDirty
-                        ? 'text-amber-700 dark:text-amber-400'
-                        : trimmedChatId
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-slate-400 dark:text-slate-500'
-                    }`}
-                  >
-                    {isChatIdDirty ? 'Chưa lưu' : trimmedChatId ? 'Đã lưu' : 'Chưa nhập'}
-                  </span>
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center gap-2">
@@ -660,12 +658,13 @@ function SettingsView({
                     className="w-full sm:flex-1 min-w-0 font-tabular"
                   />
                   {canEdit && (
-                    <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+                    <div className="grid grid-cols-2 sm:w-[216px] items-center gap-2 shrink-0">
                       <Button
                         size="middle"
                         icon={<Save className="w-3.5 h-3.5" />}
                         disabled={!isChatIdValid || !isChatIdDirty}
                         onClick={handleSaveChatId}
+                        className="w-full"
                       >
                         Lưu ID
                       </Button>
@@ -677,6 +676,7 @@ function SettingsView({
                         loading={testingTelegram}
                         disabled={!trimmedChatId || !isChatIdValid || !isBotTokenValid}
                         onClick={handleTestClick}
+                        className="w-full"
                       >
                         Gửi thử
                       </Button>
@@ -684,19 +684,36 @@ function SettingsView({
                   )}
                 </div>
 
-                {!isChatIdValid ? (
-                  <span className="text-[11px] leading-4 text-red-600 dark:text-red-400">
-                    Chat ID nhóm cần dạng số (vd: -1001234567890) hoặc @username.
-                  </span>
-                ) : (
-                  <span className="text-[11px] leading-4 text-slate-400 dark:text-slate-500">
-                    Gõ <code className="font-mono">/chatid</code> trong nhóm Telegram để lấy nhanh ID nhóm.
-                  </span>
-                )}
+                <div className="min-h-[20px] flex items-center text-[11px] leading-[18px]">
+                  {!isChatIdValid ? (
+                    <span className="text-red-600 dark:text-red-400">
+                      Chat ID nhóm cần dạng số (vd: -1001234567890) hoặc @username.
+                    </span>
+                  ) : isChatIdDirty ? (
+                    <span className="font-medium text-amber-700 dark:text-amber-400">
+                      Chưa lưu thay đổi — bấm &quot;Lưu ID&quot; để cập nhật.
+                    </span>
+                  ) : trimmedChatId ? (
+                    <span className="inline-flex flex-wrap items-center gap-x-1 text-slate-400 dark:text-slate-500">
+                      <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>Đã lưu Chat ID</span>
+                      </span>
+                      <span>·</span>
+                      <span>
+                        Gõ <code className="font-mono text-[11px] leading-none">/chatid</code> trong nhóm để lấy nhanh.
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="text-slate-400 dark:text-slate-500">
+                      Chưa nhập · Gõ <code className="font-mono text-[11px] leading-none">/chatid</code> trong nhóm Telegram để lấy nhanh ID nhóm.
+                    </span>
+                  )}
+                </div>
               </div>
 
-              <div className="flex flex-col gap-1.5 min-w-0">
-                <div className="min-h-[24px] flex items-center justify-between gap-2">
+              <div className="p-4 sm:p-5 flex flex-col gap-1.5 min-w-0">
+                <div className="min-h-[22px] flex items-center gap-2">
                   <label
                     htmlFor="settings-telegram-bot-token"
                     className="text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5"
@@ -704,50 +721,59 @@ function SettingsView({
                     <Bot className="w-3.5 h-3.5 text-[#2563EB] dark:text-blue-400 shrink-0" aria-hidden="true" />
                     <span>Bot Token riêng (@BotFather)</span>
                   </label>
-                  {telegramStatus.source === 'custom' && canEdit ? (
-                    <Popconfirm
-                      title="Xóa Bot Token riêng của nhóm này?"
-                      description="Nhóm sẽ chuyển về dùng Bot mặc định của máy chủ (nếu có)."
-                      okText="Xóa"
-                      cancelText="Hủy"
-                      okButtonProps={{ danger: true }}
-                      onConfirm={handleDeleteBotToken}
-                    >
-                      <Button
-                        size="small"
-                        type="text"
-                        danger
-                        icon={<Trash2 className="w-3.5 h-3.5" />}
-                        loading={deletingBotToken}
-                        className="h-6 px-1.5 text-xs"
-                      >
-                        Xóa Bot riêng
-                      </Button>
-                    </Popconfirm>
-                  ) : (
-                    <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 whitespace-nowrap">
-                      {telegramStatus.source === 'custom' ? 'Bot riêng' : 'Tuỳ chọn'}
+                  {telegramStatus.source !== 'custom' && (
+                    <span className="text-[11px] font-normal text-slate-400 dark:text-slate-500">
+                      (tuỳ chọn)
                     </span>
                   )}
                 </div>
 
                 {!editingBotTokenField ? (
                   <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                    <div className="h-8 px-3 flex items-center rounded-md bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 w-full sm:flex-1 min-w-0">
-                      <span className="text-xs text-slate-600 dark:text-slate-300 font-tabular truncate">
+                    <div className="h-8 px-[11px] flex items-center rounded-[8px] bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 w-full sm:flex-1 min-w-0">
+                      <span className="text-[13px] text-slate-700 dark:text-slate-200 font-tabular truncate">
                         {telegramStatus.source === 'custom'
                           ? `${telegramStatus.botUsername ? `@${telegramStatus.botUsername}` : 'Bot riêng'} (${telegramStatus.tokenMasked || '••••'})`
                           : 'Chưa gắn Bot Token riêng'}
                       </span>
                     </div>
                     {canEdit && (
-                      <Button
-                        size="middle"
-                        className="w-full sm:w-auto sm:min-w-[96px] shrink-0"
-                        onClick={handleOpenBotTokenEditor}
+                      <div
+                        className={
+                          telegramStatus.source === 'custom'
+                            ? 'grid grid-cols-2 sm:w-[216px] items-center gap-2 shrink-0'
+                            : 'flex items-center sm:w-[104px] shrink-0'
+                        }
                       >
-                        {telegramStatus.source === 'custom' ? 'Đổi Token' : 'Gắn Token'}
-                      </Button>
+                        <Button
+                          size="middle"
+                          className="w-full shrink-0"
+                          onClick={handleOpenBotTokenEditor}
+                        >
+                          {telegramStatus.source === 'custom' ? 'Đổi Token' : 'Gắn Token'}
+                        </Button>
+                        {telegramStatus.source === 'custom' && (
+                          <Popconfirm
+                            placement="topRight"
+                            title="Xóa Bot Token riêng của nhóm này?"
+                            description="Nhóm sẽ chuyển về dùng Bot mặc định của máy chủ (nếu có)."
+                            okText="Xóa bot"
+                            cancelText="Hủy"
+                            okButtonProps={{ danger: true }}
+                            onConfirm={handleDeleteBotToken}
+                          >
+                            <Button
+                              size="middle"
+                              danger
+                              icon={<Trash2 className="w-3.5 h-3.5" />}
+                              loading={deletingBotToken}
+                              className="w-full shrink-0"
+                            >
+                              Xóa bot
+                            </Button>
+                          </Popconfirm>
+                        )}
+                      </div>
                     )}
                   </div>
                 ) : (
@@ -768,13 +794,14 @@ function SettingsView({
                       className="w-full sm:flex-1 min-w-0 font-tabular"
                     />
                     {canEdit && (
-                      <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+                      <div className="grid grid-cols-2 sm:w-[216px] items-center gap-2 shrink-0">
                         <Button
                           size="middle"
                           icon={<Save className="w-3.5 h-3.5" />}
                           loading={savingBotToken}
                           disabled={!trimmedBotToken || !isBotTokenValid}
                           onClick={handleSaveBotToken}
+                          className="w-full"
                         >
                           Lưu Token
                         </Button>
@@ -784,6 +811,7 @@ function SettingsView({
                             setBotTokenDraft('');
                             setEditingBotTokenField(false);
                           }}
+                          className="w-full"
                         >
                           Hủy
                         </Button>
@@ -792,15 +820,26 @@ function SettingsView({
                   </div>
                 )}
 
-                {editingBotTokenField && !isBotTokenValid ? (
-                  <span className="text-[11px] leading-4 text-red-600 dark:text-red-400">
-                    Token chưa đúng định dạng @BotFather (vd: 123456789:AAH...).
-                  </span>
-                ) : (
-                  <span className="text-[11px] leading-4 text-slate-400 dark:text-slate-500">
-                    Mã hóa trên máy chủ (hoặc biến <code className="font-mono">{envVarHint}</code>).
-                  </span>
-                )}
+                <div className="min-h-[20px] flex items-center text-[11px] leading-[18px]">
+                  {editingBotTokenField && !isBotTokenValid ? (
+                    <span className="text-red-600 dark:text-red-400">
+                      Token chưa đúng định dạng @BotFather (vd: 123456789:AAH...).
+                    </span>
+                  ) : telegramStatus.source === 'custom' ? (
+                    <span className="inline-flex flex-wrap items-center gap-x-1 text-slate-400 dark:text-slate-500">
+                      <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>Đã lưu Bot riêng</span>
+                      </span>
+                      <span>·</span>
+                      <span>Xóa sẽ chuyển về bot mặc định.</span>
+                    </span>
+                  ) : (
+                    <span className="text-slate-400 dark:text-slate-500">
+                      Mã hóa trên máy chủ (hoặc biến <code className="font-mono text-[11px] leading-none">{envVarHint}</code>).
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -819,46 +858,50 @@ function SettingsView({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="settings-tg-deadline-hour" className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Nhắc cap chưa xong
-                  </label>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <SafeSelect
-                      id="settings-tg-deadline-hour"
-                      aria-label="Giờ nhắc cap chưa xong (VN)"
-                      size="small"
-                      showSearch
-                      optionFilterProp="label"
-                      placeholder="Giờ"
-                      disabled={!canEdit}
-                      value={nudgeHourDraft || undefined}
-                      options={HOUR_24_OPTIONS}
-                      onChange={(val) => {
-                        setNudgeHourDraft(val || '');
-                        if (val && !nudgeMinDraft) setNudgeMinDraft('00');
-                      }}
-                      className="w-[72px] font-tabular"
-                    />
-                    <span className="text-xs font-semibold text-slate-400">:</span>
-                    <SafeSelect
-                      id="settings-tg-deadline-minute"
-                      aria-label="Phút nhắc cap chưa xong (VN)"
-                      size="small"
-                      showSearch
-                      optionFilterProp="label"
-                      placeholder="Phút"
-                      disabled={!canEdit}
-                      value={nudgeMinDraft || undefined}
-                      options={MINUTE_60_OPTIONS}
-                      onChange={(val) => setNudgeMinDraft(val || '')}
-                      className="w-[68px] font-tabular"
-                    />
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-0 lg:divide-x divide-slate-100 dark:divide-slate-800 items-start">
+                <div className="flex flex-col gap-1.5 min-w-0 lg:pr-5">
+                  <div className="min-h-[20px] flex items-center">
+                    <label htmlFor="settings-tg-deadline-hour" className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Nhắc cap chưa xong
+                    </label>
+                  </div>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0">
+                      <SafeSelect
+                        id="settings-tg-deadline-hour"
+                        aria-label="Giờ nhắc cap chưa xong (VN)"
+                        size="middle"
+                        showSearch
+                        optionFilterProp="label"
+                        placeholder="Giờ"
+                        disabled={!canEdit}
+                        value={nudgeHourDraft || undefined}
+                        options={HOUR_24_OPTIONS}
+                        onChange={(val) => {
+                          setNudgeHourDraft(val || '');
+                          if (val && !nudgeMinDraft) setNudgeMinDraft('00');
+                        }}
+                        className="flex-1 sm:flex-none sm:w-[80px] min-w-0 font-tabular"
+                      />
+                      <span className="text-xs font-semibold text-slate-400 shrink-0">:</span>
+                      <SafeSelect
+                        id="settings-tg-deadline-minute"
+                        aria-label="Phút nhắc cap chưa xong (VN)"
+                        size="middle"
+                        showSearch
+                        optionFilterProp="label"
+                        placeholder="Phút"
+                        disabled={!canEdit}
+                        value={nudgeMinDraft || undefined}
+                        options={MINUTE_60_OPTIONS}
+                        onChange={(val) => setNudgeMinDraft(val || '')}
+                        className="flex-1 sm:flex-none sm:w-[80px] min-w-0 font-tabular"
+                      />
+                    </div>
                     {canEdit && (
-                      <>
+                      <div className="grid grid-cols-2 sm:w-[192px] items-center gap-2 shrink-0">
                         <Button
-                          size="small"
+                          size="middle"
                           type={isNudgeDirty && draftNudgeTime ? 'primary' : 'default'}
                           icon={<Save className="w-3.5 h-3.5" />}
                           loading={savingScheduleField === 'telegramDeadlineReminderTime'}
@@ -866,11 +909,12 @@ function SettingsView({
                           onClick={() =>
                             handleSaveScheduleTime('telegramDeadlineReminderTime', draftNudgeTime, 'nhắc cap chưa xong')
                           }
+                          className="w-full"
                         >
                           Lưu giờ
                         </Button>
                         <Button
-                          size="small"
+                          size="middle"
                           disabled={!(savedNudgeTime || nudgeHourDraft || nudgeMinDraft)}
                           loading={savingScheduleField === 'telegramDeadlineReminderTime'}
                           onClick={() => {
@@ -880,10 +924,11 @@ function SettingsView({
                               void handleSaveScheduleTime('telegramDeadlineReminderTime', '', 'nhắc cap chưa xong');
                             }
                           }}
+                          className="w-full"
                         >
                           Tắt
                         </Button>
-                      </>
+                      </div>
                     )}
                   </div>
                   {renderScheduleStatusHint({
@@ -897,81 +942,89 @@ function SettingsView({
                   })}
                 </div>
 
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="settings-tg-summary-hour" className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Tổng kết cuối ngày
-                  </label>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <SafeSelect
-                      id="settings-tg-summary-hour"
-                      aria-label="Giờ tổng kết cuối ngày (VN)"
-                      size="small"
-                      showSearch
-                      optionFilterProp="label"
-                      placeholder="Giờ"
-                      disabled={!canEdit}
-                      value={summaryHourDraft || undefined}
-                      options={HOUR_24_OPTIONS}
-                      onChange={(val) => {
-                        setSummaryHourDraft(val || '');
-                        if (val && !summaryMinDraft) setSummaryMinDraft('00');
-                      }}
-                      className="w-[72px] font-tabular"
-                    />
-                    <span className="text-xs font-semibold text-slate-400">:</span>
-                    <SafeSelect
-                      id="settings-tg-summary-minute"
-                      aria-label="Phút tổng kết cuối ngày (VN)"
-                      size="small"
-                      showSearch
-                      optionFilterProp="label"
-                      placeholder="Phút"
-                      disabled={!canEdit}
-                      value={summaryMinDraft || undefined}
-                      options={MINUTE_60_OPTIONS}
-                      onChange={(val) => setSummaryMinDraft(val || '')}
-                      className="w-[68px] font-tabular"
-                    />
-                    {canEdit && (
-                      <>
-                        <Button
-                          size="small"
-                          type={isSummaryDirty && draftSummaryTime ? 'primary' : 'default'}
-                          icon={<Save className="w-3.5 h-3.5" />}
-                          loading={savingScheduleField === 'telegramDailySummaryTime'}
-                          disabled={!draftSummaryTime || !isSummaryDirty}
-                          onClick={() =>
-                            handleSaveScheduleTime('telegramDailySummaryTime', draftSummaryTime, 'tổng kết cuối ngày')
-                          }
-                        >
-                          Lưu giờ
-                        </Button>
-                        <Button
-                          size="small"
-                          disabled={!(savedSummaryTime || summaryHourDraft || summaryMinDraft)}
-                          loading={savingScheduleField === 'telegramDailySummaryTime'}
-                          onClick={() => {
-                            setSummaryHourDraft('');
-                            setSummaryMinDraft('');
-                            if (savedSummaryTime) {
-                              void handleSaveScheduleTime('telegramDailySummaryTime', '', 'tổng kết cuối ngày');
-                            }
+                <div className="flex flex-col min-w-0 pt-4 border-t border-slate-100 dark:border-slate-800 lg:pt-0 lg:border-t-0 lg:pl-5">
+                  <div className="flex flex-col gap-1.5 w-full lg:w-fit lg:max-w-[388px] lg:ml-auto">
+                    <div className="min-h-[20px] flex items-center">
+                      <label htmlFor="settings-tg-summary-hour" className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                        Tổng kết cuối ngày
+                      </label>
+                    </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0">
+                        <SafeSelect
+                          id="settings-tg-summary-hour"
+                          aria-label="Giờ tổng kết cuối ngày (VN)"
+                          size="middle"
+                          showSearch
+                          optionFilterProp="label"
+                          placeholder="Giờ"
+                          disabled={!canEdit}
+                          value={summaryHourDraft || undefined}
+                          options={HOUR_24_OPTIONS}
+                          onChange={(val) => {
+                            setSummaryHourDraft(val || '');
+                            if (val && !summaryMinDraft) setSummaryMinDraft('00');
                           }}
-                        >
-                          Tắt
-                        </Button>
-                      </>
-                    )}
+                          className="flex-1 sm:flex-none sm:w-[80px] min-w-0 font-tabular"
+                        />
+                        <span className="text-xs font-semibold text-slate-400 shrink-0">:</span>
+                        <SafeSelect
+                          id="settings-tg-summary-minute"
+                          aria-label="Phút tổng kết cuối ngày (VN)"
+                          size="middle"
+                          showSearch
+                          optionFilterProp="label"
+                          placeholder="Phút"
+                          disabled={!canEdit}
+                          value={summaryMinDraft || undefined}
+                          options={MINUTE_60_OPTIONS}
+                          onChange={(val) => setSummaryMinDraft(val || '')}
+                          className="flex-1 sm:flex-none sm:w-[80px] min-w-0 font-tabular"
+                        />
+                      </div>
+                      {canEdit && (
+                        <div className="grid grid-cols-2 sm:w-[192px] items-center gap-2 shrink-0">
+                          <Button
+                            size="middle"
+                            type={isSummaryDirty && draftSummaryTime ? 'primary' : 'default'}
+                            icon={<Save className="w-3.5 h-3.5" />}
+                            loading={savingScheduleField === 'telegramDailySummaryTime'}
+                            disabled={!draftSummaryTime || !isSummaryDirty}
+                            onClick={() =>
+                              handleSaveScheduleTime('telegramDailySummaryTime', draftSummaryTime, 'tổng kết cuối ngày')
+                            }
+                            className="w-full"
+                          >
+                            Lưu giờ
+                          </Button>
+                          <Button
+                            size="middle"
+                            disabled={!(savedSummaryTime || summaryHourDraft || summaryMinDraft)}
+                            loading={savingScheduleField === 'telegramDailySummaryTime'}
+                            onClick={() => {
+                              setSummaryHourDraft('');
+                              setSummaryMinDraft('');
+                              if (savedSummaryTime) {
+                                void handleSaveScheduleTime('telegramDailySummaryTime', '', 'tổng kết cuối ngày');
+                              }
+                            }}
+                            className="w-full"
+                          >
+                            Tắt
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                    {renderScheduleStatusHint({
+                      savedTime: savedSummaryTime,
+                      draftTime: draftSummaryTime,
+                      isDirty: isSummaryDirty,
+                      lastSentDate: telegramStatus.schedulerState?.lastDailySummaryDate || '',
+                      lastSentTargetTime: telegramStatus.schedulerState?.lastDailySummaryTargetTime || '',
+                      lastSentAt: telegramStatus.schedulerState?.lastDailySummarySentAt || '',
+                      emptyHint: 'Tự gửi tiến độ & ca ngày mai.',
+                    })}
                   </div>
-                  {renderScheduleStatusHint({
-                    savedTime: savedSummaryTime,
-                    draftTime: draftSummaryTime,
-                    isDirty: isSummaryDirty,
-                    lastSentDate: telegramStatus.schedulerState?.lastDailySummaryDate || '',
-                    lastSentTargetTime: telegramStatus.schedulerState?.lastDailySummaryTargetTime || '',
-                    lastSentAt: telegramStatus.schedulerState?.lastDailySummarySentAt || '',
-                    emptyHint: 'Tự gửi tiến độ & ca ngày mai.',
-                  })}
                 </div>
               </div>
             </div>

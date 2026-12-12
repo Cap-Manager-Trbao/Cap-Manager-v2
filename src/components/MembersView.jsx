@@ -192,6 +192,9 @@ const MemberEditorModal = memo(function MemberEditorModal({
     <Modal
       title={editingMember ? `Chỉnh sửa thành viên: ${editingMember.name}` : `Thêm thành viên mới vào ${activeGroupName || 'nhóm'}`}
       open={open}
+      centered
+      destroyOnHidden
+      styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
       confirmLoading={savingMember}
       onCancel={() => {
         if (!savingMember) onClose();
@@ -620,6 +623,7 @@ function MembersView({
             size="middle"
             allowClear={false}
             format="MM/YYYY"
+            transitionName="cap-select-dropdown"
             aria-label="Chọn tháng cần xem lịch"
             value={dayjs(scheduleStartDate.slice(0, 7), 'YYYY-MM')}
             onChange={(val) => {

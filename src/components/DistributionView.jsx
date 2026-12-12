@@ -342,6 +342,9 @@ const SaveHistoryModal = memo(function SaveHistoryModal({
     <Modal
       title="Lưu kết quả chia cap vào lịch sử"
       open={open}
+      centered
+      destroyOnHidden
+      styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
       onCancel={() => {
         if (!savingHistory) onClose();
       }}
@@ -399,6 +402,7 @@ const SaveHistoryModal = memo(function SaveHistoryModal({
             id="history-save-date"
             allowClear={false}
             format="DD/MM/YYYY"
+            transitionName="cap-select-dropdown"
             value={dayjs(saveDate || targetDate, 'YYYY-MM-DD')}
             onChange={(val) => val && setSaveDate(val.format('YYYY-MM-DD'))}
             className="w-full font-tabular"
@@ -671,6 +675,9 @@ const DailyOfferPickerModal = memo(function DailyOfferPickerModal({
     <Modal
       title={`Chọn nhanh offer cho ngày ${targetDateDisplay}`}
       open={open}
+      centered
+      destroyOnHidden
+      styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
       onCancel={() => {
         if (!dailyOfferSaving) onClose();
       }}
@@ -1229,6 +1236,7 @@ function DistributionView({
                 id="cfg-dist-date"
                 allowClear={false}
                 format="DD/MM/YYYY"
+                transitionName="cap-select-dropdown"
                 value={dayjs(targetDate, 'YYYY-MM-DD')}
                 onChange={(val) => val && onChangeDistributionDate(val.format('YYYY-MM-DD'))}
                 className="w-full font-tabular"

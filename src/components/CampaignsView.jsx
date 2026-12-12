@@ -64,11 +64,9 @@ const OfferEditorModal = memo(function OfferEditorModal({
   const eligibilityTypeValue = Form.useWatch('eligibilityType', form);
   const formFolderGroupValue = Form.useWatch('folderGroup', form);
 
-  useEffect(() => {
-    if (!open) return;
-    form.resetFields();
+  const initialValues = useMemo(() => {
     if (editingOffer) {
-      form.setFieldsValue({
+      return {
         code: editingOffer.code,
         name: editingOffer.name,
         folderGroup: sanitizeFolderGroupName(editingOffer.folderGroup),
@@ -81,24 +79,31 @@ const OfferEditorModal = memo(function OfferEditorModal({
         condition: editingOffer.condition || 'Tất cả thành viên',
         note: editingOffer.note || '',
         hidden: Boolean(editingOffer.hidden),
-      });
-    } else {
-      form.setFieldsValue({
-        code: '',
-        name: '',
-        folderGroup: presetFolder || (activeFolderFilter !== 'all' ? activeFolderFilter : ''),
-        openHour: 'Cả ngày',
-        capHour: '10h',
-        totalCap: 5,
-        pointsPerCap: 25,
-        eligibilityType: 'all',
-        eligibleMemberIds: [],
-        condition: 'Tất cả thành viên',
-        note: '',
-        hidden: false,
-      });
+      };
     }
-  }, [open, editingOffer, presetFolder, activeFolderFilter, form]);
+    return {
+      code: '',
+      name: '',
+      folderGroup: presetFolder || (activeFolderFilter !== 'all' ? activeFolderFilter : ''),
+      openHour: 'Cả ngày',
+      capHour: '10h',
+      totalCap: 5,
+      pointsPerCap: 25,
+      eligibilityType: 'all',
+      eligibleMemberIds: [],
+      condition: 'Tất cả thành viên',
+      note: '',
+      hidden: false,
+    };
+  }, [editingOffer, presetFolder, activeFolderFilter]);
+
+  const effectiveEligibilityType = eligibilityTypeValue ?? initialValues.eligibilityType;
+  const effectiveFolderGroup = formFolderGroupValue ?? initialValues.folderGroup;
+
+  useEffect(() => {
+    if (!open) return;
+    form.setFieldsValue(initialValues);
+  }, [open, initialValues, form]);
 
   const handleSaveForm = async () => {
     if (saving) return;
@@ -168,6 +173,8 @@ const OfferEditorModal = memo(function OfferEditorModal({
     <Modal
       title={editingOffer ? `Sửa offer ID ${editingOffer.code}` : 'Thêm offer mới'}
       open={open}
+      centered
+      destroyOnHidden
       confirmLoading={saving}
       onCancel={() => {
         if (!saving) onClose();
@@ -176,8 +183,9 @@ const OfferEditorModal = memo(function OfferEditorModal({
       okText={editingOffer ? 'Lưu thay đổi' : 'Thêm offer'}
       cancelText="Hủy"
       width={600}
+      styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
     >
-      <Form form={form} layout="vertical" className="mt-3">
+      <Form form={form} layout="vertical" initialValues={initialValues} className="mt-1 [&_.ant-form-item]:mb-3">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4">
           <Form.Item
             name="code"
@@ -225,7 +233,7 @@ const OfferEditorModal = memo(function OfferEditorModal({
             type="button"
             onClick={() => form.setFieldValue('folderGroup', '')}
             className={`px-2 py-0.5 rounded border text-xs cursor-pointer transition-colors ${
-              !sanitizeFolderGroupName(formFolderGroupValue)
+              !sanitizeFolderGroupName(effectiveFolderGroup)
                 ? 'bg-[#EFF6FF] dark:bg-blue-950/60 border-[#2563EB] dark:border-blue-500 text-[#1D4ED8] dark:text-blue-300 font-semibold'
                 : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
             }`}
@@ -233,7 +241,7 @@ const OfferEditorModal = memo(function OfferEditorModal({
             Tự động theo tên
           </button>
           {availableFolderNames.map((folderName) => {
-            const active = sanitizeFolderGroupName(formFolderGroupValue) === folderName;
+            const active = sanitizeFolderGroupName(effectiveFolderGroup) === folderName;
             return (
               <button
                 key={folderName}
@@ -260,7 +268,7 @@ const OfferEditorModal = memo(function OfferEditorModal({
               { type: 'number', min: 0, message: 'Số cap không được âm' },
             ]}
           >
-            <InputNumber min={0} max={1000} precision={0} className="w-full" />
+            <InputNumber min={0} max={1000} precision={0} className="w-full" style={{ width: '100%' }} />
           </Form.Item>
 
           <Form.Item
@@ -271,12 +279,13 @@ const OfferEditorModal = memo(function OfferEditorModal({
               { type: 'number', min: 1, message: 'Point/cap phải lớn hơn 0' },
             ]}
           >
-            <InputNumber min={1} max={10000} precision={0} className="w-full" />
+            <InputNumber min={1} max={10000} precision={0} className="w-full" style={{ width: '100%' }} />
           </Form.Item>
         </div>
 
         <Form.Item name="eligibilityType" label="Điều kiện tham gia">
           <SafeSelect
+            className="w-full"
             options={[
               { value: 'all', label: 'Tất cả thành viên đang hoạt động' },
               { value: 'exclude_new', label: 'Không áp dụng cho thành viên mới' },
@@ -285,7 +294,7 @@ const OfferEditorModal = memo(function OfferEditorModal({
           />
         </Form.Item>
 
-        {eligibilityTypeValue === 'custom' && (
+        {effectiveEligibilityType === 'custom' && (
           <Form.Item
             name="eligibleMemberIds"
             label="Danh sách thành viên đủ điều kiện"
@@ -300,6 +309,7 @@ const OfferEditorModal = memo(function OfferEditorModal({
           >
             <SafeSelect
               mode="multiple"
+              className="w-full"
               placeholder="Chọn thành viên..."
               options={members.map((m) => ({
                 value: m.id,
@@ -309,7 +319,7 @@ const OfferEditorModal = memo(function OfferEditorModal({
           </Form.Item>
         )}
 
-        {eligibilityTypeValue === 'all' && (
+        {effectiveEligibilityType === 'all' && (
           <Form.Item name="condition" label="Mô tả điều kiện (nếu có)">
             <Input placeholder="Ví dụ: Tất cả thành viên" />
           </Form.Item>
@@ -368,6 +378,8 @@ const FolderActionModal = memo(function FolderActionModal({
           : `Chuyển ${selectedCount} offer vào thư mục`
       }
       open={open}
+      centered
+      destroyOnHidden
       onCancel={() => {
         if (!saving) onClose();
       }}
@@ -459,6 +471,8 @@ const RenameFolderModal = memo(function RenameFolderModal({
     <Modal
       title={`Đổi tên thư mục "${folderName || ''}"`}
       open={Boolean(folderName)}
+      centered
+      destroyOnHidden
       onCancel={() => {
         if (!saving) onClose();
       }}
@@ -516,6 +530,8 @@ const BulkHourModal = memo(function BulkHourModal({
     <Modal
       title={`Đổi giờ mở & giờ cap chung (${selectedCount} offer)`}
       open={open}
+      centered
+      destroyOnHidden
       confirmLoading={saving}
       onCancel={() => {
         if (!saving) onClose();
@@ -1870,6 +1886,8 @@ function CampaignsView({
       <Modal
         title={`Xóa thư mục "${deleteFolderTarget?.folderName || ''}"`}
         open={Boolean(deleteFolderTarget)}
+        centered
+        destroyOnHidden
         onCancel={() => {
           if (!folderSaving) setDeleteFolderTarget(null);
         }}

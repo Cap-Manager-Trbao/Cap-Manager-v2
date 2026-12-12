@@ -177,7 +177,7 @@ function loadSavedAuthSession() {
   return normalizedSession;
 }
 
-const VIEWER_ALLOWED_TABS = new Set(['dashboard', 'members', 'groups']);
+const VIEWER_ALLOWED_TABS = new Set(['dashboard', 'members', 'groups', 'history']);
 
 function getInitialDeepLinkParams() {
   try {
@@ -3477,8 +3477,9 @@ export default function App() {
             />
           )}
 
-          {safeTab === 'history' && canEditActiveGroup && (
+          {safeTab === 'history' && (
             <HistoryView
+              canEdit={canEditActiveGroup}
               groupName={activeGroup?.name || 'Nhóm'}
               activeGroupId={activeGroup?.id || ''}
               history={history}
