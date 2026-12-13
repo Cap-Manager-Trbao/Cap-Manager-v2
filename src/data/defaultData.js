@@ -7,6 +7,7 @@ export const STORAGE_KEYS = {
   AUTH_SESSION: 'cap_manager_auth_v4',
   LOCKED_CELLS: 'cap_manager_locked_cells_v1',
   THEME: 'cap_manager_theme_v1',
+  DASHBOARD_FOCUS_MEMBER: 'cap_manager_dashboard_focus_v1',
 };
 
 export const SHIFTS = [

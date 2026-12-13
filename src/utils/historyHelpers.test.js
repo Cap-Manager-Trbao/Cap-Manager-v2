@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { countWorkingMembersForRecord } from './historyHelpers.js';
+import { countWorkingMembersForRecord, sortHistoryRecordsDesc } from './historyHelpers.js';
 
 test('countWorkingMembersForRecord counts members available in cycle or assigned > 0 cap', () => {
   const record = {
@@ -36,3 +36,21 @@ test('countWorkingMembersForRecord falls back to stats.memberStats when members 
   assert.equal(res.workingCount, 2);
   assert.equal(res.totalMembersCount, 3);
 });
+
+test('sortHistoryRecordsDesc sorts by distribution date descending before savedAt', () => {
+  const unsorted = [
+    { id: 'h-08-resaved', date: '2026-12-08', savedAt: '2026-12-11T08:20:00.000Z' },
+    { id: 'h-09', date: '2026-12-09', savedAt: '2026-12-09T07:53:00.000Z' },
+    { id: 'h-10-old', date: '2026-12-10', savedAt: '2026-12-10T07:00:00.000Z' },
+    { id: 'h-10-new', date: '2026-12-10', savedAt: '2026-12-10T08:18:00.000Z' },
+  ];
+
+  const sorted = sortHistoryRecordsDesc(unsorted);
+  assert.deepEqual(
+    sorted.map((r) => r.id),
+    ['h-10-new', 'h-10-old', 'h-09', 'h-08-resaved']
+  );
+  // Original array must not be mutated
+  assert.equal(unsorted[0].id, 'h-08-resaved');
+});
+

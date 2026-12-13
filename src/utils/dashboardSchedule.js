@@ -66,3 +66,35 @@ export function hasMatrixChangesSinceSaved(savedRecord, currentMatrix, campaigns
 
   return false;
 }
+
+const MAX_FOCUS_PREF_GROUPS = 20;
+
+export function readFocusedMemberPreference(rawMap, groupId) {
+  if (!rawMap || typeof rawMap !== 'object' || !groupId) return null;
+  const val = rawMap[String(groupId)];
+  return typeof val === 'string' && val.trim() ? val.trim() : null;
+}
+
+export function writeFocusedMemberPreference(rawMap, groupId, memberId) {
+  const base = rawMap && typeof rawMap === 'object' ? { ...rawMap } : {};
+  const cleanGroupId = String(groupId || '').trim();
+  if (!cleanGroupId) return base;
+
+  const cleanMemberId = typeof memberId === 'string' ? memberId.trim() : '';
+  if (!cleanMemberId) {
+    delete base[cleanGroupId];
+    return base;
+  }
+
+  delete base[cleanGroupId];
+  base[cleanGroupId] = cleanMemberId;
+
+  const keys = Object.keys(base);
+  if (keys.length > MAX_FOCUS_PREF_GROUPS) {
+    for (const staleKey of keys.slice(0, keys.length - MAX_FOCUS_PREF_GROUPS)) {
+      delete base[staleKey];
+    }
+  }
+  return base;
+}
+

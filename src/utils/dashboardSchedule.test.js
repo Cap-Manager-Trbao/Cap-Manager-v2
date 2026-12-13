@@ -4,6 +4,8 @@ import {
   getSavedDatesSet,
   getSavedDistributionForDate,
   hasMatrixChangesSinceSaved,
+  readFocusedMemberPreference,
+  writeFocusedMemberPreference,
 } from './dashboardSchedule.js';
 
 const sampleCampaigns = [
@@ -79,3 +81,17 @@ test('hasMatrixChangesSinceSaved detects draft edits vs saved snapshot accuratel
     true
   );
 });
+
+test('read/writeFocusedMemberPreference stores and clears per-group member focus cleanly', () => {
+  let map = writeFocusedMemberPreference({}, 'group-1', 'mem-trung-bao');
+  map = writeFocusedMemberPreference(map, 'group-2', 'mem-other');
+
+  assert.equal(readFocusedMemberPreference(map, 'group-1'), 'mem-trung-bao');
+  assert.equal(readFocusedMemberPreference(map, 'group-2'), 'mem-other');
+  assert.equal(readFocusedMemberPreference(map, 'group-3'), null);
+
+  map = writeFocusedMemberPreference(map, 'group-1', null);
+  assert.equal(readFocusedMemberPreference(map, 'group-1'), null);
+  assert.equal(readFocusedMemberPreference(map, 'group-2'), 'mem-other');
+});
+

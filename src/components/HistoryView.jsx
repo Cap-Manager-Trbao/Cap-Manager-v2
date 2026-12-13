@@ -13,7 +13,7 @@ import {
 import SafeSelect from './SafeSelect.jsx';
 import { useIsMobileViewport } from '../hooks/useViewport.ts';
 import { computeDistributionStats, sortMembersWorkingFirst, sortOffersByPointsDesc } from '../utils/capAlgorithm.js';
-import { countWorkingMembersForRecord } from '../utils/historyHelpers.js';
+import { countWorkingMembersForRecord, sortHistoryRecordsDesc } from '../utils/historyHelpers.js';
 import { formatIsoToDdMmYyyy, formatVietnamTimeHHMM } from '../utils/storage.js';
 
 const PAGE_SIZE_OPTIONS = [
@@ -49,9 +49,10 @@ function HistoryView({
   }, [activeGroupId]);
 
   const filteredHistory = useMemo(() => {
+    const ordered = sortHistoryRecordsDesc(history);
     const q = historySearch.trim().toLowerCase();
-    if (!q) return history;
-    return history.filter((rec) => {
+    if (!q) return ordered;
+    return ordered.filter((rec) => {
       const iso = String(rec.date || '').toLowerCase();
       const ddmmyyyy = formatIsoToDdMmYyyy(rec.date || '').toLowerCase();
       const note = String(rec.note || '').toLowerCase();
@@ -133,7 +134,7 @@ function HistoryView({
         title: 'Ngày lưu',
         dataIndex: 'date',
         key: 'date',
-        width: 120,
+        width: 105,
         render: (date, rec) => (
           <div>
             <div className="font-tabular font-semibold text-slate-900 dark:text-slate-100">
@@ -149,14 +150,14 @@ function HistoryView({
         title: 'Ghi chú',
         dataIndex: 'note',
         key: 'note',
-        width: 190,
+        width: 165,
         render: (note) => <span className="text-slate-700 dark:text-slate-300 text-sm">{note || '—'}</span>,
       },
       {
         title: 'Người làm',
         key: 'workingMembers',
         align: 'right',
-        width: 110,
+        width: 92,
         render: (_, rec) => {
           const { workingCount, totalMembersCount } = countWorkingMembersForRecord(rec);
           return (
@@ -173,7 +174,7 @@ function HistoryView({
         title: 'Offer',
         key: 'campaignCount',
         align: 'right',
-        width: 80,
+        width: 68,
         render: (_, rec) => (
           <span className="font-tabular text-slate-700 dark:text-slate-300">{rec.campaigns?.length || 0}</span>
         ),
@@ -182,7 +183,7 @@ function HistoryView({
         title: 'Tổng cap',
         key: 'totalCap',
         align: 'right',
-        width: 95,
+        width: 84,
         render: (_, rec) => (
           <span className="font-tabular font-semibold text-slate-900 dark:text-slate-100">
             {rec.stats?.assignedTotalCap || 0}
@@ -193,7 +194,7 @@ function HistoryView({
         title: 'Tổng điểm',
         key: 'totalPoints',
         align: 'right',
-        width: 130,
+        width: 118,
         render: (_, rec) => (
           <span className="font-tabular font-semibold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
             {(rec.stats?.assignedTotalPoints || 0).toLocaleString('vi-VN')} point
@@ -204,7 +205,7 @@ function HistoryView({
         title: 'Chênh lệch',
         key: 'spread',
         align: 'right',
-        width: 170,
+        width: 148,
         render: (_, rec) => (
           <span className="font-tabular text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
             Cap: {rec.stats?.capSpread ?? 0} · {rec.stats?.pointSpread ?? 0} point
@@ -215,7 +216,8 @@ function HistoryView({
         title: 'Thao tác',
         key: 'actions',
         align: 'right',
-        width: canEdit ? 210 : 165,
+        fixed: 'right',
+        width: canEdit ? 176 : 138,
         render: (_, rec) => (
           <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
             <Button
@@ -516,7 +518,7 @@ function HistoryView({
                     },
                   }}
                   size="middle"
-                  scroll={{ x: 1105 }}
+                  scroll={{ x: canEdit ? 956 : 918 }}
                 />
               </div>
             )}

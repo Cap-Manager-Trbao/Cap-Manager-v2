@@ -46,3 +46,20 @@ export function countWorkingMembersForRecord(record) {
 
   return { workingCount: receivedIds.size, totalMembersCount: receivedIds.size };
 }
+
+/**
+ * Sort history records chronologically by distribution `date` (YYYY-MM-DD) descending,
+ * breaking same-date ties by `savedAt` timestamp descending.
+ *
+ * @param {any[]} records
+ * @returns {any[]}
+ */
+export function sortHistoryRecordsDesc(records) {
+  if (!Array.isArray(records)) return [];
+  return [...records].sort((a, b) => {
+    const dateCmp = String(b?.date || '').localeCompare(String(a?.date || ''));
+    if (dateCmp !== 0) return dateCmp;
+    return String(b?.savedAt || '').localeCompare(String(a?.savedAt || ''));
+  });
+}
+

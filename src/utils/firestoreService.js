@@ -20,6 +20,7 @@ import { sanitizeCustomFolders } from './offerGrouping.js';
 import { hashPassword } from './passwordCrypto.js';
 import { loadFromStorage } from './storage.js';
 import { sanitizeDailyDraftsMap } from './dailyDrafts.js';
+import { sortHistoryRecordsDesc } from './historyHelpers.js';
 import {
   buildGroupFirestorePayloadWithTimestamp,
   buildHistoryRecordPayloadWithTimestamp,
@@ -254,8 +255,7 @@ export function subscribeGroupHistory(groupId, onHistory, onError) {
           id: data.id || d.id,
         };
       });
-      records.sort((a, b) => String(b.savedAt || b.date || '').localeCompare(String(a.savedAt || a.date || '')));
-      onHistory(records);
+      onHistory(sortHistoryRecordsDesc(records));
     },
     (error) => {
       try {

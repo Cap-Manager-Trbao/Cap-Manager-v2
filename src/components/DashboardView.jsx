@@ -19,7 +19,7 @@ import {
   Check,
   CheckCircle2,
 } from 'lucide-react';
-import { SHIFTS } from '../data/defaultData.js';
+import { SHIFTS, STORAGE_KEYS } from '../data/defaultData.js';
 import { useIsMobileViewport } from '../hooks/useViewport.ts';
 import {
   computeDistributionStats,
@@ -31,7 +31,11 @@ import {
   sortMembersWorkingFirst,
   sortOffersByPointsDesc,
 } from '../utils/capAlgorithm.js';
-import { getSavedDistributionForDate } from '../utils/dashboardSchedule.js';
+import {
+  getSavedDistributionForDate,
+  readFocusedMemberPreference,
+  writeFocusedMemberPreference,
+} from '../utils/dashboardSchedule.js';
 import { createSliceStore } from '../utils/matrixStore.js';
 import {
   addDaysToIso,
@@ -39,6 +43,8 @@ import {
   formatIsoToDdMmYyyy,
   formatVietnamTimeHHMM,
   getTodayDateString,
+  loadFromStorage,
+  saveToStorage,
 } from '../utils/storage.js';
 
 const SHIFT_BY_ID = new Map(SHIFTS.map((s) => [s.id, s]));
@@ -116,7 +122,10 @@ function DashboardView({
   onNavigate,
   onExportRecord,
 }) {
-  const [focusedMemberId, setFocusedMemberId] = useState(null);
+  const [focusedMemberId, setFocusedMemberId] = useState(() => {
+    const prefs = loadFromStorage(STORAGE_KEYS.DASHBOARD_FOCUS_MEMBER, {});
+    return readFocusedMemberPreference(prefs, activeGroup?.id);
+  });
   const [onlyAssignedOffers, setOnlyAssignedOffers] = useState(false);
   const [mobileLayout, setMobileLayout] = useState('cards'); // 'cards' | 'table'
   const isMobileViewport = useIsMobileViewport();
@@ -169,13 +178,31 @@ function DashboardView({
     [recordMembers, selectedDate, recordMatrix]
   );
 
-  // Clear stale focus when switching groups or dates
+  // Restore saved focus preference when switching active group
   useEffect(() => {
-    if (focusedMemberId && !recordMembers.some((m) => m.id === focusedMemberId)) {
-      setFocusedMemberId(null);
+    const prefs = loadFromStorage(STORAGE_KEYS.DASHBOARD_FOCUS_MEMBER, {});
+    const savedFocus = readFocusedMemberPreference(prefs, activeGroup?.id);
+    setFocusedMemberId(savedFocus);
+    if (!savedFocus) {
       setOnlyAssignedOffers(false);
     }
-  }, [activeGroup?.id, selectedDate, recordMembers, focusedMemberId]);
+  }, [activeGroup?.id]);
+
+  // Prune persisted focus only if that member was removed from the live group roster
+  useEffect(() => {
+    if (!focusedMemberId || !activeGroup?.id || members.length === 0) return;
+    const existsInLiveRoster = members.some((m) => m.id === focusedMemberId);
+    const existsInRecord = recordMembers.some((m) => m.id === focusedMemberId);
+    if (!existsInLiveRoster && !existsInRecord) {
+      setFocusedMemberId(null);
+      setOnlyAssignedOffers(false);
+      const prefs = loadFromStorage(STORAGE_KEYS.DASHBOARD_FOCUS_MEMBER, {});
+      saveToStorage(
+        STORAGE_KEYS.DASHBOARD_FOCUS_MEMBER,
+        writeFocusedMemberPreference(prefs, activeGroup.id, null)
+      );
+    }
+  }, [activeGroup?.id, members, recordMembers, focusedMemberId]);
 
   // Scroll focused member column horizontally inside the table container only (avoid vertical page jump)
   useEffect(() => {
@@ -205,22 +232,39 @@ function DashboardView({
     [recordMembers, focusedMemberId]
   );
 
-  const toggleFocusMember = useCallback((memberId) => {
-    startTransition(() => {
-      setFocusedMemberId((prev) => {
-        const next = prev === memberId ? null : memberId;
-        if (!next) setOnlyAssignedOffers(false);
-        return next;
+  const toggleFocusMember = useCallback(
+    (memberId) => {
+      startTransition(() => {
+        setFocusedMemberId((prev) => {
+          const next = prev === memberId ? null : memberId;
+          if (!next) setOnlyAssignedOffers(false);
+          if (activeGroup?.id) {
+            const prefs = loadFromStorage(STORAGE_KEYS.DASHBOARD_FOCUS_MEMBER, {});
+            saveToStorage(
+              STORAGE_KEYS.DASHBOARD_FOCUS_MEMBER,
+              writeFocusedMemberPreference(prefs, activeGroup.id, next)
+            );
+          }
+          return next;
+        });
       });
-    });
-  }, []);
+    },
+    [activeGroup?.id]
+  );
 
   const clearFocus = useCallback(() => {
     startTransition(() => {
       setFocusedMemberId(null);
       setOnlyAssignedOffers(false);
+      if (activeGroup?.id) {
+        const prefs = loadFromStorage(STORAGE_KEYS.DASHBOARD_FOCUS_MEMBER, {});
+        saveToStorage(
+          STORAGE_KEYS.DASHBOARD_FOCUS_MEMBER,
+          writeFocusedMemberPreference(prefs, activeGroup.id, null)
+        );
+      }
     });
-  }, []);
+  }, [activeGroup?.id]);
 
   const handleToggleOnlyAssigned = useCallback(() => {
     startTransition(() => setOnlyAssignedOffers((prev) => !prev));
