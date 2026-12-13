@@ -5,6 +5,7 @@ import {
   assertGroupOneLeaderSession,
   assertLeaderSessionForGroup,
   buildMergedGroupUpdatePayload,
+  isFirestorePermissionDeniedError,
   isValidFirestoreId,
   resolvePublicAppUrlForSync,
 } from './leaderHelpers.ts';
@@ -159,5 +160,21 @@ describe('leaderHelpers', () => {
 
     assert.deepEqual(updated[1].shiftSchedule['2026-12-05'], []);
     assert.deepEqual(updated[1].shifts, ['ca2']);
+  });
+
+  it('classifies Firestore permission-denied errors accurately for resilient cleanup', () => {
+    assert.equal(
+      isFirestorePermissionDeniedError({ code: 'permission-denied', message: 'Missing or insufficient permissions.' }),
+      true
+    );
+    assert.equal(
+      isFirestorePermissionDeniedError({ code: '7', message: '7 PERMISSION_DENIED: Missing or insufficient permissions.' }),
+      true
+    );
+    assert.equal(
+      isFirestorePermissionDeniedError({ code: 'unavailable', message: 'Backend timeout' }),
+      false
+    );
+    assert.equal(isFirestorePermissionDeniedError(null), false);
   });
 });

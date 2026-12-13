@@ -53,6 +53,7 @@ import {
   assertGroupOneLeaderSession,
   assertLeaderSessionForGroup,
   buildMergedGroupUpdatePayload,
+  isFirestorePermissionDeniedError,
   isValidFirestoreId,
   resolvePublicAppUrlForSync,
 } from './src/server/leaderHelpers.ts';
@@ -2666,6 +2667,10 @@ async function startServer(): Promise<void> {
       res.status(authCheck.status).json({ ok: false, error: authCheck.error });
       return;
     }
+    if (!isValidFirestoreId(targetGroupId)) {
+      res.status(400).json({ ok: false, error: 'Mã nhóm không hợp lệ.' });
+      return;
+    }
     if (targetGroupId === 'group-1') {
       res.status(400).json({ ok: false, error: 'Không thể xóa nhóm mặc định.' });
       return;
@@ -2676,26 +2681,58 @@ async function startServer(): Promise<void> {
     }
 
     try {
-      const [historySnap, auditSnap] = await Promise.all([
-        getDocs(query(collection(db, 'groups', targetGroupId, 'history'), where('groupId', '==', targetGroupId))),
-        getDocs(query(collection(db, 'groups', targetGroupId, 'auditLogs'), where('groupId', '==', targetGroupId))),
-      ]);
-      const subRefs = [...historySnap.docs.map((d) => d.ref), ...auditSnap.docs.map((d) => d.ref)];
       const BATCH_LIMIT = 400;
-      for (let i = 0; i < subRefs.length; i += BATCH_LIMIT) {
-        const subBatch = writeBatch(db);
-        for (const ref of subRefs.slice(i, i + BATCH_LIMIT)) {
-          subBatch.delete(ref);
+      const historySnap = await getDocs(
+        query(collection(db, 'groups', targetGroupId, 'history'), where('groupId', '==', targetGroupId))
+      );
+      const historyRefs = historySnap.docs.map((d) => d.ref);
+      for (let i = 0; i < historyRefs.length; i += BATCH_LIMIT) {
+        const histBatch = writeBatch(db);
+        for (const ref of historyRefs.slice(i, i + BATCH_LIMIT)) {
+          histBatch.delete(ref);
         }
-        await subBatch.commit();
+        await histBatch.commit();
       }
 
-      const finalBatch = writeBatch(db);
-      finalBatch.delete(doc(db, 'groups', targetGroupId));
-      finalBatch.delete(doc(db, 'groupCredentials', targetGroupId));
-      finalBatch.delete(doc(db, 'groupTelegramBots', targetGroupId));
-      finalBatch.delete(doc(db, 'groupSchedulerState', targetGroupId));
-      await finalBatch.commit();
+      try {
+        const auditSnap = await getDocs(
+          query(collection(db, 'groups', targetGroupId, 'auditLogs'), where('groupId', '==', targetGroupId))
+        );
+        const auditRefs = auditSnap.docs.map((d) => d.ref);
+        for (let i = 0; i < auditRefs.length; i += BATCH_LIMIT) {
+          const auditBatch = writeBatch(db);
+          for (const ref of auditRefs.slice(i, i + BATCH_LIMIT)) {
+            auditBatch.delete(ref);
+          }
+          await auditBatch.commit();
+        }
+      } catch (auditErr) {
+        if (!isFirestorePermissionDeniedError(auditErr)) {
+          throw auditErr;
+        }
+        console.warn('[API /api/leader/groups DELETE] Skipped restricted auditLogs cleanup for group:', targetGroupId);
+      }
+
+      try {
+        const finalBatch = writeBatch(db);
+        finalBatch.delete(doc(db, 'groups', targetGroupId));
+        finalBatch.delete(doc(db, 'groupCredentials', targetGroupId));
+        finalBatch.delete(doc(db, 'groupTelegramBots', targetGroupId));
+        finalBatch.delete(doc(db, 'groupSchedulerState', targetGroupId));
+        await finalBatch.commit();
+      } catch (batchErr) {
+        if (!isFirestorePermissionDeniedError(batchErr)) {
+          throw batchErr;
+        }
+        const coreBatch = writeBatch(db);
+        coreBatch.delete(doc(db, 'groups', targetGroupId));
+        coreBatch.delete(doc(db, 'groupCredentials', targetGroupId));
+        await coreBatch.commit();
+        await Promise.allSettled([
+          deleteDoc(doc(db, 'groupTelegramBots', targetGroupId)),
+          deleteDoc(doc(db, 'groupSchedulerState', targetGroupId)),
+        ]);
+      }
 
       clearSessionCookie(req, res);
       invalidateCredVersionCache(targetGroupId);
@@ -2903,6 +2940,10 @@ async function startServer(): Promise<void> {
         .sort((a, b) => b.timestampMs - a.timestampMs);
       res.json({ ok: true, logs });
     } catch (err) {
+      if (isFirestorePermissionDeniedError(err)) {
+        res.json({ ok: true, logs: [] });
+        return;
+      }
       console.error('[API /api/leader/audit-logs GET] Error:', err);
       res.status(500).json({ ok: false, error: 'Không thể tải nhật ký thao tác.' });
     }

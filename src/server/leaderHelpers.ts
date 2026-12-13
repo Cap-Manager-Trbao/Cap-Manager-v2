@@ -202,3 +202,14 @@ export function applyBatchShiftScheduleToMembers(
     };
   });
 }
+
+export function isFirestorePermissionDeniedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = String((err as { code?: unknown }).code || '').toLowerCase();
+  const message = String((err as { message?: unknown }).message || '').toLowerCase();
+  return (
+    code.includes('permission-denied') ||
+    message.includes('permission_denied') ||
+    message.includes('insufficient permissions')
+  );
+}

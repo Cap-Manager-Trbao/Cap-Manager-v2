@@ -3236,20 +3236,30 @@ export default function App() {
     messageApi.success('Đã tải file sao lưu JSON.');
   };
 
-  const handleRestoreBackupJson = async (backupGroupData) => {
+  const handleRestoreBackupJson = async (backupGroupData, restoreSelection = null) => {
     if (!requireLeaderPermission()) return false;
     await flushPendingCellEdits();
     const targetGroupId = activeGroup?.id;
+    const preserveLatestMembers = restoreSelection?.restoreMembers === false;
+    const preserveLatestCompletions = restoreSelection?.restoreDistributions === false;
+    const preserveLatestWorkspace =
+      preserveLatestMembers &&
+      restoreSelection?.restoreCampaigns === false &&
+      restoreSelection?.restoreDistributions === false;
     const synced = await updateActiveGroup(
-      (g) => buildRestoredGroupState(g, backupGroupData),
+      (g) => buildRestoredGroupState(g, backupGroupData, restoreSelection),
       '',
-      { preserveLatestCompletions: false }
+      {
+        preserveLatestMembers,
+        preserveLatestCompletions,
+        preserveLatestWorkspace,
+      }
     );
     if (!synced) return false;
     if (targetGroupId) {
       pruneGroupScopedCaches(targetGroupId);
     }
-    messageApi.success(`Đã khôi phục dữ liệu từ bản sao lưu JSON cho ${activeGroup.name}.`);
+    messageApi.success(`Đã khôi phục dữ liệu đã chọn từ bản sao lưu JSON cho ${activeGroup.name}.`);
     return true;
   };
 

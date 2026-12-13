@@ -57,7 +57,22 @@ function buildCandidateSummary(rawGroup, idx, exportedAt) {
     exportedAt: typeof exportedAt === 'string' ? exportedAt.trim() : '',
     membersCount: members.length,
     campaignsCount: campaigns.length,
+    foldersCount: customFolders.length,
     draftDaysCount: countDraftDays(dailyDrafts),
+    memberItems: members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      isLeader: Boolean(m.isLeader),
+      isNew: Boolean(m.isNew),
+      active: m.active !== false,
+    })),
+    campaignItems: campaigns.map((c) => ({
+      id: c.id,
+      code: c.code,
+      name: c.name,
+      pointsPerCap: c.pointsPerCap,
+      folderGroup: c.folderGroup || '',
+    })),
     groupData: {
       id: rawId || undefined,
       name,
@@ -187,33 +202,141 @@ export function parseBackupJsonContent(rawText, currentGroupId = '') {
   };
 }
 
+function filterDailyDraftsExcludedOffers(dailyDrafts, excludedCampaignIds, members) {
+  if (!isPlainObject(dailyDrafts) || excludedCampaignIds.size === 0) {
+    return sanitizeDailyDraftsMap(dailyDrafts, members);
+  }
+  const filteredRaw = {};
+  for (const [dateStr, entry] of Object.entries(dailyDrafts)) {
+    if (!isPlainObject(entry) || !Array.isArray(entry.campaigns)) continue;
+    filteredRaw[dateStr] = {
+      ...entry,
+      campaigns: entry.campaigns.filter((c) => !excludedCampaignIds.has(String(c?.id || ''))),
+    };
+  }
+  return sanitizeDailyDraftsMap(filteredRaw, members);
+}
+
 /**
  * Merge sanitized backup group fields into the target activeGroup while
  * strictly preserving group identity and Leader credentials.
+ * Supports selective section and item filtering via `restoreSelection`.
  *
  * @param {Record<string, any>} currentGroup
  * @param {Record<string, any>} backupGroupData
+ * @param {Record<string, any>} [restoreSelection]
  */
-export function buildRestoredGroupState(currentGroup, backupGroupData) {
+export function buildRestoredGroupState(currentGroup, backupGroupData, restoreSelection = null) {
   const targetId = sanitizeId(currentGroup?.id, 'group');
-  const members = sanitizeMembers(backupGroupData?.members);
-  const campaigns = sanitizeCampaigns(backupGroupData?.campaigns);
-  const customFolders = sanitizeCustomFolders(backupGroupData?.customFolders);
-  const matrix = sanitizeMatrix(backupGroupData?.matrix, campaigns, members);
-  const autoBackup = backupGroupData?.autoBackup
-    ? sanitizeMatrix(backupGroupData.autoBackup, campaigns, members)
-    : matrix;
-  const restoredSettings = sanitizeSettings(backupGroupData?.settings);
-  const preservedPublicUrl =
-    sanitizePublicAppUrl(currentGroup?.settings?.publicAppUrl) || DEFAULT_PUBLIC_APP_URL;
+  const sel = isPlainObject(restoreSelection) ? restoreSelection : {};
 
-  const settings =
-    targetId === 'group-1'
-      ? restoredSettings
-      : {
-          ...restoredSettings,
-          publicAppUrl: preservedPublicUrl,
-        };
+  const restoreMembers = sel.restoreMembers !== false;
+  const restoreCampaigns = sel.restoreCampaigns !== false;
+  const restoreDistributions = sel.restoreDistributions !== false;
+  const restoreSettings = sel.restoreSettings !== false;
+
+  const backupMembers = sanitizeMembers(backupGroupData?.members);
+  let members;
+  if (restoreMembers) {
+    if (Array.isArray(sel.selectedMemberIds)) {
+      const allowedMemIds = new Set(sel.selectedMemberIds.map((id) => String(id)));
+      members = backupMembers.filter((m) => allowedMemIds.has(m.id));
+    } else {
+      members = backupMembers;
+    }
+  } else {
+    members = sanitizeMembers(currentGroup?.members);
+  }
+  const effectiveMemberIds = new Set(members.map((m) => m.id));
+
+  const backupCampaigns = sanitizeCampaigns(backupGroupData?.campaigns);
+  const excludedBackupCampaignIds = new Set();
+  let campaigns;
+  let customFolders;
+  if (restoreCampaigns) {
+    const hasSubsetFilter = Array.isArray(sel.selectedCampaignIds);
+    if (hasSubsetFilter) {
+      const allowedCampIds = new Set(sel.selectedCampaignIds.map((id) => String(id)));
+      campaigns = backupCampaigns.filter((c) => {
+        const keep = allowedCampIds.has(c.id);
+        if (!keep) excludedBackupCampaignIds.add(c.id);
+        return keep;
+      });
+      const usedFolders = new Set(campaigns.map((c) => c.folderGroup).filter(Boolean));
+      customFolders = sanitizeCustomFolders(backupGroupData?.customFolders).filter((f) =>
+        usedFolders.has(f)
+      );
+    } else {
+      campaigns = backupCampaigns;
+      customFolders = sanitizeCustomFolders(backupGroupData?.customFolders);
+    }
+  } else {
+    campaigns = sanitizeCampaigns(currentGroup?.campaigns);
+    customFolders = sanitizeCustomFolders(currentGroup?.customFolders);
+  }
+
+  campaigns = campaigns.map((c) =>
+    c.eligibilityType === 'custom'
+      ? {
+          ...c,
+          eligibleMemberIds: (c.eligibleMemberIds || []).filter((id) =>
+            effectiveMemberIds.has(String(id))
+          ),
+        }
+      : c
+  );
+
+  const matrix = restoreDistributions
+    ? sanitizeMatrix(backupGroupData?.matrix, campaigns, members)
+    : sanitizeMatrix(currentGroup?.matrix, campaigns, members);
+
+  const autoBackup = restoreDistributions
+    ? backupGroupData?.autoBackup
+      ? sanitizeMatrix(backupGroupData.autoBackup, campaigns, members)
+      : matrix
+    : currentGroup?.autoBackup
+      ? sanitizeMatrix(currentGroup.autoBackup, campaigns, members)
+      : matrix;
+
+  const completions = restoreDistributions
+    ? sanitizeCompletions(backupGroupData?.completions)
+    : sanitizeCompletions(currentGroup?.completions);
+
+  const dailyDrafts = restoreDistributions
+    ? filterDailyDraftsExcludedOffers(backupGroupData?.dailyDrafts, excludedBackupCampaignIds, members)
+    : sanitizeDailyDraftsMap(currentGroup?.dailyDrafts, members);
+
+  const sourceId = backupGroupData?.id ? sanitizeId(backupGroupData.id, '') : '';
+  const isCrossGroupRestore = Boolean(sourceId && sourceId !== targetId);
+  const currentSettings = sanitizeSettings(currentGroup?.settings);
+  const backupSettings = sanitizeSettings(backupGroupData?.settings);
+  const restoreTelegramConfig =
+    !isCrossGroupRestore &&
+    (restoreSelection === null ? true : sel.restoreTelegramConfig === true);
+
+  const mergedBaseSettings = restoreSettings ? backupSettings : currentSettings;
+  const preservedPublicUrl =
+    sanitizePublicAppUrl(currentSettings.publicAppUrl) || DEFAULT_PUBLIC_APP_URL;
+
+  const settings = {
+    ...mergedBaseSettings,
+    publicAppUrl:
+      targetId === 'group-1' && restoreSettings
+        ? mergedBaseSettings.publicAppUrl
+        : preservedPublicUrl,
+    telegramEnabled: restoreTelegramConfig
+      ? backupSettings.telegramEnabled
+      : currentSettings.telegramEnabled,
+    telegramChatId: restoreTelegramConfig
+      ? backupSettings.telegramChatId
+      : currentSettings.telegramChatId,
+    telegramDeadlineReminderTime: restoreTelegramConfig
+      ? backupSettings.telegramDeadlineReminderTime
+      : currentSettings.telegramDeadlineReminderTime,
+    telegramDailySummaryTime: restoreTelegramConfig
+      ? backupSettings.telegramDailySummaryTime
+      : currentSettings.telegramDailySummaryTime,
+  };
 
   return {
     ...currentGroup,
@@ -224,7 +347,7 @@ export function buildRestoredGroupState(currentGroup, backupGroupData) {
     matrix,
     autoBackup,
     settings,
-    completions: sanitizeCompletions(backupGroupData?.completions),
-    dailyDrafts: sanitizeDailyDraftsMap(backupGroupData?.dailyDrafts, members),
+    completions,
+    dailyDrafts,
   };
 }
