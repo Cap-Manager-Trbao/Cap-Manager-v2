@@ -106,7 +106,7 @@ export function buildDistributionWorkbook({ matrix, campaigns, members, dateLabe
     'Name',
     'Giờ mở',
     'Giờ cap chung',
-    'cap của nhóm',
+    'Cap của nhóm',
     'Point/cap',
     ...members.map((m) => m.name),
     'Ghi chú',
@@ -357,7 +357,7 @@ export function parseCampaignsFromExcelBuffer(arrayBuffer) {
       ).trim();
       const capHour = String(r['Giờ cap chung'] ?? r['Giờ CAP chung'] ?? r['Gio CAP chung'] ?? r['Giờ cap'] ?? r['Giờ CAP'] ?? r['capHour'] ?? '10h').trim();
       const rawOpenHour = String(r['Giờ mở offer'] ?? r['Giờ mở'] ?? r['Gio mo offer'] ?? r['Gio mo'] ?? r['openHour'] ?? '').trim();
-      const rawCap = r['Số cap'] ?? r['Số CAP'] ?? r['So CAP'] ?? r['cap'] ?? r['CAP'] ?? r['cap của nhóm'] ?? r['CAP của nhóm'] ?? r['totalCap'];
+      const rawCap = r['Số cap'] ?? r['Số CAP'] ?? r['So CAP'] ?? r['cap'] ?? r['CAP'] ?? r['Cap của nhóm'] ?? r['cap của nhóm'] ?? r['CAP của nhóm'] ?? r['totalCap'];
       const rawPts = r['Point/cap'] ?? r['Point/CAP'] ?? r['Điểm/cap'] ?? r['Điểm/CAP'] ?? r['Diem/CAP'] ?? r['Điểm'] ?? r['pointsPerCap'];
       const rawTimeWindow = String(r['Thời gian'] ?? r['Thoi gian'] ?? r['timeWindow'] ?? '').trim();
       const condition = String(r['Điều kiện tham gia'] ?? r['Điều kiện'] ?? r['condition'] ?? 'Tất cả thành viên').trim();

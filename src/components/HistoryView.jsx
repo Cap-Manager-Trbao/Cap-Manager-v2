@@ -207,7 +207,7 @@ function HistoryView({
         width: 170,
         render: (_, rec) => (
           <span className="font-tabular text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
-            cap: {rec.stats?.capSpread ?? 0} · {rec.stats?.pointSpread ?? 0} point
+            Cap: {rec.stats?.capSpread ?? 0} · {rec.stats?.pointSpread ?? 0} point
           </span>
         ),
       },

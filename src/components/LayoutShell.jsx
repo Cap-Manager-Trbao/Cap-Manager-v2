@@ -125,7 +125,7 @@ function LayoutShell({
   const renderSidebarContent = (isMobile = false) => (
     <div className="flex flex-col h-full">
       {/* Group Selector */}
-      <div className="px-3.5 pt-4 pb-3 border-b border-slate-800/80">
+      <div className="relative z-20 px-3.5 pt-4 pb-3 border-b border-slate-800/80">
         <label htmlFor={isMobile ? 'group-select-mobile' : 'group-select-desktop'} className="block text-[11px] font-medium text-slate-400 mb-1.5">
           Nhóm đang xem
         </label>
@@ -136,6 +136,8 @@ function LayoutShell({
             onSelectGroup(val);
             if (isMobile) setMobileMenuOpen(false);
           }}
+          getPopupContainer={(trigger) => trigger.parentElement}
+          popupMatchSelectWidth={true}
           className="w-full"
           size="middle"
           options={groupOptions}

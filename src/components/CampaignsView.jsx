@@ -1600,7 +1600,7 @@ function CampaignsView({
                                         {offer.code}
                                       </span>
                                       <span className="text-[11px] text-slate-500 dark:text-slate-400 font-tabular truncate">
-                                        · Mở: {openHour} · cap: {offer.capHour || '-'}
+                                        · Mở: {openHour} · Cap: {offer.capHour || '-'}
                                       </span>
                                     </div>
                                     <div className="flex items-center gap-1.5 shrink-0">
@@ -1754,7 +1754,7 @@ function CampaignsView({
                             {offer.code}
                           </span>
                           <span className="text-[11px] text-slate-500 dark:text-slate-400 font-tabular truncate">
-                            · Mở: {openHour} · cap: {offer.capHour || '-'}
+                            · Mở: {openHour} · Cap: {offer.capHour || '-'}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">

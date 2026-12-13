@@ -1323,8 +1323,8 @@ function SettingsView({
                 onChange={(val) => onUpdateSettings((prev) => ({ ...prev, capBalanceLevel: val }))}
                 className="w-full sm:w-32"
                 options={[
-                  { value: 'high', label: 'cap: Cao' },
-                  { value: 'medium', label: 'cap: Vừa' },
+                  { value: 'high', label: 'Cap: Cao' },
+                  { value: 'medium', label: 'Cap: Vừa' },
                 ]}
               />
               <SafeSelect

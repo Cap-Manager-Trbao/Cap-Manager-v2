@@ -202,7 +202,7 @@ const DistributionGridCell = memo(function DistributionGridCell({
         min={0}
         max={999}
         value={cellVal}
-        ariaLabel={`cap của ${memberName} cho offer ${offerCode}`}
+        ariaLabel={`Cap của ${memberName} cho offer ${offerCode}`}
         decrementAriaLabel={`Giảm 1 cap của ${memberName} cho offer ${offerCode}`}
         incrementAriaLabel={`Tăng 1 cap của ${memberName} cho offer ${offerCode}`}
         onCommit={handleCommit}
@@ -1632,7 +1632,7 @@ function DistributionView({
                               {offer.code}
                             </span>
                             <span className="text-[11px] font-tabular text-slate-500 dark:text-slate-400">
-                              Mở: {openHour} · cap: {offer.capHour || '-'} · {offer.pointsPerCap} pt
+                              Mở: {openHour} · Cap: {offer.capHour || '-'} · {offer.pointsPerCap} pt
                             </span>
                           </div>
                           <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5 line-clamp-1">
@@ -1705,7 +1705,7 @@ function DistributionView({
                                         min={0}
                                         max={999}
                                         value={cellVal}
-                                        ariaLabel={`cap của ${mem.name} cho offer ${offer.code}`}
+                                        ariaLabel={`Cap của ${mem.name} cho offer ${offer.code}`}
                                         decrementAriaLabel={`Giảm cap ${mem.name}`}
                                         incrementAriaLabel={`Tăng cap ${mem.name}`}
                                         onCommit={(nextVal) => onCellChange(offer.id, mem.id, nextVal)}
@@ -1837,7 +1837,7 @@ function DistributionView({
                                         min={0}
                                         max={999}
                                         value={cellVal}
-                                        ariaLabel={`cap của ${mem.name} cho offer ${offer.code}`}
+                                        ariaLabel={`Cap của ${mem.name} cho offer ${offer.code}`}
                                         decrementAriaLabel={`Giảm cap ${offer.code}`}
                                         incrementAriaLabel={`Tăng cap ${offer.code}`}
                                         onCommit={(nextVal) => onCellChange(offer.id, mem.id, nextVal)}

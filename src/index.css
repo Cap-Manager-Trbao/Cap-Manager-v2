@@ -216,6 +216,19 @@ html body .ant-select-dropdown.ant-slide-down-enter {
   transform: translate3d(0, -4px, 0);
 }
 
+.cap-select-dropdown-appear.cap-select-dropdown-appear-prepare,
+.cap-select-dropdown-enter.cap-select-dropdown-enter-prepare,
+html body .ant-picker-dropdown.ant-slide-up-appear-prepare,
+html body .ant-picker-dropdown.ant-slide-up-enter-prepare,
+html body .ant-picker-dropdown.ant-slide-down-appear-prepare,
+html body .ant-picker-dropdown.ant-slide-down-enter-prepare,
+html body .ant-select-dropdown.ant-slide-up-appear-prepare,
+html body .ant-select-dropdown.ant-slide-up-enter-prepare,
+html body .ant-select-dropdown.ant-slide-down-appear-prepare,
+html body .ant-select-dropdown.ant-slide-down-enter-prepare {
+  transform: none !important;
+}
+
 .cap-select-dropdown-appear.cap-select-dropdown-appear-active,
 .cap-select-dropdown-enter.cap-select-dropdown-enter-active,
 html body .ant-picker-dropdown.ant-slide-up-appear.ant-slide-up-appear-active,
