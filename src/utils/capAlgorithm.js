@@ -273,6 +273,31 @@ export function detectMissingShiftSchedules(members, distributionDate = null) {
   };
 }
 
+function getMemberEffectiveShiftsResolved(member, baseDate, nextDate) {
+  return {
+    todayShifts: getMemberShiftsOnDate(member, baseDate),
+    nextDayShifts: getMemberShiftsOnDate(member, nextDate),
+  };
+}
+
+function isMemberAvailableResolved(member, baseDate, nextDate) {
+  if (!member || member.active === false) return false;
+  const todayShifts = getMemberShiftsOnDate(member, baseDate);
+  if (todayShifts.includes('ca2') || todayShifts.includes('ca3')) return true;
+  const nextDayShifts = getMemberShiftsOnDate(member, nextDate);
+  return nextDayShifts.includes('ca1');
+}
+
+function isMemberShiftEligibleByFlags(todayShifts, nextDayShifts, category) {
+  if (category === 'evening_20h_cap23h' || category === 'all_day_cap23h') {
+    return todayShifts.includes('ca3') || todayShifts.includes('ca2');
+  }
+  if (category === 'evening_20h_other') {
+    return todayShifts.includes('ca3') || nextDayShifts.includes('ca1');
+  }
+  return true;
+}
+
 /**
  * Get effective shifts relevant for distributing CAP on `distributionDate`:
  * - `todayShifts`: shifts on `distributionDate`
@@ -281,14 +306,12 @@ export function detectMissingShiftSchedules(members, distributionDate = null) {
 export function getMemberEffectiveShiftsForDay(member, distributionDate) {
   const baseDate = distributionDate || getTodayDateString();
   const nextDate = addDaysToIso(baseDate, 1);
-  return {
-    todayShifts: getMemberShiftsOnDate(member, baseDate),
-    nextDayShifts: getMemberShiftsOnDate(member, nextDate),
-  };
+  return getMemberEffectiveShiftsResolved(member, baseDate, nextDate);
 }
 
 export function isMemberCa3Worker(member, distributionDate = null) {
-  const { todayShifts } = getMemberEffectiveShiftsForDay(member, distributionDate);
+  const baseDate = distributionDate || getTodayDateString();
+  const todayShifts = getMemberShiftsOnDate(member, baseDate);
   return todayShifts.includes('ca3');
 }
 
@@ -473,12 +496,9 @@ export function getShiftAffinity(campaignOrHour, shiftsInput) {
  */
 export function isMemberAvailableForCapCycle(member, distributionDate = null) {
   if (!member || member.active === false) return false;
-  const { todayShifts, nextDayShifts } = getMemberEffectiveShiftsForDay(member, distributionDate);
-  return (
-    todayShifts.includes('ca2') ||
-    todayShifts.includes('ca3') ||
-    nextDayShifts.includes('ca1')
-  );
+  const baseDate = distributionDate || getTodayDateString();
+  const nextDate = addDaysToIso(baseDate, 1);
+  return isMemberAvailableResolved(member, baseDate, nextDate);
 }
 
 /**
@@ -493,19 +513,20 @@ export function sortMembersWorkingFirst(members = [], distributionDate = null, m
     return Array.isArray(members) ? [...members] : [];
   }
 
-  const memberHasMatrixCap = (memberId) => {
-    if (!matrix || typeof matrix !== 'object') return false;
+  const baseDate = distributionDate || getTodayDateString();
+  const nextDate = addDaysToIso(baseDate, 1);
+
+  const memberIdsWithCap = new Set();
+  if (matrix && typeof matrix === 'object') {
     for (const offerCells of Object.values(matrix)) {
-      if (
-        offerCells &&
-        typeof offerCells === 'object' &&
-        Number(offerCells[memberId] ?? 0) > 0
-      ) {
-        return true;
+      if (!offerCells || typeof offerCells !== 'object') continue;
+      for (const [memId, val] of Object.entries(offerCells)) {
+        if (Number(val ?? 0) > 0) {
+          memberIdsWithCap.add(memId);
+        }
       }
     }
-    return false;
-  };
+  }
 
   const working = [];
   const restingWithCap = [];
@@ -516,12 +537,12 @@ export function sortMembersWorkingFirst(members = [], distributionDate = null, m
   for (const mem of members) {
     if (!mem) continue;
     const isActive = mem.active !== false;
-    const isAvailable = isActive && isMemberAvailableForCapCycle(mem, distributionDate);
+    const isAvailable = isActive && isMemberAvailableResolved(mem, baseDate, nextDate);
     if (isAvailable) {
       working.push(mem);
       continue;
     }
-    const hasCap = memberHasMatrixCap(mem.id);
+    const hasCap = memberIdsWithCap.has(mem.id);
     if (isActive) {
       if (hasCap) restingWithCap.push(mem);
       else restingZero.push(mem);
@@ -543,7 +564,9 @@ export function getEligibleMembersForCampaign(
   distributionDate = null,
   options = {}
 ) {
-  const activeMembers = members.filter((m) => isMemberAvailableForCapCycle(m, distributionDate));
+  const baseDate = distributionDate || getTodayDateString();
+  const nextDate = addDaysToIso(baseDate, 1);
+  const activeMembers = members.filter((m) => isMemberAvailableResolved(m, baseDate, nextDate));
   const type = campaign.eligibilityType || 'all';
 
   let eligible = activeMembers;
@@ -556,9 +579,11 @@ export function getEligibleMembersForCampaign(
 
   const useShiftMatching = options?.useShiftMatching !== false;
   if (useShiftMatching && isOfferShiftRestricted(campaign)) {
-    const shiftEligible = eligible.filter((m) =>
-      isMemberEligibleForOfferByShift(m, campaign, distributionDate)
-    );
+    const category = getOfferRuleCategory(campaign);
+    const shiftEligible = eligible.filter((m) => {
+      const { todayShifts, nextDayShifts } = getMemberEffectiveShiftsResolved(m, baseDate, nextDate);
+      return isMemberShiftEligibleByFlags(todayShifts, nextDayShifts, category);
+    });
     if (shiftEligible.length > 0) {
       return shiftEligible;
     }
@@ -585,34 +610,70 @@ export function detectDistributionShiftConflicts(
   }
 
   const targetDate = distributionDate || getTodayDateString();
-  const participating = members.filter((m) => isMemberAvailableForCapCycle(m, targetDate));
+  const nextDate = addDaysToIso(targetDate, 1);
+
+  const shiftsByMemId = new Map();
+  const availableMemIdSet = new Set();
+  const participating = [];
 
   for (const mem of members) {
+    if (!mem) continue;
+    const shifts = getMemberEffectiveShiftsResolved(mem, targetDate, nextDate);
+    shiftsByMemId.set(mem.id, shifts);
+    const isAvail =
+      mem.active !== false &&
+      (shifts.todayShifts.includes('ca2') ||
+        shifts.todayShifts.includes('ca3') ||
+        shifts.nextDayShifts.includes('ca1'));
+    if (isAvail) {
+      availableMemIdSet.add(mem.id);
+      participating.push(mem);
+    }
+  }
+
+  for (const mem of members) {
+    if (!mem || availableMemIdSet.has(mem.id)) continue;
     let memCap = 0;
     for (const camp of campaigns) {
       memCap += Number(matrix?.[camp.id]?.[mem.id] || 0);
     }
-    if (memCap > 0 && !isMemberAvailableForCapCycle(mem, targetDate)) {
+    if (memCap > 0) {
       unavailableWithCap.push({ memberId: mem.id, name: mem.name, cap: memCap });
     }
   }
 
   if (useShiftMatching) {
     for (const camp of campaigns) {
-      if (!isOfferShiftRestricted(camp)) continue;
-      const baseEligible = getEligibleMembersForCampaign(camp, participating, targetDate, {
-        useShiftMatching: false,
+      const category = getOfferRuleCategory(camp);
+      if (category === 'all_day_morning') continue;
+
+      const type = camp.eligibilityType || 'all';
+      let baseEligible = participating;
+      if (type === 'exclude_new') {
+        baseEligible = participating.filter((m) => !m.isNew);
+      } else if (
+        type === 'custom' &&
+        Array.isArray(camp.eligibleMemberIds) &&
+        camp.eligibleMemberIds.length > 0
+      ) {
+        const allowed = new Set(camp.eligibleMemberIds);
+        baseEligible = participating.filter((m) => allowed.has(m.id));
+      }
+
+      const anyShiftEligible = baseEligible.some((m) => {
+        const s = shiftsByMemId.get(m.id);
+        return s ? isMemberShiftEligibleByFlags(s.todayShifts, s.nextDayShifts, category) : false;
       });
-      const anyShiftEligible = baseEligible.some((m) =>
-        isMemberEligibleForOfferByShift(m, camp, targetDate)
-      );
       if (!anyShiftEligible) continue;
 
-      const category = getOfferRuleCategory(camp);
+      const campRow = matrix?.[camp.id];
+      if (!campRow) continue;
+
       for (const mem of participating) {
-        if (isMemberEligibleForOfferByShift(mem, camp, targetDate)) continue;
+        const s = shiftsByMemId.get(mem.id);
+        if (s && isMemberShiftEligibleByFlags(s.todayShifts, s.nextDayShifts, category)) continue;
         if (isCellLocked(lockedCells, camp.id, mem.id)) continue;
-        const qty = Number(matrix?.[camp.id]?.[mem.id] || 0);
+        const qty = Number(campRow[mem.id] || 0);
         if (qty > 0) {
           nonCa3OnEvening.push({
             memberId: mem.id,
@@ -668,18 +729,16 @@ export function canDividePointsEqually(
   }
 
   if (useShiftMatching && distributionDate) {
-    const tiers = new Set(
-      participatingMembers.map((m) => getMemberShiftTierInfo(m, distributionDate, campaigns).tier)
+    const tierInfos = participatingMembers.map((m) =>
+      getMemberShiftTierInfo(m, distributionDate, campaigns)
     );
+    const tiers = new Set(tierInfos.map((info) => info.tier));
     if (tiers.size > 1) {
       return false;
     }
     if (tiers.has('single_cycle')) {
       const sigs = new Set(
-        participatingMembers.map((m) => {
-          const info = getMemberShiftTierInfo(m, distributionDate, campaigns);
-          return `${info.twoDayTotalShifts}:${info.workableCategoriesCount}`;
-        })
+        tierInfos.map((info) => `${info.twoDayTotalShifts}:${info.workableCategoriesCount}`)
       );
       if (sigs.size > 1) return false;
     }
@@ -828,11 +887,16 @@ export function normalizeMatrix(matrix, campaigns, members) {
 export function computeDistributionStats(matrix, campaigns, members, distributionDate = null) {
   const safeMatrix = normalizeMatrix(matrix, campaigns, members);
   const targetDate = distributionDate || getTodayDateString();
+  const nextDate = addDaysToIso(targetDate, 1);
 
   const memberTotals = {};
   for (const mem of members) {
-    const effective = getMemberEffectiveShiftsForDay(mem, targetDate);
-    const availableForCap = isMemberAvailableForCapCycle(mem, targetDate);
+    const effective = getMemberEffectiveShiftsResolved(mem, targetDate, nextDate);
+    const availableForCap =
+      mem.active !== false &&
+      (effective.todayShifts.includes('ca2') ||
+        effective.todayShifts.includes('ca3') ||
+        effective.nextDayShifts.includes('ca1'));
     memberTotals[mem.id] = {
       memberId: mem.id,
       memberCode: mem.memberCode || '',
@@ -2470,6 +2534,13 @@ export function autoDistributeCaps(
 
   // Clamp any shift-restricted eligibility group whose combined raw target exceeds 94% of its workable offers
   if (safeConfig.useShiftMatching) {
+    const eligibleIdSetByCampaign = {};
+    for (const camp of campaigns) {
+      eligibleIdSetByCampaign[camp.id] = new Set(
+        (eligibleByCampaignId[camp.id] || []).map((e) => e.id)
+      );
+    }
+
     const profileGroups = new Map();
     for (const mem of participatingMembers) {
       let workableCap = 0;
@@ -2479,7 +2550,7 @@ export function autoDistributeCaps(
       for (const camp of campaigns) {
         const cCap = Math.max(0, Math.round(Number(camp.totalCap) || 0));
         if (cCap <= 0) continue;
-        const canWork = eligibleByCampaignId[camp.id]?.some((e) => e.id === mem.id);
+        const canWork = eligibleIdSetByCampaign[camp.id]?.has(mem.id);
         sigParts.push(canWork ? '1' : '0');
         if (canWork) {
           workableCap += cCap;
@@ -2630,3 +2701,128 @@ export function autoDistributeCaps(
     alternatives: candidates.slice(0, 3),
   };
 }
+
+/**
+ * Transfer all CAP of `fromMemberId` to `toMemberId` ('transfer'),
+ * or swap all CAP between `fromMemberId` and `toMemberId` ('swap') across `campaigns`.
+ */
+export function transferOrSwapMemberCaps(
+  matrix,
+  campaigns,
+  fromMemberId,
+  toMemberId,
+  mode = 'transfer',
+  lockedCells = null
+) {
+  const safeMode = mode === 'swap' ? 'swap' : 'transfer';
+  if (!fromMemberId || !toMemberId || fromMemberId === toMemberId) {
+    return { ok: false, error: 'Vui lòng chọn 2 thành viên khác nhau.' };
+  }
+  const offerList = Array.isArray(campaigns) ? campaigns : [];
+  if (offerList.length === 0) {
+    return { ok: false, error: 'Chưa có offer nào trong bảng chia cap.' };
+  }
+
+  const nextMatrix = {};
+  if (matrix && typeof matrix === 'object') {
+    for (const key of Object.keys(matrix)) {
+      nextMatrix[key] = matrix[key] && typeof matrix[key] === 'object' ? { ...matrix[key] } : {};
+    }
+  }
+
+  const hasLocks = Boolean(lockedCells && typeof lockedCells === 'object');
+  const nextLockedCells = hasLocks ? {} : null;
+  if (hasLocks) {
+    for (const key of Object.keys(lockedCells)) {
+      if (lockedCells[key] && typeof lockedCells[key] === 'object') {
+        nextLockedCells[key] = { ...lockedCells[key] };
+      }
+    }
+  }
+
+  let fromBeforeCap = 0;
+  let fromBeforePoints = 0;
+  let toBeforeCap = 0;
+  let toBeforePoints = 0;
+  let affectedOffersCount = 0;
+
+  for (const camp of offerList) {
+    if (!camp?.id) continue;
+    const pts = Number(camp.pointsPerCap) || 0;
+    const row = nextMatrix[camp.id] ? { ...nextMatrix[camp.id] } : {};
+    const fromVal = Math.max(0, Math.floor(Number(row[fromMemberId]) || 0));
+    const toVal = Math.max(0, Math.floor(Number(row[toMemberId]) || 0));
+
+    fromBeforeCap += fromVal;
+    fromBeforePoints += fromVal * pts;
+    toBeforeCap += toVal;
+    toBeforePoints += toVal * pts;
+
+    if (safeMode === 'swap') {
+      if (fromVal !== toVal) affectedOffersCount++;
+      row[fromMemberId] = toVal;
+      row[toMemberId] = fromVal;
+      if (hasLocks) {
+        const lockRow = nextLockedCells[camp.id] ? { ...nextLockedCells[camp.id] } : {};
+        const fromLocked = Boolean(lockRow[fromMemberId]);
+        const toLocked = Boolean(lockRow[toMemberId]);
+        if (toLocked) lockRow[fromMemberId] = true;
+        else delete lockRow[fromMemberId];
+        if (fromLocked) lockRow[toMemberId] = true;
+        else delete lockRow[toMemberId];
+        if (Object.keys(lockRow).length > 0) nextLockedCells[camp.id] = lockRow;
+        else delete nextLockedCells[camp.id];
+      }
+    } else {
+      if (fromVal > 0) affectedOffersCount++;
+      row[toMemberId] = toVal + fromVal;
+      row[fromMemberId] = 0;
+      if (hasLocks) {
+        const lockRow = nextLockedCells[camp.id] ? { ...nextLockedCells[camp.id] } : {};
+        const fromLocked = Boolean(lockRow[fromMemberId]);
+        delete lockRow[fromMemberId];
+        if (fromLocked && fromVal > 0) {
+          lockRow[toMemberId] = true;
+        }
+        if (Object.keys(lockRow).length > 0) nextLockedCells[camp.id] = lockRow;
+        else delete nextLockedCells[camp.id];
+      }
+    }
+
+    nextMatrix[camp.id] = row;
+  }
+
+  if (safeMode === 'transfer' && fromBeforeCap === 0) {
+    return { ok: false, error: 'Thành viên nguồn hiện đang có 0 cap nên chưa thể chuyển.' };
+  }
+  if (safeMode === 'swap' && fromBeforeCap === 0 && toBeforeCap === 0) {
+    return { ok: false, error: 'Cả hai thành viên đều đang có 0 cap.' };
+  }
+  if (safeMode === 'swap' && affectedOffersCount === 0) {
+    return { ok: false, error: 'Hai thành viên đang có số cap giống hệt nhau trên mọi offer.' };
+  }
+
+  const fromAfterCap = safeMode === 'swap' ? toBeforeCap : 0;
+  const fromAfterPoints = safeMode === 'swap' ? toBeforePoints : 0;
+  const toAfterCap = safeMode === 'swap' ? fromBeforeCap : toBeforeCap + fromBeforeCap;
+  const toAfterPoints = safeMode === 'swap' ? fromBeforePoints : toBeforePoints + fromBeforePoints;
+
+  return {
+    ok: true,
+    mode: safeMode,
+    matrix: nextMatrix,
+    lockedCells: nextLockedCells,
+    affectedOffersCount,
+    movedCap: fromBeforeCap,
+    movedPoints: fromBeforePoints,
+    fromBeforeCap,
+    fromBeforePoints,
+    fromAfterCap,
+    fromAfterPoints,
+    toBeforeCap,
+    toBeforePoints,
+    toAfterCap,
+    toAfterPoints,
+  };
+}
+

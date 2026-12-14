@@ -50,13 +50,19 @@ export function getAuthRequestHeaders(extra = {}) {
 
 const buildHeaders = getAuthRequestHeaders;
 
-async function fetchWithColdStartRetry(url, options = {}, maxRetries = 2) {
+async function fetchWithColdStartRetry(url, options = {}, maxRetries = 2, timeoutMs = 0) {
   let lastError = null;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller =
+      timeoutMs > 0 && typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
     try {
-      const res = await fetch(url, options);
+      const res = await fetch(
+        url,
+        controller ? { ...options, signal: controller.signal } : options
+      );
       if (attempt < maxRetries && (res.status === 502 || res.status === 503 || res.status === 504)) {
-        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
         continue;
       }
       return res;
@@ -65,7 +71,9 @@ async function fetchWithColdStartRetry(url, options = {}, maxRetries = 2) {
       if (attempt >= maxRetries) {
         throw err;
       }
-      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
   throw lastError || new Error('Network error');
@@ -323,12 +331,17 @@ export async function sendTelegramPhoto(
       ...(meta?.distributionDate ? { distributionDate: meta.distributionDate } : {}),
       ...(meta?.matrixHash ? { matrixHash: meta.matrixHash } : {}),
     };
-    const res = await fetchWithColdStartRetry('/api/telegram/send-photo', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: buildHeaders(),
-      body: JSON.stringify(payload),
-    });
+    const res = await fetchWithColdStartRetry(
+      '/api/telegram/send-photo',
+      {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: buildHeaders(),
+        body: JSON.stringify(payload),
+      },
+      1,
+      32_000
+    );
     const data = await res.json().catch(() => ({}));
     const fallbackHttpError =
       res.status === 413

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildMultipartFormDataBuffer,
   classifyTelegramPhotoFailure,
   parseTelegramImagePayload,
 } from './telegramPhotoHelpers.ts';
@@ -60,5 +61,31 @@ test('classifyTelegramPhotoFailure identifies Send Media restrictions, sendDocum
   assert.equal(floodErr.fatalPermissionOrRecipient, false);
 
   const clampedFlood = classifyTelegramPhotoFailure(429, 'Too Many Requests: retry after 30', 30);
-  assert.equal(clampedFlood.retryAfterMs, 4000);
+  assert.equal(clampedFlood.retryAfterMs, 8000);
+});
+
+test('buildMultipartFormDataBuffer formats boundary, UTF-8 fields, and binary image bytes accurately', () => {
+  const pngPayload = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff]);
+  const { body, contentType } = buildMultipartFormDataBuffer(
+    [
+      { name: 'chat_id', value: '-10012345' },
+      { name: 'caption', value: 'Bảng chia cap Nhóm 1' },
+      { name: 'parse_mode', value: 'HTML' },
+    ],
+    {
+      name: 'photo',
+      filename: 'bang-chia-cap.png',
+      contentType: 'image/png',
+      data: pngPayload,
+    },
+    '----TestBoundary123'
+  );
+
+  assert.equal(contentType, 'multipart/form-data; boundary=----TestBoundary123');
+  const textView = body.toString('utf8');
+  assert.ok(textView.includes('name="chat_id"\r\n\r\n-10012345\r\n'));
+  assert.ok(textView.includes('name="caption"\r\n\r\nBảng chia cap Nhóm 1\r\n'));
+  assert.ok(textView.includes('name="photo"; filename="bang-chia-cap.png"\r\nContent-Type: image/png\r\n\r\n'));
+  assert.ok(body.includes(pngPayload));
+  assert.ok(textView.endsWith('\r\n------TestBoundary123--\r\n'));
 });

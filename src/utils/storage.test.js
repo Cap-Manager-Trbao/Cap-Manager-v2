@@ -80,3 +80,17 @@ test('setVietnamServerTimeOffsetMs syncs and resets server clock offset cleanly'
     setVietnamServerTimeOffsetMs(0);
   }
 });
+
+test('addDaysToIso cache and second-level clock formatting stay accurate across cache eviction and sub-second ticks', () => {
+  for (let i = 0; i < 600; i++) {
+    const nextDay = addDaysToIso('2026-01-01', i);
+    assert.match(nextDay, /^\d{4}-\d{2}-\d{2}$/);
+  }
+  assert.equal(addDaysToIso('2026-01-01', 365), '2027-01-01');
+  assert.equal(addDaysToIso('2026-12-31', 1), '2027-01-01');
+
+  const t1 = formatVietnamRealtimeClock(new Date('2026-12-02T17:05:09.100Z'));
+  const t2 = formatVietnamRealtimeClock(new Date('2026-12-02T17:05:09.900Z'));
+  assert.deepEqual(t1, t2);
+});
+

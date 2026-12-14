@@ -72,6 +72,14 @@ function HistoryView({
     return filteredHistory.slice(start, start + pageSize);
   }, [filteredHistory, currentPage, pageSize]);
 
+  const workingCountByRecordId = useMemo(() => {
+    const map = new Map();
+    for (const rec of filteredHistory) {
+      map.set(rec.id, countWorkingMembersForRecord(rec));
+    }
+    return map;
+  }, [filteredHistory]);
+
   const inspectStats = useMemo(() => {
     if (!inspectRecord) return null;
     return computeDistributionStats(
@@ -159,7 +167,8 @@ function HistoryView({
         align: 'right',
         width: 92,
         render: (_, rec) => {
-          const { workingCount, totalMembersCount } = countWorkingMembersForRecord(rec);
+          const { workingCount, totalMembersCount } =
+            workingCountByRecordId.get(rec.id) || { workingCount: 0, totalMembersCount: 0 };
           return (
             <span className="font-tabular whitespace-nowrap text-slate-900 dark:text-slate-100">
               <strong className="font-semibold">{workingCount}</strong>
@@ -254,7 +263,7 @@ function HistoryView({
         ),
       },
     ],
-    [canEdit, onDeleteHistory, handleExportRecord]
+    [canEdit, onDeleteHistory, handleExportRecord, workingCountByRecordId]
   );
 
   const inspectTableColumns = useMemo(() => {
@@ -376,7 +385,8 @@ function HistoryView({
                   const formattedDate = formatIsoToDdMmYyyy(rec.date);
                   const savedTime = formatVietnamTimeHHMM(rec.savedAt);
                   const totalPts = (rec.stats?.assignedTotalPoints || 0).toLocaleString('vi-VN');
-                  const { workingCount, totalMembersCount } = countWorkingMembersForRecord(rec);
+                  const { workingCount, totalMembersCount } =
+                    workingCountByRecordId.get(rec.id) || { workingCount: 0, totalMembersCount: 0 };
                   return (
                     <div key={rec.id} className="py-3.5 first:pt-0 last:pb-0 flex flex-col gap-2.5">
                       <div className="flex items-start justify-between gap-2">

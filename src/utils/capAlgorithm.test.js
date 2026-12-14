@@ -22,6 +22,7 @@ import {
   getShiftAffinity,
   sortMembersWorkingFirst,
   sortOffersByPointsDesc,
+  transferOrSwapMemberCaps,
 } from './capAlgorithm.js';
 import { addDaysToIso, getTodayDateString } from './storage.js';
 import { buildDistributionWorkbook } from './excelService.js';
@@ -1084,6 +1085,56 @@ test('sortMembersWorkingFirst keeps working members in order and moves resting/i
   );
 });
 
+test('transferOrSwapMemberCaps supports transferring all cap A -> B and swapping columns A <-> B cleanly', () => {
+  const campaigns = [
+    { id: 'c1', code: '101', name: 'Offer A', totalCap: 5, pointsPerCap: 40 },
+    { id: 'c2', code: '102', name: 'Offer B', totalCap: 6, pointsPerCap: 25 },
+  ];
+  const matrix = {
+    c1: { m1: 2, m2: 1, m3: 2 },
+    c2: { m1: 3, m2: 0, m3: 3 },
+  };
+  const lockedCells = {
+    c1: { m1: true },
+    c2: { m2: true },
+  };
 
+  // Mode 1: Transfer all from m1 -> m2
+  const transferRes = transferOrSwapMemberCaps(matrix, campaigns, 'm1', 'm2', 'transfer', lockedCells);
+  assert.equal(transferRes.ok, true);
+  assert.equal(transferRes.movedCap, 5);
+  assert.equal(transferRes.movedPoints, 2 * 40 + 3 * 25);
+  assert.equal(transferRes.fromAfterCap, 0);
+  assert.equal(transferRes.toAfterCap, 6);
+  assert.deepEqual(transferRes.matrix.c1, { m1: 0, m2: 3, m3: 2 });
+  assert.deepEqual(transferRes.matrix.c2, { m1: 0, m2: 3, m3: 3 });
+  // Lock on c1.m1 moved to c1.m2; original matrix untouched
+  assert.equal(transferRes.lockedCells.c1.m1, undefined);
+  assert.equal(transferRes.lockedCells.c1.m2, true);
+  assert.equal(matrix.c1.m1, 2);
 
+  // Mode 2: Swap all between m1 <-> m2
+  const swapRes = transferOrSwapMemberCaps(matrix, campaigns, 'm1', 'm2', 'swap', lockedCells);
+  assert.equal(swapRes.ok, true);
+  assert.deepEqual(swapRes.matrix.c1, { m1: 1, m2: 2, m3: 2 });
+  assert.deepEqual(swapRes.matrix.c2, { m1: 0, m2: 3, m3: 3 });
+  assert.equal(swapRes.fromAfterCap, 1);
+  assert.equal(swapRes.toAfterCap, 5);
+  assert.equal(swapRes.lockedCells.c1.m2, true);
+  assert.equal(swapRes.lockedCells.c1.m1, undefined);
+  assert.equal(swapRes.lockedCells.c2.m1, true);
+  assert.equal(swapRes.lockedCells.c2.m2, undefined);
 
+  // Validation guards
+  const sameMember = transferOrSwapMemberCaps(matrix, campaigns, 'm1', 'm1', 'transfer');
+  assert.equal(sameMember.ok, false);
+
+  const emptySource = transferOrSwapMemberCaps(
+    { c1: { m1: 0, m2: 2 }, c2: { m1: 0, m2: 1 } },
+    campaigns,
+    'm1',
+    'm2',
+    'transfer'
+  );
+  assert.equal(emptySource.ok, false);
+});

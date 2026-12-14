@@ -134,15 +134,22 @@ const VN_REALTIME_CLOCK_FORMATTER = new Intl.DateTimeFormat('en-US', {
   hourCycle: 'h23',
 });
 
+let cachedIsoPartsSecond = -1;
+let cachedIsoPartsValue = null;
+
 export function getVietnamIsoDateParts(now = getVietnamNowDate()) {
   const safeDate =
     now instanceof Date && !Number.isNaN(now.getTime()) ? now : getVietnamNowDate();
+  const epochSec = Math.floor(safeDate.getTime() / 1000);
+  if (epochSec === cachedIsoPartsSecond && cachedIsoPartsValue) {
+    return cachedIsoPartsValue;
+  }
   const parts = VN_ISO_PARTS_FORMATTER.formatToParts(safeDate);
   const map = {};
   for (const p of parts) {
     if (p.type !== 'literal') map[p.type] = p.value;
   }
-  return {
+  const result = {
     year: Number(map.year) || 2026,
     month: Number(map.month) || 1,
     day: Number(map.day) || 1,
@@ -153,22 +160,40 @@ export function getVietnamIsoDateParts(now = getVietnamNowDate()) {
     minute: String(map.minute || '00').padStart(2, '0'),
     second: String(map.second || '00').padStart(2, '0'),
   };
+  cachedIsoPartsSecond = epochSec;
+  cachedIsoPartsValue = result;
+  return result;
 }
 
 export function getTodayDateString(now = null) {
   return getVietnamIsoDateParts(now || getVietnamNowDate()).dateStr;
 }
 
+const ADD_DAYS_CACHE = new Map();
+const MAX_ADD_DAYS_CACHE = 512;
+
 export function addDaysToIso(dateStr, offsetDays) {
-  const base =
-    typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())
-      ? dateStr.trim()
-      : getTodayDateString();
+  const rawTrimmed = typeof dateStr === 'string' ? dateStr.trim() : '';
+  const hasExplicitIso = /^\d{4}-\d{2}-\d{2}$/.test(rawTrimmed);
+  const base = hasExplicitIso ? rawTrimmed : getTodayDateString();
+  const numericOffset = Number(offsetDays || 0);
+  const cacheKey = hasExplicitIso && Number.isInteger(numericOffset) ? `${base}:${numericOffset}` : '';
+  if (cacheKey) {
+    const cached = ADD_DAYS_CACHE.get(cacheKey);
+    if (cached !== undefined) return cached;
+  }
   const [y, m, d] = base.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + Number(offsetDays || 0)));
-  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(
+  const dt = new Date(Date.UTC(y, m - 1, d + numericOffset));
+  const result = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(
     dt.getUTCDate()
   ).padStart(2, '0')}`;
+  if (cacheKey) {
+    if (ADD_DAYS_CACHE.size >= MAX_ADD_DAYS_CACHE) {
+      ADD_DAYS_CACHE.clear();
+    }
+    ADD_DAYS_CACHE.set(cacheKey, result);
+  }
+  return result;
 }
 
 export function getDateRange(startDateStr, count = 7) {
@@ -242,9 +267,16 @@ const REALTIME_WEEKDAY_VI = {
   Sat: 'Thứ 7',
 };
 
+let cachedRealtimeClockSecond = -1;
+let cachedRealtimeClockValue = null;
+
 export function formatVietnamRealtimeClock(now = null) {
   const safeDate =
     now instanceof Date && !Number.isNaN(now.getTime()) ? now : getVietnamNowDate();
+  const epochSec = Math.floor(safeDate.getTime() / 1000);
+  if (epochSec === cachedRealtimeClockSecond && cachedRealtimeClockValue) {
+    return cachedRealtimeClockValue;
+  }
   const parts = VN_REALTIME_CLOCK_FORMATTER.formatToParts(safeDate);
 
   const map = {};
@@ -262,7 +294,7 @@ export function formatVietnamRealtimeClock(now = null) {
   const timeStr = `${hh}:${mm}:${ss}`;
   const shortDate = `${day}/${month}`;
   const dateStr = `${day}/${month}/${year}`;
-  return {
+  const result = {
     timeStr,
     shortDate,
     dateStr,
@@ -270,5 +302,8 @@ export function formatVietnamRealtimeClock(now = null) {
     fullDateLabel: weekday ? `${weekday}, ${dateStr}` : dateStr,
     isoDateTime: `${year}-${month}-${day}T${timeStr}+07:00`,
   };
+  cachedRealtimeClockSecond = epochSec;
+  cachedRealtimeClockValue = result;
+  return result;
 }
 

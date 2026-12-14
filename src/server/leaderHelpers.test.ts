@@ -5,6 +5,7 @@ import {
   assertGroupOneLeaderSession,
   assertLeaderSessionForGroup,
   buildMergedGroupUpdatePayload,
+  detectGroupTelegramSettingsDiff,
   isFirestorePermissionDeniedError,
   isValidFirestoreId,
   resolvePublicAppUrlForSync,
@@ -177,4 +178,55 @@ describe('leaderHelpers', () => {
     );
     assert.equal(isFirestorePermissionDeniedError(null), false);
   });
+
+  it('detectGroupTelegramSettingsDiff skips cache invalidation on matrix-only edits and flags telegram edits', () => {
+    const base = {
+      name: 'Nhóm 1',
+      visibility: 'shared',
+      matrix: { c1: { m1: 2 } },
+      settings: {
+        telegramEnabled: true,
+        telegramChatId: '-100999',
+        telegramDeadlineReminderEnabled: true,
+        telegramDeadlineReminderTime: '17:00',
+        telegramDailySummaryEnabled: true,
+        telegramDailySummaryTime: '22:00',
+        publicAppUrl: 'https://example.onrender.com',
+        telegramTemplates: { capPublish: 'Hello' },
+      },
+    };
+
+    assert.deepEqual(
+      detectGroupTelegramSettingsDiff(base, {
+        ...base,
+        matrix: { c1: { m1: 5 } },
+      }),
+      { telegramChatOrNameChanged: false, telegramSettingsChanged: false }
+    );
+
+    assert.deepEqual(
+      detectGroupTelegramSettingsDiff(base, {
+        ...base,
+        settings: { ...base.settings, telegramDailySummaryTime: '22:30' },
+      }),
+      { telegramChatOrNameChanged: false, telegramSettingsChanged: true }
+    );
+
+    assert.deepEqual(
+      detectGroupTelegramSettingsDiff(base, {
+        ...base,
+        settings: { ...base.settings, telegramChatId: '-100111' },
+      }),
+      { telegramChatOrNameChanged: true, telegramSettingsChanged: true }
+    );
+
+    assert.deepEqual(
+      detectGroupTelegramSettingsDiff(base, {
+        ...base,
+        name: 'Nhóm 1 Plus',
+      }),
+      { telegramChatOrNameChanged: true, telegramSettingsChanged: true }
+    );
+  });
 });
+

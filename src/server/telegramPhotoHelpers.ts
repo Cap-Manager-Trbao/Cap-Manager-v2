@@ -86,7 +86,7 @@ export function classifyTelegramPhotoFailure(
   const retryNum = Number(retryAfterSec);
   const retryAfterMs =
     status === 429 && Number.isFinite(retryNum) && retryNum > 0
-      ? Math.min(4_000, Math.ceil(retryNum * 1_000))
+      ? Math.min(8_000, Math.ceil(retryNum * 1_000))
       : 0;
 
   if (/CHAT_SEND_MEDIA_FORBIDDEN|not enough rights to send photos|need administrator rights.*send media/i.test(desc)) {
@@ -127,5 +127,54 @@ export function classifyTelegramPhotoFailure(
     shouldFallbackToDocument,
     retryAfterMs,
     friendlyError: desc || `Telegram API trả về lỗi HTTP ${status}.`,
+  };
+}
+
+export interface MultipartTextField {
+  name: string;
+  value: string;
+}
+
+export interface MultipartFileField {
+  name: string;
+  filename: string;
+  contentType: string;
+  data: Buffer;
+}
+
+export function buildMultipartFormDataBuffer(
+  fields: MultipartTextField[],
+  fileField: MultipartFileField,
+  boundary = `----CapManagerBoundary${Date.now().toString(16)}${Math.random().toString(16).slice(2, 10)}`
+): { body: Buffer; contentType: string } {
+  const safeBoundary = String(boundary).replace(/[\r\n"']/g, '') || '----CapManagerBoundary';
+  const parts: Buffer[] = [];
+
+  for (const field of fields) {
+    const safeName = String(field.name || '').replace(/[\r\n"]/g, '');
+    if (!safeName) continue;
+    parts.push(
+      Buffer.from(
+        `--${safeBoundary}\r\nContent-Disposition: form-data; name="${safeName}"\r\n\r\n${String(field.value ?? '')}\r\n`,
+        'utf8'
+      )
+    );
+  }
+
+  const safeFileField = String(fileField.name || 'photo').replace(/[\r\n"]/g, '');
+  const safeFilename = String(fileField.filename || 'image.png').replace(/[\r\n"]/g, '');
+  const safeMime = String(fileField.contentType || 'application/octet-stream').replace(/[\r\n]/g, '');
+  parts.push(
+    Buffer.from(
+      `--${safeBoundary}\r\nContent-Disposition: form-data; name="${safeFileField}"; filename="${safeFilename}"\r\nContent-Type: ${safeMime}\r\n\r\n`,
+      'utf8'
+    )
+  );
+  parts.push(fileField.data);
+  parts.push(Buffer.from(`\r\n--${safeBoundary}--\r\n`, 'utf8'));
+
+  return {
+    body: Buffer.concat(parts),
+    contentType: `multipart/form-data; boundary=${safeBoundary}`,
   };
 }

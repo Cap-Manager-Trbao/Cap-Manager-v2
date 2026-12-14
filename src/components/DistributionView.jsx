@@ -32,6 +32,7 @@ import {
   ChevronDown,
   ChevronUp,
   Undo2,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
 import { useIsMobileViewport } from '../hooks/useViewport.ts';
@@ -47,6 +48,7 @@ import {
   isMemberEligibleForOfferByShift,
   sortMembersWorkingFirst,
   sortOffersByPointsDesc,
+  transferOrSwapMemberCaps,
 } from '../utils/capAlgorithm.js';
 import {
   getSavedDistributionForDate,
@@ -283,8 +285,10 @@ const DistributionMemberPointsCell = memo(function DistributionMemberPointsCell(
   return <>{(totalPoints || 0).toLocaleString('vi-VN')} point</>;
 });
 
-const SaveHistoryModal = memo(function SaveHistoryModal({
-  open,
+const isClosedModalPropsEqual = (prev, next) =>
+  !prev.open && !next.open && prev.onClose === next.onClose;
+
+const SaveHistoryModalBody = function SaveHistoryModalBody({
   onClose,
   targetDate,
   history,
@@ -295,18 +299,18 @@ const SaveHistoryModal = memo(function SaveHistoryModal({
   matrix,
   campaigns,
   onSaveHistory,
+  savingHistory,
+  setSavingHistory,
 }) {
   const [saveDate, setSaveDate] = useState(targetDate);
   const [saveNote, setSaveNote] = useState('');
-  const [savingHistory, setSavingHistory] = useState(false);
-  const [sendTelegramOnSave, setSendTelegramOnSave] = useState(true);
+  const [sendTelegramOnSave, setSendTelegramOnSave] = useState(Boolean(settings?.telegramEnabled));
 
   useEffect(() => {
-    if (!open) return;
     setSaveDate(targetDate);
     setSaveNote('');
     setSendTelegramOnSave(Boolean(settings?.telegramEnabled));
-  }, [open, targetDate, settings?.telegramEnabled]);
+  }, [targetDate, settings?.telegramEnabled]);
 
   const existingSameDay = useMemo(
     () => history.find((h) => h.date === saveDate) || null,
@@ -339,134 +343,132 @@ const SaveHistoryModal = memo(function SaveHistoryModal({
   };
 
   return (
+    <div className="flex flex-col gap-4 py-2">
+      <div>
+        <label htmlFor="history-save-date" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
+          Ngày thực hiện
+        </label>
+        <DatePicker
+          id="history-save-date"
+          allowClear={false}
+          format="DD/MM/YYYY"
+          transitionName="cap-select-dropdown"
+          value={dayjs(saveDate || targetDate, 'YYYY-MM-DD')}
+          onChange={(val) => val && setSaveDate(val.format('YYYY-MM-DD'))}
+          className="w-full font-tabular"
+        />
+      </div>
+
+      {existingSameDay && (
+        <Alert
+          type="warning"
+          showIcon
+          title={`Đã có bản lưu lịch sử cho ngày ${formatIsoToDdMmYyyy(saveDate)}`}
+          description={
+            <span className="text-xs">
+              Bản trước đó lưu lúc{' '}
+              <strong className="font-tabular">
+                {formatVietnamTimeHHMM(existingSameDay.savedAt)}
+              </strong>{' '}
+              ({existingSameDay.stats?.assignedTotalCap ?? 0} cap
+              {existingSameDay.note ? ` · "${existingSameDay.note}"` : ''}). Bạn có thể ghi đè bản cũ để tránh trùng hoặc lưu thêm bản mới.
+            </span>
+          }
+        />
+      )}
+
+      <div>
+        <label htmlFor="history-save-note" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
+          Ghi chú (không bắt buộc)
+        </label>
+        <Input
+          id="history-save-note"
+          placeholder="Ví dụ: Chia ca tối ngày 20/11"
+          value={saveNote}
+          onChange={(e) => setSaveNote(e.target.value)}
+        />
+      </div>
+      <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 font-tabular">
+        Tổng offer: {sortedOffersCount} · Tổng cap: {stats.assignedTotalCap}/{stats.expectedTotalCap} · Tổng điểm: {stats.assignedTotalPoints.toLocaleString('vi-VN')} point
+      </div>
+      {settings?.telegramEnabled && (
+        <div className="p-3 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60">
+          <Checkbox
+            checked={sendTelegramOnSave}
+            onChange={(e) => setSendTelegramOnSave(e.target.checked)}
+          >
+            <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
+              Gửi ảnh bảng chia cap về Group Telegram
+            </span>
+          </Checkbox>
+          <div className="text-xs text-slate-500 dark:text-slate-400 pl-6 mt-1">
+            {!telegramConfigured
+              ? 'Nhóm chưa cấu hình đủ Bot/Chat ID trong Cài đặt.'
+              : existingSameDay
+              ? 'Sẽ gửi kèm ảnh bảng mới cùng thông báo Cập nhật cap vào Group Telegram.'
+              : 'Sẽ gửi kèm ảnh bảng chia cap mới vào Group Telegram.'}
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+        <Button disabled={savingHistory} onClick={onClose}>
+          Hủy
+        </Button>
+        {existingSameDay ? (
+          <>
+            <Button disabled={savingHistory} onClick={() => handleConfirmSave(null)}>
+              Lưu thêm bản mới
+            </Button>
+            <Button
+              type="primary"
+              loading={savingHistory}
+              onClick={() => handleConfirmSave(existingSameDay.id)}
+            >
+              Ghi đè bản ngày này
+            </Button>
+          </>
+        ) : (
+          <Button
+            type="primary"
+            loading={savingHistory}
+            onClick={() => handleConfirmSave(null)}
+          >
+            Lưu kết quả
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const SaveHistoryModal = memo(function SaveHistoryModal(props) {
+  const [savingHistory, setSavingHistory] = useState(false);
+
+  return (
     <Modal
       title="Lưu kết quả chia cap vào lịch sử"
-      open={open}
+      open={props.open}
       centered
       destroyOnHidden
       styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
       onCancel={() => {
-        if (!savingHistory) onClose();
+        if (!savingHistory) props.onClose();
       }}
-      footer={
-        existingSameDay
-          ? [
-              <Button
-                key="cancel"
-                disabled={savingHistory}
-                onClick={onClose}
-              >
-                Hủy
-              </Button>,
-              <Button
-                key="new"
-                disabled={savingHistory}
-                onClick={() => handleConfirmSave(null)}
-              >
-                Lưu thêm bản mới
-              </Button>,
-              <Button
-                key="overwrite"
-                type="primary"
-                loading={savingHistory}
-                onClick={() => handleConfirmSave(existingSameDay.id)}
-              >
-                Ghi đè bản ngày này
-              </Button>,
-            ]
-          : [
-              <Button
-                key="cancel"
-                disabled={savingHistory}
-                onClick={onClose}
-              >
-                Hủy
-              </Button>,
-              <Button
-                key="save"
-                type="primary"
-                loading={savingHistory}
-                onClick={() => handleConfirmSave(null)}
-              >
-                Lưu kết quả
-              </Button>,
-            ]
-      }
+      footer={null}
     >
-      <div className="flex flex-col gap-4 py-2">
-        <div>
-          <label htmlFor="history-save-date" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
-            Ngày thực hiện
-          </label>
-          <DatePicker
-            id="history-save-date"
-            allowClear={false}
-            format="DD/MM/YYYY"
-            transitionName="cap-select-dropdown"
-            value={dayjs(saveDate || targetDate, 'YYYY-MM-DD')}
-            onChange={(val) => val && setSaveDate(val.format('YYYY-MM-DD'))}
-            className="w-full font-tabular"
-          />
-        </div>
-
-        {existingSameDay && (
-          <Alert
-            type="warning"
-            showIcon
-            title={`Đã có bản lưu lịch sử cho ngày ${formatIsoToDdMmYyyy(saveDate)}`}
-            description={
-              <span className="text-xs">
-                Bản trước đó lưu lúc{' '}
-                <strong className="font-tabular">
-                  {formatVietnamTimeHHMM(existingSameDay.savedAt)}
-                </strong>{' '}
-                ({existingSameDay.stats?.assignedTotalCap ?? 0} cap
-                {existingSameDay.note ? ` · "${existingSameDay.note}"` : ''}). Bạn có thể ghi đè bản cũ để tránh trùng hoặc lưu thêm bản mới.
-              </span>
-            }
-          />
-        )}
-
-        <div>
-          <label htmlFor="history-save-note" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
-            Ghi chú (không bắt buộc)
-          </label>
-          <Input
-            id="history-save-note"
-            placeholder="Ví dụ: Chia ca tối ngày 20/11"
-            value={saveNote}
-            onChange={(e) => setSaveNote(e.target.value)}
-          />
-        </div>
-        <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 font-tabular">
-          Tổng offer: {sortedOffersCount} · Tổng cap: {stats.assignedTotalCap}/{stats.expectedTotalCap} · Tổng điểm: {stats.assignedTotalPoints.toLocaleString('vi-VN')} point
-        </div>
-        {settings?.telegramEnabled && (
-          <div className="p-3 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60">
-            <Checkbox
-              checked={sendTelegramOnSave}
-              onChange={(e) => setSendTelegramOnSave(e.target.checked)}
-            >
-              <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                Gửi ảnh bảng chia cap về Group Telegram
-              </span>
-            </Checkbox>
-            <div className="text-xs text-slate-500 dark:text-slate-400 pl-6 mt-1">
-              {!telegramConfigured
-                ? 'Nhóm chưa cấu hình đủ Bot/Chat ID trong Cài đặt.'
-                : existingSameDay
-                ? 'Sẽ gửi kèm ảnh bảng mới cùng thông báo Cập nhật cap vào Group Telegram.'
-                : 'Sẽ gửi kèm ảnh bảng chia cap mới vào Group Telegram.'}
-            </div>
-          </div>
-        )}
-      </div>
+      {props.open ? (
+        <SaveHistoryModalBody
+          {...props}
+          savingHistory={savingHistory}
+          setSavingHistory={setSavingHistory}
+        />
+      ) : null}
     </Modal>
   );
-});
+}, isClosedModalPropsEqual);
 
-const DailyOfferPickerModal = memo(function DailyOfferPickerModal({
-  open,
+const DailyOfferPickerModalBody = function DailyOfferPickerModalBody({
   onClose,
   targetDate,
   targetDateDisplay,
@@ -477,18 +479,21 @@ const DailyOfferPickerModal = memo(function DailyOfferPickerModal({
   members,
   validationByCampId,
   onApplyDailyOffers,
+  dailyOfferSaving,
+  setDailyOfferSaving,
 }) {
-  const [dailyOfferItems, setDailyOfferItems] = useState([]);
+  const [dailyOfferItems, setDailyOfferItems] = useState(() => {
+    const catalog = masterCampaigns.length > 0 ? masterCampaigns : campaigns;
+    return buildQuickDailyOfferList(catalog, campaigns);
+  });
   const [dailyOfferSearch, setDailyOfferSearch] = useState('');
-  const [dailyOfferSaving, setDailyOfferSaving] = useState(false);
   const deferredSearch = useDeferredValue(dailyOfferSearch);
 
   useEffect(() => {
-    if (!open) return;
     const catalog = masterCampaigns.length > 0 ? masterCampaigns : campaigns;
     setDailyOfferItems(buildQuickDailyOfferList(catalog, campaigns));
     setDailyOfferSearch('');
-  }, [open, masterCampaigns, campaigns]);
+  }, [masterCampaigns, campaigns]);
 
   const filteredDailyOfferItems = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
@@ -672,116 +677,350 @@ const DailyOfferPickerModal = memo(function DailyOfferPickerModal({
   );
 
   return (
-    <Modal
-      title={`Chọn nhanh offer cho ngày ${targetDateDisplay}`}
-      open={open}
-      centered
-      destroyOnHidden
-      styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
-      onCancel={() => {
-        if (!dailyOfferSaving) onClose();
-      }}
-      width="min(860px, 96vw)"
-      footer={[
-        <Button key="cancel" disabled={dailyOfferSaving} onClick={onClose}>
+    <div className="flex flex-col gap-3 pt-1">
+      <p className="text-xs text-slate-600 dark:text-slate-300 m-0">
+        Tick chọn các offer chạy trong ngày <strong>{targetDateDisplay}</strong> và chỉnh nhanh{' '}
+        <strong>Số cap</strong>. Các offer được chọn sẽ tự động{' '}
+        <strong>bật hiện và đồng bộ Số cap sang Quản lý offer</strong> (không ảnh hưởng các ngày đã lưu khác).
+      </p>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Input
+          value={dailyOfferSearch}
+          onChange={(e) => setDailyOfferSearch(e.target.value)}
+          placeholder="Tìm theo mã ID hoặc tên offer..."
+          prefix={<Search className="w-3.5 h-3.5 text-slate-400" />}
+          allowClear
+          className="w-full sm:flex-1 sm:min-w-[220px]"
+        />
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            size="small"
+            onClick={() =>
+              setDailyOfferItems((prev) => prev.map((it) => ({ ...it, checked: true })))
+            }
+          >
+            Chọn tất cả
+          </Button>
+          <Button
+            size="small"
+            onClick={() =>
+              setDailyOfferItems((prev) => prev.map((it) => ({ ...it, checked: false })))
+            }
+          >
+            Bỏ chọn hết
+          </Button>
+          <Button
+            size="small"
+            icon={<RefreshCw className="w-3 h-3" />}
+            onClick={() => {
+              const catalogMap = new Map(
+                (masterCampaigns || []).map((c) => [c.id, c])
+              );
+              setDailyOfferItems((prev) =>
+                prev.map((it) => {
+                  const cat = catalogMap.get(it.id);
+                  if (!cat) return { ...it, checked: false };
+                  return {
+                    ...it,
+                    checked: !cat.hidden,
+                    totalCap: Number(cat.totalCap) || 0,
+                  };
+                })
+              );
+            }}
+          >
+            Lấy theo Kho đang bật
+          </Button>
+        </div>
+      </div>
+
+      <Table
+        dataSource={filteredDailyOfferItems}
+        rowKey="id"
+        tableLayout="fixed"
+        pagination={false}
+        size="small"
+        bordered
+        scroll={{ y: 360, x: 640 }}
+        locale={{ emptyText: 'Không tìm thấy offer phù hợp.' }}
+        columns={modalColumns}
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 font-tabular">
+        <span>
+          Đã chọn <strong>{dailyOfferSummary.selectedCount}</strong> / {dailyOfferItems.length}{' '}
+          offer cho ngày {todayLabel}
+        </span>
+        <span>
+          Tổng mục tiêu: <strong>{dailyOfferSummary.totalCap} cap</strong> ·{' '}
+          <strong className="text-[#2563EB] dark:text-blue-400">
+            {dailyOfferSummary.totalPoints.toLocaleString('vi-VN')} point
+          </strong>
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+        <Button disabled={dailyOfferSaving} onClick={onClose}>
           Hủy
-        </Button>,
+        </Button>
         <Button
-          key="apply"
           type="primary"
           loading={dailyOfferSaving}
           onClick={handleApplyDailyOfferModal}
         >
           Áp dụng cho ngày {targetDateDisplay}
-        </Button>,
-      ]}
-    >
-      <div className="flex flex-col gap-3 pt-1">
-        <p className="text-xs text-slate-600 dark:text-slate-300 m-0">
-          Tick chọn các offer chạy trong ngày <strong>{targetDateDisplay}</strong> và chỉnh nhanh{' '}
-          <strong>Số cap</strong>. Các offer được chọn sẽ tự động{' '}
-          <strong>bật hiện và đồng bộ Số cap sang Quản lý offer</strong> (không ảnh hưởng các ngày đã lưu khác).
-        </p>
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Input
-            value={dailyOfferSearch}
-            onChange={(e) => setDailyOfferSearch(e.target.value)}
-            placeholder="Tìm theo mã ID hoặc tên offer..."
-            prefix={<Search className="w-3.5 h-3.5 text-slate-400" />}
-            allowClear
-            className="w-full sm:flex-1 sm:min-w-[220px]"
-          />
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              size="small"
-              onClick={() =>
-                setDailyOfferItems((prev) => prev.map((it) => ({ ...it, checked: true })))
-              }
-            >
-              Chọn tất cả
-            </Button>
-            <Button
-              size="small"
-              onClick={() =>
-                setDailyOfferItems((prev) => prev.map((it) => ({ ...it, checked: false })))
-              }
-            >
-              Bỏ chọn hết
-            </Button>
-            <Button
-              size="small"
-              icon={<RefreshCw className="w-3 h-3" />}
-              onClick={() => {
-                const catalogMap = new Map(
-                  (masterCampaigns || []).map((c) => [c.id, c])
-                );
-                setDailyOfferItems((prev) =>
-                  prev.map((it) => {
-                    const cat = catalogMap.get(it.id);
-                    if (!cat) return { ...it, checked: false };
-                    return {
-                      ...it,
-                      checked: !cat.hidden,
-                      totalCap: Number(cat.totalCap) || 0,
-                    };
-                  })
-                );
-              }}
-            >
-              Lấy theo Kho đang bật
-            </Button>
-          </div>
-        </div>
-
-        <Table
-          dataSource={filteredDailyOfferItems}
-          rowKey="id"
-          tableLayout="fixed"
-          pagination={false}
-          size="small"
-          bordered
-          scroll={{ y: 360, x: 640 }}
-          locale={{ emptyText: 'Không tìm thấy offer phù hợp.' }}
-          columns={modalColumns}
-        />
-
-        <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 font-tabular">
-          <span>
-            Đã chọn <strong>{dailyOfferSummary.selectedCount}</strong> / {dailyOfferItems.length}{' '}
-            offer cho ngày {todayLabel}
-          </span>
-          <span>
-            Tổng mục tiêu: <strong>{dailyOfferSummary.totalCap} cap</strong> ·{' '}
-            <strong className="text-[#2563EB] dark:text-blue-400">
-              {dailyOfferSummary.totalPoints.toLocaleString('vi-VN')} point
-            </strong>
-          </span>
-        </div>
+        </Button>
       </div>
+    </div>
+  );
+};
+
+const DailyOfferPickerModal = memo(function DailyOfferPickerModal(props) {
+  const [dailyOfferSaving, setDailyOfferSaving] = useState(false);
+
+  return (
+    <Modal
+      title={`Chọn nhanh offer cho ngày ${props.targetDateDisplay}`}
+      open={props.open}
+      centered
+      destroyOnHidden
+      styles={{ body: { maxHeight: '76vh', overflowY: 'auto', paddingRight: 6 } }}
+      onCancel={() => {
+        if (!dailyOfferSaving) props.onClose();
+      }}
+      width="min(860px, 96vw)"
+      footer={null}
+    >
+      {props.open ? (
+        <DailyOfferPickerModalBody
+          {...props}
+          dailyOfferSaving={dailyOfferSaving}
+          setDailyOfferSaving={setDailyOfferSaving}
+        />
+      ) : null}
     </Modal>
   );
-});
+}, isClosedModalPropsEqual);
+
+const MemberCapTransferModalBody = function MemberCapTransferModalBody({
+  onClose,
+  orderedMembers,
+  campaigns,
+  matrix,
+  stats,
+  todayLabel,
+  memberShiftMap,
+  onConfirm,
+  submitting,
+  setSubmitting,
+}) {
+  const [firstMemberId, setFirstMemberId] = useState(null);
+  const [secondMemberId, setSecondMemberId] = useState(null);
+
+  const memberById = useMemo(
+    () => new Map((orderedMembers || []).map((m) => [m.id, m])),
+    [orderedMembers]
+  );
+
+  useEffect(() => {
+    const list = orderedMembers || [];
+    const defaultFirst =
+      list.find((m) => (stats?.memberTotalsMap?.[m.id]?.totalCap || 0) > 0)?.id ||
+      list[0]?.id ||
+      null;
+    const zeroCapWorking = list.find((m) => {
+      if (m.id === defaultFirst || m.active === false) return false;
+      const cap = stats?.memberTotalsMap?.[m.id]?.totalCap || 0;
+      const avail = memberShiftMap?.get(m.id)?.isAvailableForCycle;
+      return cap === 0 && avail;
+    });
+    const defaultSecond =
+      zeroCapWorking?.id ||
+      list.find((m) => m.id !== defaultFirst && m.active !== false)?.id ||
+      list.find((m) => m.id !== defaultFirst)?.id ||
+      null;
+    setFirstMemberId(defaultFirst);
+    setSecondMemberId(defaultSecond);
+  }, [orderedMembers, stats, memberShiftMap]);
+
+  const memberOptions = useMemo(
+    () =>
+      (orderedMembers || []).map((mem) => {
+        const tot = stats?.memberTotalsMap?.[mem.id] || { totalCap: 0, totalPoints: 0 };
+        return {
+          value: mem.id,
+          label: `${mem.name} (${tot.totalCap} cap · ${tot.totalPoints.toLocaleString('vi-VN')} pt)`,
+        };
+      }),
+    [orderedMembers, stats]
+  );
+
+  const secondOptions = useMemo(
+    () => memberOptions.filter((opt) => opt.value !== firstMemberId),
+    [memberOptions, firstMemberId]
+  );
+
+  const preview = useMemo(
+    () => transferOrSwapMemberCaps(matrix, campaigns, firstMemberId, secondMemberId, 'swap'),
+    [matrix, campaigns, firstMemberId, secondMemberId]
+  );
+
+  const offCycleNote = useMemo(() => {
+    if (!preview.ok || !firstMemberId || !secondMemberId) return '';
+    const notes = [];
+    for (const [id, afterCap] of [
+      [firstMemberId, preview.fromAfterCap],
+      [secondMemberId, preview.toAfterCap],
+    ]) {
+      if (afterCap <= 0) continue;
+      const mem = memberById.get(id);
+      if (!mem) continue;
+      const shiftMeta = memberShiftMap?.get(id);
+      if (mem.active === false) {
+        notes.push(`${mem.name} đang ngưng hoạt động`);
+      } else if (shiftMeta && !shiftMeta.isAvailableForCycle) {
+        notes.push(`${mem.name} đang nghỉ chu kỳ ${todayLabel}`);
+      }
+    }
+    return notes.join(' · ');
+  }, [preview.ok, preview.fromAfterCap, preview.toAfterCap, firstMemberId, secondMemberId, memberById, memberShiftMap, todayLabel]);
+
+  const firstMem = memberById.get(firstMemberId);
+  const secondMem = memberById.get(secondMemberId);
+
+  const handleConfirm = async () => {
+    if (!preview.ok || !onConfirm || submitting) return;
+    setSubmitting(true);
+    try {
+      const ok = await onConfirm(firstMemberId, secondMemberId, 'swap');
+      if (ok) onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="pt-2 flex flex-col gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label
+            htmlFor="swap-first-member"
+            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+          >
+            Thành viên 1
+          </label>
+          <SafeSelect
+            id="swap-first-member"
+            value={firstMemberId}
+            onChange={(val) => {
+              if (val === secondMemberId) {
+                setSecondMemberId(firstMemberId);
+              }
+              setFirstMemberId(val);
+            }}
+            className="w-full"
+            options={memberOptions}
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="swap-second-member"
+            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+          >
+            Thành viên 2
+          </label>
+          <SafeSelect
+            id="swap-second-member"
+            value={secondMemberId}
+            onChange={setSecondMemberId}
+            className="w-full"
+            options={secondOptions}
+          />
+        </div>
+      </div>
+
+      {preview.ok && firstMem && secondMem ? (
+        <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs flex flex-col gap-1.5 font-tabular">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-sans font-medium text-slate-700 dark:text-slate-200">{firstMem.name}</span>
+            <span>
+              {preview.fromBeforeCap} cap →{' '}
+              <strong className="text-[#2563EB] dark:text-blue-400">
+                {preview.fromAfterCap} cap ({preview.fromAfterPoints.toLocaleString('vi-VN')} pt)
+              </strong>
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-sans font-medium text-slate-700 dark:text-slate-200">{secondMem.name}</span>
+            <span>
+              {preview.toBeforeCap} cap →{' '}
+              <strong className="text-emerald-700 dark:text-emerald-400">
+                {preview.toAfterCap} cap ({preview.toAfterPoints.toLocaleString('vi-VN')} pt)
+              </strong>
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="text-xs text-slate-500 dark:text-slate-400">
+          {preview.error || 'Chọn 2 thành viên để đổi cap.'}
+        </div>
+      )}
+
+      {offCycleNote && (
+        <div className="text-xs text-amber-700 dark:text-amber-400">
+          Lưu ý: {offCycleNote}.
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+        <Button disabled={submitting} onClick={onClose}>
+          Hủy
+        </Button>
+        <Button
+          type="primary"
+          loading={submitting}
+          disabled={!preview.ok}
+          onClick={handleConfirm}
+        >
+          Đổi cap
+        </Button>
+      </div>
+    </div>
+  );
+};
+
+const MemberCapTransferModal = memo(function MemberCapTransferModal(props) {
+  const [submitting, setSubmitting] = useState(false);
+
+  return (
+    <Modal
+      title={
+        <div className="flex items-center gap-2">
+          <ArrowLeftRight className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />
+          <span>Đổi cap 2 bên</span>
+        </div>
+      }
+      open={props.open}
+      centered
+      destroyOnHidden
+      onCancel={() => {
+        if (!submitting) props.onClose();
+      }}
+      width={460}
+      footer={null}
+    >
+      {props.open ? (
+        <MemberCapTransferModalBody
+          {...props}
+          submitting={submitting}
+          setSubmitting={setSubmitting}
+        />
+      ) : null}
+    </Modal>
+  );
+}, isClosedModalPropsEqual);
 
 function DistributionView({
   activeGroup,
@@ -815,6 +1054,7 @@ function DistributionView({
   lockedCells = {},
   onToggleLockCell,
   onUnlockAllCells,
+  onTransferOrSwapMemberCaps,
   canUndo = false,
   undoLabel = '',
   onUndo,
@@ -824,6 +1064,7 @@ function DistributionView({
 }) {
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [dailyOffersModalOpen, setDailyOffersModalOpen] = useState(false);
+  const [swapModalOpen, setSwapModalOpen] = useState(false);
   const [mobileDistLayout, setMobileDistLayout] = useState('compact'); // 'compact' | 'table'
   const [mobileCompactGroupBy, setMobileCompactGroupBy] = useState('offer'); // 'offer' | 'member'
   const [expandedMobileKeys, setExpandedMobileKeys] = useState({});
@@ -890,6 +1131,8 @@ function DistributionView({
   const handleCloseSaveModal = useCallback(() => setSaveModalOpen(false), []);
   const handleOpenDailyOffersModal = useCallback(() => setDailyOffersModalOpen(true), []);
   const handleCloseDailyOffersModal = useCallback(() => setDailyOffersModalOpen(false), []);
+  const handleOpenSwapModal = useCallback(() => setSwapModalOpen(true), []);
+  const handleCloseSwapModal = useCallback(() => setSwapModalOpen(false), []);
   const handleSwitchMobileLayout = useCallback((layout) => {
     startTransition(() => setMobileDistLayout(layout));
   }, []);
@@ -1204,6 +1447,12 @@ function DistributionView({
     [orderedMembers]
   );
 
+  const handlePublishClick = useCallback(() => {
+    if (onPublishDistribution) {
+      onPublishDistribution(targetDate);
+    }
+  }, [onPublishDistribution, targetDate]);
+
   return (
     <div className="flex flex-col gap-5 min-w-0 w-full">
       {!canEdit && (
@@ -1301,6 +1550,19 @@ function DistributionView({
                   className="whitespace-nowrap"
                 >
                   Hoàn tác
+                </Button>
+              </Tooltip>
+            )}
+            {canEdit && onTransferOrSwapMemberCaps && (
+              <Tooltip title="Đổi toàn bộ cap giữa 2 thành viên">
+                <Button
+                  size="large"
+                  disabled={campaigns.length === 0 || orderedMembers.length < 2}
+                  icon={<ArrowLeftRight className="w-4 h-4" />}
+                  onClick={handleOpenSwapModal}
+                  className="whitespace-nowrap"
+                >
+                  Đổi cap
                 </Button>
               </Tooltip>
             )}
@@ -1415,7 +1677,7 @@ function DistributionView({
                     icon={<Save className="w-4 h-4" />}
                     loading={isPublishing}
                     disabled={isPublishing}
-                    onClick={() => onPublishDistribution && onPublishDistribution(targetDate)}
+                    onClick={handlePublishClick}
                     className="font-semibold whitespace-nowrap w-full sm:w-auto"
                   >
                     Lưu bảng chia cap
@@ -1931,6 +2193,18 @@ function DistributionView({
         members={members}
         validationByCampId={validationByCampId}
         onApplyDailyOffers={onApplyDailyOffers}
+      />
+
+      <MemberCapTransferModal
+        open={swapModalOpen}
+        onClose={handleCloseSwapModal}
+        orderedMembers={orderedMembers}
+        campaigns={campaigns}
+        matrix={matrix}
+        stats={stats}
+        todayLabel={todayLabel}
+        memberShiftMap={memberShiftMap}
+        onConfirm={onTransferOrSwapMemberCaps}
       />
     </div>
   );

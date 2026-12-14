@@ -213,3 +213,61 @@ export function isFirestorePermissionDeniedError(err: unknown): boolean {
     message.includes('insufficient permissions')
   );
 }
+
+export interface GroupTelegramSettingsDiff {
+  telegramChatOrNameChanged: boolean;
+  telegramSettingsChanged: boolean;
+}
+
+const TELEGRAM_STATUS_SETTING_KEYS = [
+  'telegramEnabled',
+  'telegramChatId',
+  'telegramDeadlineReminderEnabled',
+  'telegramDeadlineReminderTime',
+  'telegramDailySummaryEnabled',
+  'telegramDailySummaryTime',
+  'publicAppUrl',
+] as const;
+
+export function detectGroupTelegramSettingsDiff(
+  prevGroup: Record<string, any> | null | undefined,
+  nextGroup: Record<string, any> | null | undefined
+): GroupTelegramSettingsDiff {
+  const prevName = String(prevGroup?.name || '').trim();
+  const nextName = String(nextGroup?.name || '').trim();
+  const prevVisibility = String(prevGroup?.visibility || 'shared').trim();
+  const nextVisibility = String(nextGroup?.visibility || 'shared').trim();
+
+  const prevSettings =
+    prevGroup?.settings && typeof prevGroup.settings === 'object' ? prevGroup.settings : {};
+  const nextSettings =
+    nextGroup?.settings && typeof nextGroup.settings === 'object' ? nextGroup.settings : {};
+
+  const prevChatId = String(prevSettings.telegramChatId || '').trim();
+  const nextChatId = String(nextSettings.telegramChatId || '').trim();
+  const telegramChatOrNameChanged = prevName !== nextName || prevChatId !== nextChatId;
+
+  if (telegramChatOrNameChanged || prevVisibility !== nextVisibility) {
+    return {
+      telegramChatOrNameChanged,
+      telegramSettingsChanged: true,
+    };
+  }
+
+  for (const key of TELEGRAM_STATUS_SETTING_KEYS) {
+    if (prevSettings[key] !== nextSettings[key]) {
+      return {
+        telegramChatOrNameChanged: false,
+        telegramSettingsChanged: true,
+      };
+    }
+  }
+
+  const prevTemplates = JSON.stringify(prevSettings.telegramTemplates || {});
+  const nextTemplates = JSON.stringify(nextSettings.telegramTemplates || {});
+  return {
+    telegramChatOrNameChanged: false,
+    telegramSettingsChanged: prevTemplates !== nextTemplates,
+  };
+}
+

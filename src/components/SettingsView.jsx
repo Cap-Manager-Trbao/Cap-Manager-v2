@@ -1,4 +1,4 @@
-import React, { memo, startTransition, useEffect, useRef, useState } from 'react';
+import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Input, Modal, Popconfirm, Switch } from 'antd';
 import SafeSelect from './SafeSelect.jsx';
 import CapMatrixCellInput from './CapMatrixCellInput.jsx';
@@ -60,6 +60,602 @@ function toMinutesOfDay(hhmm) {
   const [h, m] = clean.split(':').map(Number);
   return h * 60 + m;
 }
+
+const BackupRestoreModalBody = function BackupRestoreModalBody({
+  backupPreview,
+  activeGroup,
+  onClose,
+  onRestoreBackupJson,
+  restoringBackup,
+  setRestoringBackup,
+}) {
+  const [selectedBackupKey, setSelectedBackupKey] = useState(
+    () => backupPreview?.defaultCandidateKey || backupPreview?.candidates?.[0]?.key || ''
+  );
+  const [restoreSections, setRestoreSections] = useState({
+    members: true,
+    campaigns: true,
+    distributions: true,
+    settings: true,
+    telegramConfig: false,
+  });
+  const [expandedFilterSection, setExpandedFilterSection] = useState(null);
+  const [memberFilterQuery, setMemberFilterQuery] = useState('');
+  const [campaignFilterQuery, setCampaignFilterQuery] = useState('');
+
+  useEffect(() => {
+    setSelectedBackupKey(
+      backupPreview?.defaultCandidateKey || backupPreview?.candidates?.[0]?.key || ''
+    );
+  }, [backupPreview]);
+
+  const selectedCandidate = useMemo(
+    () =>
+      backupPreview?.candidates?.find((c) => c.key === selectedBackupKey) ||
+      backupPreview?.candidates?.[0] ||
+      null,
+    [backupPreview, selectedBackupKey]
+  );
+
+  const [selectedMemberIds, setSelectedMemberIds] = useState(
+    () => (selectedCandidate?.memberItems || []).map((m) => m.id)
+  );
+  const [selectedCampaignIds, setSelectedCampaignIds] = useState(
+    () => (selectedCandidate?.campaignItems || []).map((c) => c.id)
+  );
+
+  useEffect(() => {
+    if (!selectedCandidate) return;
+    setRestoreSections({
+      members: true,
+      campaigns: true,
+      distributions: true,
+      settings: true,
+      telegramConfig: false,
+    });
+    setSelectedMemberIds((selectedCandidate.memberItems || []).map((m) => m.id));
+    setSelectedCampaignIds((selectedCandidate.campaignItems || []).map((c) => c.id));
+    setExpandedFilterSection(null);
+    setMemberFilterQuery('');
+    setCampaignFilterQuery('');
+  }, [backupPreview, selectedCandidate]);
+
+  const exportedLabel = useMemo(() => {
+    const exportedDate = backupPreview?.exportedAt ? new Date(backupPreview.exportedAt) : null;
+    return exportedDate && !Number.isNaN(exportedDate.getTime())
+      ? `${formatVietnamTimeHHMM(exportedDate)} · ${formatIsoToDdMmYyyy(
+          exportedDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
+        )}`
+      : '';
+  }, [backupPreview?.exportedAt]);
+
+  const memberItems = selectedCandidate?.memberItems || [];
+  const campaignItems = selectedCandidate?.campaignItems || [];
+  const selectedMemberSet = useMemo(() => new Set(selectedMemberIds), [selectedMemberIds]);
+  const selectedCampaignSet = useMemo(() => new Set(selectedCampaignIds), [selectedCampaignIds]);
+
+  const filteredMemberItems = useMemo(() => {
+    const q = memberFilterQuery.trim().toLowerCase();
+    return q ? memberItems.filter((m) => m.name.toLowerCase().includes(q)) : memberItems;
+  }, [memberItems, memberFilterQuery]);
+
+  const filteredCampaignItems = useMemo(() => {
+    const q = campaignFilterQuery.trim().toLowerCase();
+    return q
+      ? campaignItems.filter(
+          (c) =>
+            (c.name || '').toLowerCase().includes(q) ||
+            (c.code || '').toLowerCase().includes(q) ||
+            (c.folderGroup || '').toLowerCase().includes(q)
+        )
+      : campaignItems;
+  }, [campaignItems, campaignFilterQuery]);
+
+  if (!backupPreview || !selectedCandidate) return null;
+
+  const isCrossGroupSource = Boolean(
+    selectedCandidate?.id && activeGroup?.id && selectedCandidate.id !== activeGroup.id
+  );
+  const allowTelegramConfigRestore =
+    !isCrossGroupSource && restoreSections.telegramConfig;
+
+  const hasAnySection =
+    restoreSections.members ||
+    restoreSections.campaigns ||
+    restoreSections.distributions ||
+    restoreSections.settings ||
+    allowTelegramConfigRestore;
+  const allMainSectionsChecked =
+    restoreSections.members &&
+    restoreSections.campaigns &&
+    restoreSections.distributions &&
+    restoreSections.settings;
+  const hasEmptyCheckedMembers =
+    restoreSections.members && memberItems.length > 0 && selectedMemberIds.length === 0;
+  const hasEmptyCheckedCampaigns =
+    restoreSections.campaigns && campaignItems.length > 0 && selectedCampaignIds.length === 0;
+  const isConfirmDisabled =
+    !selectedCandidate ||
+    !onRestoreBackupJson ||
+    !hasAnySection ||
+    hasEmptyCheckedMembers ||
+    hasEmptyCheckedCampaigns;
+
+  const selectedSummaryParts = [];
+  if (restoreSections.members) {
+    selectedSummaryParts.push(
+      memberItems.length > 0
+        ? `${selectedMemberIds.length}/${memberItems.length} thành viên`
+        : 'Thành viên'
+    );
+  }
+  if (restoreSections.campaigns) {
+    selectedSummaryParts.push(
+      campaignItems.length > 0
+        ? `${selectedCampaignIds.length}/${campaignItems.length} offer`
+        : 'Danh sách offer'
+    );
+  }
+  if (restoreSections.distributions) {
+    selectedSummaryParts.push('Bảng chia cap & tiến độ');
+  }
+  if (restoreSections.settings) {
+    selectedSummaryParts.push('Cài đặt thuật toán');
+  }
+  if (allowTelegramConfigRestore) {
+    selectedSummaryParts.push('Kết nối & Giờ hẹn Telegram');
+  }
+
+  return (
+    <div className="flex flex-col gap-3.5 pt-1">
+      <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80">
+        <span className="font-medium truncate min-w-0 sm:flex-1" title={backupPreview.fileName}>
+          File: <strong className="text-slate-900 dark:text-slate-100">{backupPreview.fileName}</strong>
+        </span>
+        {exportedLabel && (
+          <span className="font-tabular text-slate-500 dark:text-slate-400 shrink-0">
+            Xuất lúc {exportedLabel}
+          </span>
+        )}
+      </div>
+
+      {backupPreview.candidates.length > 1 && (
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            Chọn nhóm dữ liệu trong file để nạp vào {activeGroup?.name}
+          </label>
+          <SafeSelect
+            value={selectedCandidate.key}
+            onChange={setSelectedBackupKey}
+            className="w-full"
+            options={backupPreview.candidates.map((c) => ({
+              value: c.key,
+              label: `${c.name} (${c.membersCount} TV · ${c.campaignsCount} offer)`,
+            }))}
+          />
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-slate-700 dark:text-slate-200">
+            Chọn dữ liệu muốn lưu vào{' '}
+            <strong className="text-slate-900 dark:text-white">{activeGroup?.name}</strong>
+          </span>
+          <button
+            type="button"
+            className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+            onClick={() => {
+              const nextVal = !allMainSectionsChecked;
+              setRestoreSections((prev) => ({
+                members: nextVal,
+                campaigns: nextVal,
+                distributions: nextVal,
+                settings: nextVal,
+                telegramConfig: nextVal ? prev.telegramConfig : false,
+              }));
+              if (!nextVal) {
+                setExpandedFilterSection(null);
+              }
+            }}
+          >
+            {allMainSectionsChecked ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
+          </button>
+        </div>
+
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200 dark:divide-slate-700/80 bg-white dark:bg-slate-900/40 overflow-hidden">
+          <div className="px-3.5 py-2.5 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <Checkbox
+                checked={restoreSections.members}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setRestoreSections((prev) => ({ ...prev, members: checked }));
+                  if (!checked && expandedFilterSection === 'members') {
+                    setExpandedFilterSection(null);
+                  }
+                }}
+              >
+                <div className="flex flex-col">
+                  <span className="text-sm font-medium text-slate-900 dark:text-slate-100 leading-snug">
+                    Thành viên &amp; Ca làm
+                  </span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 font-tabular">
+                    {memberItems.length > 0
+                      ? `Đã chọn ${selectedMemberIds.length}/${memberItems.length} thành viên`
+                      : 'Không có thành viên trong file'}
+                  </span>
+                </div>
+              </Checkbox>
+
+              {restoreSections.members && memberItems.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={expandedFilterSection === 'members'}
+                  onClick={() =>
+                    setExpandedFilterSection((prev) => (prev === 'members' ? null : 'members'))
+                  }
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline shrink-0 cursor-pointer px-1.5 py-1 rounded"
+                >
+                  {expandedFilterSection === 'members' ? (
+                    <>
+                      Thu gọn <ChevronUp className="w-3.5 h-3.5" />
+                    </>
+                  ) : (
+                    <>
+                      Chọn lọc <ChevronDown className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {restoreSections.members && expandedFilterSection === 'members' && memberItems.length > 0 && (
+              <div className="pl-6 pt-1.5 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      onClick={() => setSelectedMemberIds(memberItems.map((m) => m.id))}
+                    >
+                      Chọn tất cả
+                    </button>
+                    <button
+                      type="button"
+                      className="text-slate-500 dark:text-slate-400 hover:underline cursor-pointer"
+                      onClick={() => setSelectedMemberIds([])}
+                    >
+                      Bỏ chọn
+                    </button>
+                  </div>
+                  {memberItems.length > 6 && (
+                    <Input
+                      size="small"
+                      allowClear
+                      value={memberFilterQuery}
+                      onChange={(e) => setMemberFilterQuery(e.target.value)}
+                      placeholder="Tìm thành viên..."
+                      prefix={<Search className="w-3 h-3 text-slate-400" />}
+                      className="w-full sm:w-44"
+                    />
+                  )}
+                </div>
+                <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
+                  {filteredMemberItems.length === 0 ? (
+                    <div className="text-xs text-slate-400 py-1 col-span-full">
+                      Không tìm thấy thành viên phù hợp.
+                    </div>
+                  ) : (
+                    filteredMemberItems.map((m) => (
+                      <Checkbox
+                        key={m.id}
+                        checked={selectedMemberSet.has(m.id)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setSelectedMemberIds((prev) =>
+                            checked
+                              ? prev.includes(m.id)
+                                ? prev
+                                : [...prev, m.id]
+                              : prev.filter((id) => id !== m.id)
+                          );
+                        }}
+                      >
+                        <span className="text-xs text-slate-800 dark:text-slate-200 truncate">
+                          {m.name}
+                          {m.isLeader ? (
+                            <span className="text-slate-400 dark:text-slate-500"> · Leader</span>
+                          ) : m.isNew ? (
+                            <span className="text-slate-400 dark:text-slate-500"> · Mới</span>
+                          ) : null}
+                        </span>
+                      </Checkbox>
+                    ))
+                  )}
+                </div>
+                {hasEmptyCheckedMembers && (
+                  <div className="text-xs text-amber-600 dark:text-amber-400">
+                    Chọn ít nhất 1 thành viên hoặc bỏ tích mục này để giữ nguyên danh sách hiện tại.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="px-3.5 py-2.5 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <Checkbox
+                checked={restoreSections.campaigns}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setRestoreSections((prev) => ({ ...prev, campaigns: checked }));
+                  if (!checked && expandedFilterSection === 'campaigns') {
+                    setExpandedFilterSection(null);
+                  }
+                }}
+              >
+                <div className="flex flex-col">
+                  <span className="text-sm font-medium text-slate-900 dark:text-slate-100 leading-snug">
+                    Danh sách Offer &amp; Thư mục
+                  </span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 font-tabular">
+                    {campaignItems.length > 0
+                      ? `Đã chọn ${selectedCampaignIds.length}/${campaignItems.length} offer${
+                          selectedCandidate.foldersCount > 0
+                            ? ` · ${selectedCandidate.foldersCount} thư mục`
+                            : ''
+                        }`
+                      : 'Không có offer trong file'}
+                  </span>
+                </div>
+              </Checkbox>
+
+              {restoreSections.campaigns && campaignItems.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={expandedFilterSection === 'campaigns'}
+                  onClick={() =>
+                    setExpandedFilterSection((prev) => (prev === 'campaigns' ? null : 'campaigns'))
+                  }
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline shrink-0 cursor-pointer px-1.5 py-1 rounded"
+                >
+                  {expandedFilterSection === 'campaigns' ? (
+                    <>
+                      Thu gọn <ChevronUp className="w-3.5 h-3.5" />
+                    </>
+                  ) : (
+                    <>
+                      Chọn lọc <ChevronDown className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {restoreSections.campaigns && expandedFilterSection === 'campaigns' && campaignItems.length > 0 && (
+              <div className="pl-6 pt-1.5 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      onClick={() => setSelectedCampaignIds(campaignItems.map((c) => c.id))}
+                    >
+                      Chọn tất cả
+                    </button>
+                    <button
+                      type="button"
+                      className="text-slate-500 dark:text-slate-400 hover:underline cursor-pointer"
+                      onClick={() => setSelectedCampaignIds([])}
+                    >
+                      Bỏ chọn
+                    </button>
+                  </div>
+                  {campaignItems.length > 6 && (
+                    <Input
+                      size="small"
+                      allowClear
+                      value={campaignFilterQuery}
+                      onChange={(e) => setCampaignFilterQuery(e.target.value)}
+                      placeholder="Tìm offer / thư mục..."
+                      prefix={<Search className="w-3 h-3 text-slate-400" />}
+                      className="w-full sm:w-48"
+                    />
+                  )}
+                </div>
+                <div className="max-h-44 overflow-y-auto flex flex-col gap-1 pr-1">
+                  {filteredCampaignItems.length === 0 ? (
+                    <div className="text-xs text-slate-400 py-1">
+                      Không tìm thấy offer phù hợp.
+                    </div>
+                  ) : (
+                    filteredCampaignItems.map((c) => (
+                      <Checkbox
+                        key={c.id}
+                        checked={selectedCampaignSet.has(c.id)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setSelectedCampaignIds((prev) =>
+                            checked
+                              ? prev.includes(c.id)
+                                ? prev
+                                : [...prev, c.id]
+                              : prev.filter((id) => id !== c.id)
+                          );
+                        }}
+                      >
+                        <span className="text-xs text-slate-800 dark:text-slate-200">
+                          {c.name || c.code}
+                          {c.folderGroup ? (
+                            <span className="text-slate-400 dark:text-slate-500"> · {c.folderGroup}</span>
+                          ) : null}
+                        </span>
+                      </Checkbox>
+                    ))
+                  )}
+                </div>
+                {hasEmptyCheckedCampaigns && (
+                  <div className="text-xs text-amber-600 dark:text-amber-400">
+                    Chọn ít nhất 1 offer hoặc bỏ tích mục này để giữ nguyên danh sách hiện tại.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="px-3.5 py-2.5">
+            <Checkbox
+              checked={restoreSections.distributions}
+              onChange={(e) =>
+                setRestoreSections((prev) => ({ ...prev, distributions: e.target.checked }))
+              }
+            >
+              <div className="flex flex-col">
+                <span className="text-sm font-medium text-slate-900 dark:text-slate-100 leading-snug">
+                  Bảng chia cap &amp; Tiến độ
+                </span>
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-tabular">
+                  {selectedCandidate.draftDaysCount} ngày bảng chia · Ma trận phân chia &amp; tiến độ
+                </span>
+              </div>
+            </Checkbox>
+          </div>
+
+          <div className="px-3.5 py-2.5">
+            <Checkbox
+              checked={restoreSections.settings}
+              onChange={(e) =>
+                setRestoreSections((prev) => ({ ...prev, settings: e.target.checked }))
+              }
+            >
+              <div className="flex flex-col">
+                <span className="text-sm font-medium text-slate-900 dark:text-slate-100 leading-snug">
+                  Cài đặt thuật toán &amp; mẫu tin
+                </span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Tỷ lệ chia cap, ưu tiên, ca làm &amp; mẫu tin nhắn
+                </span>
+              </div>
+            </Checkbox>
+          </div>
+
+          {!isCrossGroupSource && (
+            <div className="px-3.5 py-2.5">
+              <Checkbox
+                checked={restoreSections.telegramConfig}
+                onChange={(e) =>
+                  setRestoreSections((prev) => ({
+                    ...prev,
+                    telegramConfig: e.target.checked,
+                  }))
+                }
+              >
+                <div className="flex flex-col">
+                  <span className="text-sm font-medium text-slate-900 dark:text-slate-100 leading-snug">
+                    Kết nối &amp; Hẹn giờ Telegram
+                  </span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    Bật/tắt gửi nhóm, Chat ID &amp; giờ hẹn tự động (mặc định giữ nguyên)
+                  </span>
+                </div>
+              </Checkbox>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {selectedSummaryParts.length === 0 ? (
+        <Alert
+          type="info"
+          showIcon
+          title="Chưa chọn mục nào để khôi phục"
+          description="Hãy tích ít nhất 1 mục ở trên để nạp dữ liệu từ file sao lưu vào nhóm hiện tại."
+        />
+      ) : (
+        <Alert
+          type="warning"
+          showIcon
+          title="Chỉ ghi đè các mục đã chọn"
+          description={
+            isCrossGroupSource
+              ? `Sẽ nạp ${selectedSummaryParts.join(', ')} vào ${activeGroup?.name}. Kết nối gửi Telegram, Chat ID, Bot Token và giờ hẹn tự động của nhóm nguồn không bị kế thừa; mật khẩu và lịch sử đã lưu vẫn được giữ nguyên.`
+              : `Sẽ nạp ${selectedSummaryParts.join(', ')} vào ${activeGroup?.name}. Các mục không chọn, mật khẩu đăng nhập và lịch sử đã lưu vẫn được giữ nguyên.`
+          }
+        />
+      )}
+
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+        <Button disabled={restoringBackup} onClick={onClose}>
+          Hủy
+        </Button>
+        <Button
+          type="primary"
+          loading={restoringBackup}
+          disabled={isConfirmDisabled}
+          onClick={async () => {
+            if (isConfirmDisabled) return;
+            setRestoringBackup(true);
+            try {
+              const ok = await onRestoreBackupJson(selectedCandidate.groupData, {
+                restoreMembers: restoreSections.members,
+                restoreCampaigns: restoreSections.campaigns,
+                restoreDistributions: restoreSections.distributions,
+                restoreSettings: restoreSections.settings,
+                restoreTelegramConfig: allowTelegramConfigRestore,
+                selectedMemberIds: restoreSections.members ? selectedMemberIds : null,
+                selectedCampaignIds: restoreSections.campaigns ? selectedCampaignIds : null,
+              });
+              if (ok) {
+                onClose();
+              }
+            } finally {
+              setRestoringBackup(false);
+            }
+          }}
+        >
+          Xác nhận khôi phục
+        </Button>
+      </div>
+    </div>
+  );
+};
+
+const BackupRestoreModal = memo(
+  function BackupRestoreModal({ backupPreview, activeGroup, onClose, onRestoreBackupJson }) {
+    const [restoringBackup, setRestoringBackup] = useState(false);
+
+    return (
+      <Modal
+        title="Khôi phục từ bản sao lưu JSON"
+        open={Boolean(backupPreview)}
+        onCancel={() => {
+          if (!restoringBackup) onClose();
+        }}
+        centered
+        destroyOnHidden
+        width={580}
+        styles={{ body: { maxHeight: '78vh', overflowY: 'auto', paddingRight: 6 } }}
+        footer={null}
+      >
+        {backupPreview ? (
+          <BackupRestoreModalBody
+            backupPreview={backupPreview}
+            activeGroup={activeGroup}
+            onClose={onClose}
+            onRestoreBackupJson={onRestoreBackupJson}
+            restoringBackup={restoringBackup}
+            setRestoringBackup={setRestoringBackup}
+          />
+        ) : null}
+      </Modal>
+    );
+  },
+  (prev, next) =>
+    !prev.backupPreview &&
+    !next.backupPreview &&
+    prev.onClose === next.onClose
+);
 
 function SettingsView({
   activeGroup,
@@ -126,47 +722,8 @@ function SettingsView({
   const [runningCronCheck, setRunningCronCheck] = useState(false);
   const [syncingPublicUrl, setSyncingPublicUrl] = useState(false);
   const [backupPreview, setBackupPreview] = useState(null);
-  const [selectedBackupKey, setSelectedBackupKey] = useState('');
-  const [restoringBackup, setRestoringBackup] = useState(false);
-  const [restoreSections, setRestoreSections] = useState({
-    members: true,
-    campaigns: true,
-    distributions: true,
-    settings: true,
-    telegramConfig: false,
-  });
-  const [selectedMemberIds, setSelectedMemberIds] = useState([]);
-  const [selectedCampaignIds, setSelectedCampaignIds] = useState([]);
-  const [expandedFilterSection, setExpandedFilterSection] = useState(null);
-  const [memberFilterQuery, setMemberFilterQuery] = useState('');
-  const [campaignFilterQuery, setCampaignFilterQuery] = useState('');
   const { isInstalled: isPwaInstalled } = usePWAInstall();
-
-  const selectedBackupCandidate =
-    backupPreview?.candidates?.find((c) => c.key === selectedBackupKey) ||
-    backupPreview?.candidates?.[0] ||
-    null;
-
-  useEffect(() => {
-    if (!backupPreview || !selectedBackupCandidate) {
-      setExpandedFilterSection(null);
-      setMemberFilterQuery('');
-      setCampaignFilterQuery('');
-      return;
-    }
-    setRestoreSections({
-      members: true,
-      campaigns: true,
-      distributions: true,
-      settings: true,
-      telegramConfig: false,
-    });
-    setSelectedMemberIds((selectedBackupCandidate.memberItems || []).map((m) => m.id));
-    setSelectedCampaignIds((selectedBackupCandidate.campaignItems || []).map((c) => c.id));
-    setExpandedFilterSection(null);
-    setMemberFilterQuery('');
-    setCampaignFilterQuery('');
-  }, [backupPreview, selectedBackupCandidate]);
+  const handleCloseBackupModal = useCallback(() => setBackupPreview(null), []);
 
   useEffect(() => {
     setChatIdDraft(settings.telegramChatId || '');
@@ -1476,8 +2033,8 @@ function SettingsView({
                       fileName: file.name,
                       exportedAt: parsed.exportedAt,
                       candidates: parsed.candidates,
+                      defaultCandidateKey: parsed.defaultCandidateKey,
                     });
-                    setSelectedBackupKey(parsed.defaultCandidateKey);
                   } catch {
                     onNotify?.('error', 'Không thể đọc file JSON đã chọn.');
                   }
@@ -1522,530 +2079,12 @@ function SettingsView({
         </section>
       )}
 
-      {(() => {
-        const selectedCandidate = selectedBackupCandidate;
-        const exportedDate = backupPreview?.exportedAt ? new Date(backupPreview.exportedAt) : null;
-        const exportedLabel =
-          exportedDate && !Number.isNaN(exportedDate.getTime())
-            ? `${formatVietnamTimeHHMM(exportedDate)} · ${formatIsoToDdMmYyyy(
-                exportedDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
-              )}`
-            : '';
-
-        const memberItems = selectedCandidate?.memberItems || [];
-        const campaignItems = selectedCandidate?.campaignItems || [];
-        const selectedMemberSet = new Set(selectedMemberIds);
-        const selectedCampaignSet = new Set(selectedCampaignIds);
-
-        const normalizedMemberQuery = memberFilterQuery.trim().toLowerCase();
-        const filteredMemberItems = normalizedMemberQuery
-          ? memberItems.filter((m) => m.name.toLowerCase().includes(normalizedMemberQuery))
-          : memberItems;
-
-        const normalizedCampaignQuery = campaignFilterQuery.trim().toLowerCase();
-        const filteredCampaignItems = normalizedCampaignQuery
-          ? campaignItems.filter(
-              (c) =>
-                (c.name || '').toLowerCase().includes(normalizedCampaignQuery) ||
-                (c.code || '').toLowerCase().includes(normalizedCampaignQuery) ||
-                (c.folderGroup || '').toLowerCase().includes(normalizedCampaignQuery)
-            )
-          : campaignItems;
-
-        const isCrossGroupSource = Boolean(
-          selectedCandidate?.id && activeGroup?.id && selectedCandidate.id !== activeGroup.id
-        );
-        const allowTelegramConfigRestore =
-          !isCrossGroupSource && restoreSections.telegramConfig;
-
-        const hasAnySection =
-          restoreSections.members ||
-          restoreSections.campaigns ||
-          restoreSections.distributions ||
-          restoreSections.settings ||
-          allowTelegramConfigRestore;
-        const allMainSectionsChecked =
-          restoreSections.members &&
-          restoreSections.campaigns &&
-          restoreSections.distributions &&
-          restoreSections.settings;
-        const hasEmptyCheckedMembers =
-          restoreSections.members && memberItems.length > 0 && selectedMemberIds.length === 0;
-        const hasEmptyCheckedCampaigns =
-          restoreSections.campaigns && campaignItems.length > 0 && selectedCampaignIds.length === 0;
-        const isConfirmDisabled =
-          !selectedCandidate ||
-          !onRestoreBackupJson ||
-          !hasAnySection ||
-          hasEmptyCheckedMembers ||
-          hasEmptyCheckedCampaigns;
-
-        const selectedSummaryParts = [];
-        if (restoreSections.members) {
-          selectedSummaryParts.push(
-            memberItems.length > 0
-              ? `${selectedMemberIds.length}/${memberItems.length} thành viên`
-              : 'Thành viên'
-          );
-        }
-        if (restoreSections.campaigns) {
-          selectedSummaryParts.push(
-            campaignItems.length > 0
-              ? `${selectedCampaignIds.length}/${campaignItems.length} offer`
-              : 'Danh sách offer'
-          );
-        }
-        if (restoreSections.distributions) {
-          selectedSummaryParts.push('Bảng chia cap & tiến độ');
-        }
-        if (restoreSections.settings) {
-          selectedSummaryParts.push('Cài đặt thuật toán');
-        }
-        if (allowTelegramConfigRestore) {
-          selectedSummaryParts.push('Kết nối & Giờ hẹn Telegram');
-        }
-
-        return (
-          <Modal
-            title="Khôi phục từ bản sao lưu JSON"
-            open={Boolean(backupPreview)}
-            onCancel={() => {
-              if (!restoringBackup) {
-                setBackupPreview(null);
-              }
-            }}
-            centered
-            destroyOnHidden
-            width={580}
-            styles={{ body: { maxHeight: '78vh', overflowY: 'auto', paddingRight: 6 } }}
-            footer={
-              backupPreview ? (
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <Button
-                    disabled={restoringBackup}
-                    onClick={() => setBackupPreview(null)}
-                  >
-                    Hủy
-                  </Button>
-                  <Button
-                    type="primary"
-                    loading={restoringBackup}
-                    disabled={isConfirmDisabled}
-                    onClick={async () => {
-                      if (isConfirmDisabled) return;
-                      setRestoringBackup(true);
-                      try {
-                        const ok = await onRestoreBackupJson(selectedCandidate.groupData, {
-                          restoreMembers: restoreSections.members,
-                          restoreCampaigns: restoreSections.campaigns,
-                          restoreDistributions: restoreSections.distributions,
-                          restoreSettings: restoreSections.settings,
-                          restoreTelegramConfig: allowTelegramConfigRestore,
-                          selectedMemberIds: restoreSections.members ? selectedMemberIds : null,
-                          selectedCampaignIds: restoreSections.campaigns ? selectedCampaignIds : null,
-                        });
-                        if (ok) {
-                          setBackupPreview(null);
-                        }
-                      } finally {
-                        setRestoringBackup(false);
-                      }
-                    }}
-                  >
-                    Xác nhận khôi phục
-                  </Button>
-                </div>
-              ) : null
-            }
-          >
-            {backupPreview && selectedCandidate && (
-              <div className="flex flex-col gap-3.5 pt-1">
-                <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80">
-                  <span className="font-medium truncate min-w-0 sm:flex-1" title={backupPreview.fileName}>
-                    File: <strong className="text-slate-900 dark:text-slate-100">{backupPreview.fileName}</strong>
-                  </span>
-                  {exportedLabel && (
-                    <span className="font-tabular text-slate-500 dark:text-slate-400 shrink-0">
-                      Xuất lúc {exportedLabel}
-                    </span>
-                  )}
-                </div>
-
-                {backupPreview.candidates.length > 1 && (
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                      Chọn nhóm dữ liệu trong file để nạp vào {activeGroup?.name}
-                    </label>
-                    <SafeSelect
-                      value={selectedCandidate.key}
-                      onChange={setSelectedBackupKey}
-                      className="w-full"
-                      options={backupPreview.candidates.map((c) => ({
-                        value: c.key,
-                        label: `${c.name} (${c.membersCount} TV · ${c.campaignsCount} offer)`,
-                      }))}
-                    />
-                  </div>
-                )}
-
-                <div className="flex flex-col gap-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-slate-700 dark:text-slate-200">
-                      Chọn dữ liệu muốn lưu vào{' '}
-                      <strong className="text-slate-900 dark:text-white">{activeGroup?.name}</strong>
-                    </span>
-                    <button
-                      type="button"
-                      className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                      onClick={() => {
-                        const nextVal = !allMainSectionsChecked;
-                        setRestoreSections((prev) => ({
-                          members: nextVal,
-                          campaigns: nextVal,
-                          distributions: nextVal,
-                          settings: nextVal,
-                          telegramConfig: nextVal ? prev.telegramConfig : false,
-                        }));
-                        if (!nextVal) {
-                          setExpandedFilterSection(null);
-                        }
-                      }}
-                    >
-                      {allMainSectionsChecked ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
-                    </button>
-                  </div>
-
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200 dark:divide-slate-700/80 bg-white dark:bg-slate-900/40 overflow-hidden">
-                    {/* Row 1: Thành viên & Ca làm */}
-                    <div className="px-3.5 py-2.5 flex flex-col gap-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <Checkbox
-                          checked={restoreSections.members}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            setRestoreSections((prev) => ({ ...prev, members: checked }));
-                            if (!checked && expandedFilterSection === 'members') {
-                              setExpandedFilterSection(null);
-                            }
-                          }}
-                        >
-                          <div className="flex flex-col">
-                            <span className="text-sm font-medium text-slate-900 dark:text-slate-100 leading-snug">
-                              Thành viên &amp; Ca làm
-                            </span>
-                            <span className="text-xs text-slate-500 dark:text-slate-400 font-tabular">
-                              {memberItems.length > 0
-                                ? `Đã chọn ${selectedMemberIds.length}/${memberItems.length} thành viên`
-                                : 'Không có thành viên trong file'}
-                            </span>
-                          </div>
-                        </Checkbox>
-
-                        {restoreSections.members && memberItems.length > 0 && (
-                          <button
-                            type="button"
-                            aria-expanded={expandedFilterSection === 'members'}
-                            onClick={() =>
-                              setExpandedFilterSection((prev) => (prev === 'members' ? null : 'members'))
-                            }
-                            className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline shrink-0 cursor-pointer px-1.5 py-1 rounded"
-                          >
-                            {expandedFilterSection === 'members' ? (
-                              <>
-                                Thu gọn <ChevronUp className="w-3.5 h-3.5" />
-                              </>
-                            ) : (
-                              <>
-                                Chọn lọc <ChevronDown className="w-3.5 h-3.5" />
-                              </>
-                            )}
-                          </button>
-                        )}
-                      </div>
-
-                      {restoreSections.members && expandedFilterSection === 'members' && memberItems.length > 0 && (
-                        <div className="pl-6 pt-1.5 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <div className="flex items-center gap-3">
-                              <button
-                                type="button"
-                                className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                                onClick={() => setSelectedMemberIds(memberItems.map((m) => m.id))}
-                              >
-                                Chọn tất cả
-                              </button>
-                              <button
-                                type="button"
-                                className="text-slate-500 dark:text-slate-400 hover:underline cursor-pointer"
-                                onClick={() => setSelectedMemberIds([])}
-                              >
-                                Bỏ chọn
-                              </button>
-                            </div>
-                            {memberItems.length > 6 && (
-                              <Input
-                                size="small"
-                                allowClear
-                                value={memberFilterQuery}
-                                onChange={(e) => setMemberFilterQuery(e.target.value)}
-                                placeholder="Tìm thành viên..."
-                                prefix={<Search className="w-3 h-3 text-slate-400" />}
-                                className="w-full sm:w-44"
-                              />
-                            )}
-                          </div>
-                          <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
-                            {filteredMemberItems.length === 0 ? (
-                              <div className="text-xs text-slate-400 py-1 col-span-full">
-                                Không tìm thấy thành viên phù hợp.
-                              </div>
-                            ) : (
-                              filteredMemberItems.map((m) => (
-                                <Checkbox
-                                  key={m.id}
-                                  checked={selectedMemberSet.has(m.id)}
-                                  onChange={(e) => {
-                                    const checked = e.target.checked;
-                                    setSelectedMemberIds((prev) =>
-                                      checked
-                                        ? prev.includes(m.id)
-                                          ? prev
-                                          : [...prev, m.id]
-                                        : prev.filter((id) => id !== m.id)
-                                    );
-                                  }}
-                                >
-                                  <span className="text-xs text-slate-800 dark:text-slate-200 truncate">
-                                    {m.name}
-                                    {m.isLeader ? (
-                                      <span className="text-slate-400 dark:text-slate-500"> · Leader</span>
-                                    ) : m.isNew ? (
-                                      <span className="text-slate-400 dark:text-slate-500"> · Mới</span>
-                                    ) : null}
-                                  </span>
-                                </Checkbox>
-                              ))
-                            )}
-                          </div>
-                          {hasEmptyCheckedMembers && (
-                            <div className="text-xs text-amber-600 dark:text-amber-400">
-                              Chọn ít nhất 1 thành viên hoặc bỏ tích mục này để giữ nguyên danh sách hiện tại.
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Row 2: Danh sách Offer & Thư mục */}
-                    <div className="px-3.5 py-2.5 flex flex-col gap-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <Checkbox
-                          checked={restoreSections.campaigns}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            setRestoreSections((prev) => ({ ...prev, campaigns: checked }));
-                            if (!checked && expandedFilterSection === 'campaigns') {
-                              setExpandedFilterSection(null);
-                            }
-                          }}
-                        >
-                          <div className="flex flex-col">
-                            <span className="text-sm font-medium text-slate-900 dark:text-slate-100 leading-snug">
-                              Danh sách Offer &amp; Thư mục
-                            </span>
-                            <span className="text-xs text-slate-500 dark:text-slate-400 font-tabular">
-                              {campaignItems.length > 0
-                                ? `Đã chọn ${selectedCampaignIds.length}/${campaignItems.length} offer${
-                                    selectedCandidate.foldersCount > 0
-                                      ? ` · ${selectedCandidate.foldersCount} thư mục`
-                                      : ''
-                                  }`
-                                : 'Không có offer trong file'}
-                            </span>
-                          </div>
-                        </Checkbox>
-
-                        {restoreSections.campaigns && campaignItems.length > 0 && (
-                          <button
-                            type="button"
-                            aria-expanded={expandedFilterSection === 'campaigns'}
-                            onClick={() =>
-                              setExpandedFilterSection((prev) => (prev === 'campaigns' ? null : 'campaigns'))
-                            }
-                            className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline shrink-0 cursor-pointer px-1.5 py-1 rounded"
-                          >
-                            {expandedFilterSection === 'campaigns' ? (
-                              <>
-                                Thu gọn <ChevronUp className="w-3.5 h-3.5" />
-                              </>
-                            ) : (
-                              <>
-                                Chọn lọc <ChevronDown className="w-3.5 h-3.5" />
-                              </>
-                            )}
-                          </button>
-                        )}
-                      </div>
-
-                      {restoreSections.campaigns && expandedFilterSection === 'campaigns' && campaignItems.length > 0 && (
-                        <div className="pl-6 pt-1.5 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <div className="flex items-center gap-3">
-                              <button
-                                type="button"
-                                className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                                onClick={() => setSelectedCampaignIds(campaignItems.map((c) => c.id))}
-                              >
-                                Chọn tất cả
-                              </button>
-                              <button
-                                type="button"
-                                className="text-slate-500 dark:text-slate-400 hover:underline cursor-pointer"
-                                onClick={() => setSelectedCampaignIds([])}
-                              >
-                                Bỏ chọn
-                              </button>
-                            </div>
-                            {campaignItems.length > 6 && (
-                              <Input
-                                size="small"
-                                allowClear
-                                value={campaignFilterQuery}
-                                onChange={(e) => setCampaignFilterQuery(e.target.value)}
-                                placeholder="Tìm offer / thư mục..."
-                                prefix={<Search className="w-3 h-3 text-slate-400" />}
-                                className="w-full sm:w-48"
-                              />
-                            )}
-                          </div>
-                          <div className="max-h-44 overflow-y-auto flex flex-col gap-1 pr-1">
-                            {filteredCampaignItems.length === 0 ? (
-                              <div className="text-xs text-slate-400 py-1">
-                                Không tìm thấy offer phù hợp.
-                              </div>
-                            ) : (
-                              filteredCampaignItems.map((c) => (
-                                <Checkbox
-                                  key={c.id}
-                                  checked={selectedCampaignSet.has(c.id)}
-                                  onChange={(e) => {
-                                    const checked = e.target.checked;
-                                    setSelectedCampaignIds((prev) =>
-                                      checked
-                                        ? prev.includes(c.id)
-                                          ? prev
-                                          : [...prev, c.id]
-                                        : prev.filter((id) => id !== c.id)
-                                    );
-                                  }}
-                                >
-                                  <span className="text-xs text-slate-800 dark:text-slate-200">
-                                    {c.name || c.code}
-                                    {c.folderGroup ? (
-                                      <span className="text-slate-400 dark:text-slate-500"> · {c.folderGroup}</span>
-                                    ) : null}
-                                  </span>
-                                </Checkbox>
-                              ))
-                            )}
-                          </div>
-                          {hasEmptyCheckedCampaigns && (
-                            <div className="text-xs text-amber-600 dark:text-amber-400">
-                              Chọn ít nhất 1 offer hoặc bỏ tích mục này để giữ nguyên danh sách hiện tại.
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Row 3: Bảng chia cap & Tiến độ */}
-                    <div className="px-3.5 py-2.5">
-                      <Checkbox
-                        checked={restoreSections.distributions}
-                        onChange={(e) =>
-                          setRestoreSections((prev) => ({ ...prev, distributions: e.target.checked }))
-                        }
-                      >
-                        <div className="flex flex-col">
-                          <span className="text-sm font-medium text-slate-900 dark:text-slate-100 leading-snug">
-                            Bảng chia cap &amp; Tiến độ
-                          </span>
-                          <span className="text-xs text-slate-500 dark:text-slate-400 font-tabular">
-                            {selectedCandidate.draftDaysCount} ngày bảng chia · Ma trận phân chia &amp; tiến độ
-                          </span>
-                        </div>
-                      </Checkbox>
-                    </div>
-
-                    {/* Row 4: Cài đặt thuật toán & mẫu tin */}
-                    <div className="px-3.5 py-2.5">
-                      <Checkbox
-                        checked={restoreSections.settings}
-                        onChange={(e) =>
-                          setRestoreSections((prev) => ({ ...prev, settings: e.target.checked }))
-                        }
-                      >
-                        <div className="flex flex-col">
-                          <span className="text-sm font-medium text-slate-900 dark:text-slate-100 leading-snug">
-                            Cài đặt thuật toán &amp; mẫu tin
-                          </span>
-                          <span className="text-xs text-slate-500 dark:text-slate-400">
-                            Tỷ lệ chia cap, ưu tiên, ca làm &amp; mẫu tin nhắn
-                          </span>
-                        </div>
-                      </Checkbox>
-                    </div>
-
-                    {/* Row 5: Kết nối & Hẹn giờ Telegram (chỉ hiện khi khôi phục cùng nhóm, mặc định tắt) */}
-                    {!isCrossGroupSource && (
-                      <div className="px-3.5 py-2.5">
-                        <Checkbox
-                          checked={restoreSections.telegramConfig}
-                          onChange={(e) =>
-                            setRestoreSections((prev) => ({
-                              ...prev,
-                              telegramConfig: e.target.checked,
-                            }))
-                          }
-                        >
-                          <div className="flex flex-col">
-                            <span className="text-sm font-medium text-slate-900 dark:text-slate-100 leading-snug">
-                              Kết nối &amp; Hẹn giờ Telegram
-                            </span>
-                            <span className="text-xs text-slate-500 dark:text-slate-400">
-                              Bật/tắt gửi nhóm, Chat ID &amp; giờ hẹn tự động (mặc định giữ nguyên)
-                            </span>
-                          </div>
-                        </Checkbox>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {selectedSummaryParts.length === 0 ? (
-                  <Alert
-                    type="info"
-                    showIcon
-                    title="Chưa chọn mục nào để khôi phục"
-                    description="Hãy tích ít nhất 1 mục ở trên để nạp dữ liệu từ file sao lưu vào nhóm hiện tại."
-                  />
-                ) : (
-                  <Alert
-                    type="warning"
-                    showIcon
-                    title="Chỉ ghi đè các mục đã chọn"
-                    description={
-                      isCrossGroupSource
-                        ? `Sẽ nạp ${selectedSummaryParts.join(', ')} vào ${activeGroup?.name}. Kết nối gửi Telegram, Chat ID, Bot Token và giờ hẹn tự động của nhóm nguồn không bị kế thừa; mật khẩu và lịch sử đã lưu vẫn được giữ nguyên.`
-                        : `Sẽ nạp ${selectedSummaryParts.join(', ')} vào ${activeGroup?.name}. Các mục không chọn, mật khẩu đăng nhập và lịch sử đã lưu vẫn được giữ nguyên.`
-                    }
-                  />
-                )}
-              </div>
-            )}
-          </Modal>
-        );
-      })()}
+      <BackupRestoreModal
+        backupPreview={backupPreview}
+        activeGroup={activeGroup}
+        onClose={handleCloseBackupModal}
+        onRestoreBackupJson={onRestoreBackupJson}
+      />
     </div>
   );
 }

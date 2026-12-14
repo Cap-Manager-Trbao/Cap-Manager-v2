@@ -50,10 +50,12 @@ import {
   assertGroupOneLeaderSession,
   assertLeaderSessionForGroup,
   buildMergedGroupUpdatePayload,
+  detectGroupTelegramSettingsDiff,
   isFirestorePermissionDeniedError,
   isValidFirestoreId,
   resolvePublicAppUrlForSync,
 } from './src/server/leaderHelpers.ts';
+import { createResponseGzipMiddleware } from './src/server/compressionMiddleware.ts';
 import {
   isValidTelegramBotToken,
   maskTelegramBotToken,
@@ -414,6 +416,7 @@ async function writeAuditLogEntry({
 async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
+  app.use(createResponseGzipMiddleware(1024));
   app.use(express.json({ limit: '8mb' }));
 
   app.get('/healthz', (_req: Request, res: Response) => {
@@ -1074,6 +1077,15 @@ async function startServer(): Promise<void> {
           : 'Gửi ảnh bảng chia cap lên Telegram',
         targetDate: /^\d{4}-\d{2}-\d{2}$/.test(distributionDate) ? distributionDate : '',
       });
+    } else {
+      void writeAuditLogEntry({
+        groupId,
+        actorUsername: session.username,
+        actorDisplayName: session.displayName,
+        action: 'telegram_send_failed',
+        summary: `Gửi ảnh Telegram thất bại: ${String(result.error || 'Lỗi không xác định').slice(0, 150)}`,
+        targetDate: /^\d{4}-\d{2}-\d{2}$/.test(distributionDate) ? distributionDate : '',
+      });
     }
     res.status(result.ok || !result.configured ? 200 : 400).json(result);
   });
@@ -1308,6 +1320,11 @@ async function startServer(): Promise<void> {
       const enforceConflictCheck = false;
       const forceOverwrite = true;
 
+      let telegramDiff = {
+        telegramChatOrNameChanged: false,
+        telegramSettingsChanged: false,
+      };
+
       await runTransaction(db, async (tx) => {
         const latestSnap = await tx.get(groupRef);
         if (!latestSnap.exists()) {
@@ -1343,6 +1360,7 @@ async function startServer(): Promise<void> {
           timestampSentinel: serverTimestamp(),
         });
 
+        telegramDiff = detectGroupTelegramSettingsDiff(latestData, mergedPayload);
         tx.update(groupRef, mergedPayload);
 
         if (shouldSyncCredentials) {
@@ -1404,8 +1422,12 @@ async function startServer(): Promise<void> {
         };
         setSessionCookie(req, res, nextToken, rememberMe);
       }
-      clearBotHealthCache();
-      invalidateTelegramStatusCache();
+      if (telegramDiff.telegramChatOrNameChanged) {
+        clearBotHealthCache();
+      }
+      if (telegramDiff.telegramSettingsChanged) {
+        invalidateTelegramStatusCache();
+      }
 
       if (options.auditAction || options.auditSummary) {
         void writeAuditLogEntry({

@@ -274,6 +274,47 @@ function DashboardView({
     startTransition(() => setMobileLayout(layout));
   }, []);
 
+  const handlePrevDate = useCallback(() => {
+    onChangeDashboardDate && onChangeDashboardDate(addDaysToIso(selectedDate, -1));
+  }, [onChangeDashboardDate, selectedDate]);
+
+  const handleNextDate = useCallback(() => {
+    onChangeDashboardDate && onChangeDashboardDate(addDaysToIso(selectedDate, 1));
+  }, [onChangeDashboardDate, selectedDate]);
+
+  const handleDatePickerChange = useCallback(
+    (val) => {
+      if (val && onChangeDashboardDate) {
+        onChangeDashboardDate(val.format('YYYY-MM-DD'));
+      }
+    },
+    [onChangeDashboardDate]
+  );
+
+  const handleSelectToday = useCallback(() => {
+    onChangeDashboardDate && onChangeDashboardDate(todayStr);
+  }, [onChangeDashboardDate, todayStr]);
+
+  const handleSelectTomorrow = useCallback(() => {
+    onChangeDashboardDate && onChangeDashboardDate(tomorrowStr);
+  }, [onChangeDashboardDate, tomorrowStr]);
+
+  const handleOpenDistributeSelectedDate = useCallback(() => {
+    if (onOpenDistributeForDate) {
+      onOpenDistributeForDate(selectedDate);
+    } else if (onNavigate) {
+      onNavigate('distribute');
+    }
+  }, [onOpenDistributeForDate, onNavigate, selectedDate]);
+
+  const handleGoMembers = useCallback(() => {
+    onNavigate && onNavigate('members');
+  }, [onNavigate]);
+
+  const handleExportSaved = useCallback(() => {
+    onExportRecord && onExportRecord(savedRecord);
+  }, [onExportRecord, savedRecord]);
+
   const activeCount = useMemo(
     () => members.filter((m) => m.active !== false).length,
     [members]
@@ -637,6 +678,93 @@ function DashboardView({
   ]
   );
 
+  const getRowClassName = useCallback(
+    (camp) => {
+      if (!focusedMember) return '';
+      const myCap = recordMatrix[camp.id]?.[focusedMember.id] ?? 0;
+      return myCap > 0 ? 'cap-row-active' : 'cap-row-dimmed';
+    },
+    [focusedMember, recordMatrix]
+  );
+
+  const renderTableSummary = useCallback(
+    () => (
+      <Table.Summary>
+        <Table.Summary.Row className="bg-[#EFF6FF] dark:bg-blue-950/50 font-semibold">
+          <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A] dark:text-slate-100">
+            Tổng cap
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
+            -
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
+            {recordStats.assignedTotalCap}
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={4} align="right" className="text-slate-400 dark:text-slate-500">
+            -
+          </Table.Summary.Cell>
+          {orderedMembers.map((mem, idx) => {
+            const mStat = recordStats.memberTotalsMap[mem.id];
+            const isFocused = focusedMember?.id === mem.id;
+            const isDimmed = Boolean(focusedMember) && !isFocused;
+            return (
+              <Table.Summary.Cell
+                key={mem.id}
+                index={5 + idx}
+                align="center"
+                className={`font-tabular font-bold ${
+                  isFocused
+                    ? 'cap-col-focused text-[#1D4ED8] dark:text-blue-300'
+                    : isDimmed
+                    ? 'cap-col-dimmed text-[#0F172A] dark:text-slate-100'
+                    : 'text-[#0F172A] dark:text-slate-100'
+                }`}
+              >
+                <span>{mStat ? mStat.totalCap : 0}</span>
+              </Table.Summary.Cell>
+            );
+          })}
+        </Table.Summary.Row>
+        <Table.Summary.Row className="bg-slate-50 dark:bg-slate-800/80 font-semibold">
+          <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700 dark:text-slate-200">
+            TỔNG ĐIỂM
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
+            -
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
+            {recordStats.assignedTotalPoints.toLocaleString('vi-VN')} point
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={4} align="right" className="text-slate-400 dark:text-slate-500">
+            -
+          </Table.Summary.Cell>
+          {orderedMembers.map((mem, idx) => {
+            const mStat = recordStats.memberTotalsMap[mem.id];
+            const isFocused = focusedMember?.id === mem.id;
+            const isDimmed = Boolean(focusedMember) && !isFocused;
+            return (
+              <Table.Summary.Cell
+                key={mem.id}
+                index={5 + idx}
+                align="center"
+                className={`font-tabular font-semibold whitespace-nowrap ${
+                  isFocused
+                    ? 'cap-col-focused text-[#1D4ED8] dark:text-blue-300'
+                    : isDimmed
+                    ? 'cap-col-dimmed text-[#2563EB] dark:text-blue-400'
+                    : 'text-[#2563EB] dark:text-blue-400'
+                }`}
+              >
+                <span>{(mStat ? mStat.totalPoints : 0).toLocaleString('vi-VN')} point</span>
+              </Table.Summary.Cell>
+            );
+          })}
+        </Table.Summary.Row>
+      </Table.Summary>
+    ),
+    [orderedMembers, recordStats, focusedMember]
+  );
+
   return (
     <div className="flex flex-col gap-5">
       {/* Date Filter Bar for Dashboard */}
@@ -654,9 +782,7 @@ function DashboardView({
               size="small"
               aria-label="Xem ngày trước"
               icon={<ChevronLeft className="w-3.5 h-3.5" />}
-              onClick={() =>
-                onChangeDashboardDate && onChangeDashboardDate(addDaysToIso(selectedDate, -1))
-              }
+              onClick={handlePrevDate}
             />
             <DatePicker
               id="dashboard-date-picker"
@@ -665,18 +791,14 @@ function DashboardView({
               format="DD/MM/YYYY"
               transitionName="cap-select-dropdown"
               value={dayjs(selectedDate, 'YYYY-MM-DD')}
-              onChange={(val) =>
-                val && onChangeDashboardDate && onChangeDashboardDate(val.format('YYYY-MM-DD'))
-              }
+              onChange={handleDatePickerChange}
               className="w-36 font-tabular"
             />
             <Button
               size="small"
               aria-label="Xem ngày tiếp theo"
               icon={<ChevronRight className="w-3.5 h-3.5" />}
-              onClick={() =>
-                onChangeDashboardDate && onChangeDashboardDate(addDaysToIso(selectedDate, 1))
-              }
+              onClick={handleNextDate}
             />
           </div>
           <div className="inline-flex items-center gap-1">
@@ -684,7 +806,7 @@ function DashboardView({
               size="small"
               type={selectedDate === todayStr ? 'primary' : 'default'}
               ghost={selectedDate === todayStr}
-              onClick={() => onChangeDashboardDate && onChangeDashboardDate(todayStr)}
+              onClick={handleSelectToday}
             >
               Hôm nay
             </Button>
@@ -692,7 +814,7 @@ function DashboardView({
               size="small"
               type={selectedDate === tomorrowStr ? 'primary' : 'default'}
               ghost={selectedDate === tomorrowStr}
-              onClick={() => onChangeDashboardDate && onChangeDashboardDate(tomorrowStr)}
+              onClick={handleSelectTomorrow}
             >
               Ngày mai
             </Button>
@@ -756,7 +878,7 @@ function DashboardView({
                   `Có thành viên chưa khớp điều kiện ca cho offer mở 20h+ (${shiftConflicts.nonCa3OnEvening.slice(0, 3).map((x) => `${x.name} - ${x.offerCode}`).join(', ')}).`}
               </span>
               {onOpenDistributeForDate && (
-                <Button size="small" type="primary" onClick={() => onOpenDistributeForDate(selectedDate)}>
+                <Button size="small" type="primary" onClick={handleOpenDistributeSelectedDate}>
                   Mở Chia cap ngày {dateHeaderInfo.shortDate}
                 </Button>
               )}
@@ -786,11 +908,7 @@ function DashboardView({
               <Button
                 type="primary"
                 icon={<SlidersHorizontal className="w-4 h-4" />}
-                onClick={() =>
-                  onOpenDistributeForDate
-                    ? onOpenDistributeForDate(selectedDate)
-                    : onNavigate('distribute')
-                }
+                onClick={handleOpenDistributeSelectedDate}
               >
                 Chia cap ngày {dateHeaderInfo.shortDate}
               </Button>
@@ -798,13 +916,13 @@ function DashboardView({
               <Button
                 type="primary"
                 icon={<CalendarDays className="w-4 h-4" />}
-                onClick={() => onNavigate('members')}
+                onClick={handleGoMembers}
               >
                 Đăng ký ca làm
               </Button>
             )}
             {selectedDate !== todayStr && (
-              <Button onClick={() => onChangeDashboardDate && onChangeDashboardDate(todayStr)}>
+              <Button onClick={handleSelectToday}>
                 Về ngày hôm nay
               </Button>
             )}
@@ -827,18 +945,14 @@ function DashboardView({
             {canEdit ? (
               <Button
                 icon={<SlidersHorizontal className="w-4 h-4" />}
-                onClick={() =>
-                  onOpenDistributeForDate
-                    ? onOpenDistributeForDate(selectedDate)
-                    : onNavigate('distribute')
-                }
+                onClick={handleOpenDistributeSelectedDate}
               >
                 Điều chỉnh chia cap
               </Button>
             ) : (
               <Button
                 icon={<CalendarDays className="w-4 h-4" />}
-                onClick={() => onNavigate('members')}
+                onClick={handleGoMembers}
               >
                 Đăng ký ca làm
               </Button>
@@ -847,7 +961,7 @@ function DashboardView({
               type="primary"
               ghost
               icon={<FileSpreadsheet className="w-4 h-4" />}
-              onClick={() => onExportRecord && onExportRecord(savedRecord)}
+              onClick={handleExportSaved}
             >
               Xuất Excel
             </Button>
@@ -1135,91 +1249,14 @@ function DashboardView({
             size="small"
             bordered
             scroll={{ x: Math.max(940, 561 + orderedMembers.length * 108) }}
-            rowClassName={(camp) => {
-              if (!focusedMember) return '';
-              const myCap = recordMatrix[camp.id]?.[focusedMember.id] ?? 0;
-              return myCap > 0 ? 'cap-row-active' : 'cap-row-dimmed';
-            }}
+            rowClassName={getRowClassName}
             locale={{
               emptyText:
                 focusedMember && onlyAssignedOffers
                   ? `${focusedMember.name} chưa được chia cap nào ngày ${dateHeaderInfo.shortDate}.`
                   : 'Chưa có offer nào trong bảng chia này.',
             }}
-            summary={() => (
-              <Table.Summary>
-                <Table.Summary.Row className="bg-[#EFF6FF] dark:bg-blue-950/50 font-semibold">
-                  <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-[#0F172A] dark:text-slate-100">
-                    Tổng cap
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
-                    -
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#0F172A] dark:text-slate-100">
-                    {recordStats.assignedTotalCap}
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={4} align="right" className="text-slate-400 dark:text-slate-500">
-                    -
-                  </Table.Summary.Cell>
-                  {orderedMembers.map((mem, idx) => {
-                    const mStat = recordStats.memberTotalsMap[mem.id];
-                    const isFocused = focusedMember?.id === mem.id;
-                    const isDimmed = Boolean(focusedMember) && !isFocused;
-                    return (
-                      <Table.Summary.Cell
-                        key={mem.id}
-                        index={5 + idx}
-                        align="center"
-                        className={`font-tabular font-bold ${
-                          isFocused
-                            ? 'cap-col-focused text-[#1D4ED8] dark:text-blue-300'
-                            : isDimmed
-                            ? 'cap-col-dimmed text-[#0F172A] dark:text-slate-100'
-                            : 'text-[#0F172A] dark:text-slate-100'
-                        }`}
-                      >
-                        <span>{mStat ? mStat.totalCap : 0}</span>
-                      </Table.Summary.Cell>
-                    );
-                  })}
-                </Table.Summary.Row>
-                <Table.Summary.Row className="bg-slate-50 dark:bg-slate-800/80 font-semibold">
-                  <Table.Summary.Cell index={0} colSpan={2} className="font-semibold text-slate-700 dark:text-slate-200">
-                    TỔNG ĐIỂM
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={2} align="center" className="text-slate-400 dark:text-slate-500">
-                    -
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={3} align="right" className="font-tabular font-bold text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
-                    {recordStats.assignedTotalPoints.toLocaleString('vi-VN')} point
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={4} align="right" className="text-slate-400 dark:text-slate-500">
-                    -
-                  </Table.Summary.Cell>
-                  {orderedMembers.map((mem, idx) => {
-                    const mStat = recordStats.memberTotalsMap[mem.id];
-                    const isFocused = focusedMember?.id === mem.id;
-                    const isDimmed = Boolean(focusedMember) && !isFocused;
-                    return (
-                      <Table.Summary.Cell
-                        key={mem.id}
-                        index={5 + idx}
-                        align="center"
-                        className={`font-tabular font-semibold whitespace-nowrap ${
-                          isFocused
-                            ? 'cap-col-focused text-[#1D4ED8] dark:text-blue-300'
-                            : isDimmed
-                            ? 'cap-col-dimmed text-[#2563EB] dark:text-blue-400'
-                            : 'text-[#2563EB] dark:text-blue-400'
-                        }`}
-                      >
-                        <span>{(mStat ? mStat.totalPoints : 0).toLocaleString('vi-VN')} point</span>
-                      </Table.Summary.Cell>
-                    );
-                  })}
-                </Table.Summary.Row>
-              </Table.Summary>
-            )}
+            summary={renderTableSummary}
           />
           </div>
         )}

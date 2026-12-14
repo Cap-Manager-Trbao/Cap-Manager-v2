@@ -195,32 +195,60 @@ export function subscribeGroups(onGroups, onError) {
   const path = 'groups';
   const q = query(collection(db, path), where('visibility', '==', 'shared'));
   const mappedCache = new Map();
+  let hasInitialSnapshot = false;
 
   return onSnapshot(
     q,
     (snapshot) => {
-      const activeIds = new Set();
-      const list = snapshot.docs.map((docSnap) => {
-        const data = docSnap.data();
-        const sig = buildGroupSnapshotSignature(data);
-        const docId = data.id || docSnap.id;
-        activeIds.add(docId);
+      let hasMeaningfulChange = !hasInitialSnapshot;
 
-        const cached = mappedCache.get(docId);
-        if (cached && sig && cached.sig === sig) {
-          return cached.mapped;
+      if (!hasInitialSnapshot) {
+        for (const docSnap of snapshot.docs) {
+          const data = docSnap.data();
+          const sig = buildGroupSnapshotSignature(data);
+          const mapped = mapGroupDoc(docSnap);
+          mappedCache.set(docSnap.id, { sig, mapped });
         }
-        const mapped = mapGroupDoc(docSnap);
-        if (sig) {
+        hasInitialSnapshot = true;
+      } else {
+        const changes = snapshot.docChanges();
+        if (changes.length === 0) {
+          return;
+        }
+        for (const change of changes) {
+          const docId = change.doc.id;
+          if (change.type === 'removed') {
+            if (mappedCache.delete(docId)) {
+              hasMeaningfulChange = true;
+            }
+            continue;
+          }
+          const data = change.doc.data();
+          const sig = buildGroupSnapshotSignature(data);
+          const cached = mappedCache.get(docId);
+          if (cached && sig && cached.sig === sig) {
+            continue;
+          }
+          const mapped = mapGroupDoc(change.doc);
           mappedCache.set(docId, { sig, mapped });
-        }
-        return mapped;
-      });
-      for (const cachedId of mappedCache.keys()) {
-        if (!activeIds.has(cachedId)) {
-          mappedCache.delete(cachedId);
+          hasMeaningfulChange = true;
         }
       }
+
+      if (!hasMeaningfulChange) {
+        return;
+      }
+
+      const list = snapshot.docs.map((docSnap) => {
+        const cached = mappedCache.get(docSnap.id);
+        if (cached) return cached.mapped;
+        const data = docSnap.data();
+        const sig = buildGroupSnapshotSignature(data);
+        const mapped = mapGroupDoc(docSnap);
+        mappedCache.set(docSnap.id, { sig, mapped });
+        return mapped;
+      });
+
       list.sort((a, b) => {
         if (a.id === 'group-1') return -1;
         if (b.id === 'group-1') return 1;
@@ -245,15 +273,38 @@ export function subscribeGroupHistory(groupId, onHistory, onError) {
   }
   const path = `groups/${groupId}/history`;
   const q = query(collection(db, 'groups', groupId, 'history'), where('groupId', '==', groupId));
+  const recordCache = new Map();
+  let hasInitialSnapshot = false;
+
   return onSnapshot(
     q,
     (snapshot) => {
+      if (!hasInitialSnapshot) {
+        for (const d of snapshot.docs) {
+          const data = d.data();
+          recordCache.set(d.id, { ...data, id: data.id || d.id });
+        }
+        hasInitialSnapshot = true;
+      } else {
+        const changes = snapshot.docChanges();
+        if (changes.length === 0) {
+          return;
+        }
+        for (const change of changes) {
+          if (change.type === 'removed') {
+            recordCache.delete(change.doc.id);
+          } else {
+            const data = change.doc.data();
+            recordCache.set(change.doc.id, { ...data, id: data.id || change.doc.id });
+          }
+        }
+      }
+
       const records = snapshot.docs.map((d) => {
+        const cached = recordCache.get(d.id);
+        if (cached) return cached;
         const data = d.data();
-        return {
-          ...data,
-          id: data.id || d.id,
-        };
+        return { ...data, id: data.id || d.id };
       });
       onHistory(sortHistoryRecordsDesc(records));
     },

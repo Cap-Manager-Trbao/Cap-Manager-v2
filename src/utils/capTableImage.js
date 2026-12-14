@@ -591,7 +591,7 @@ export function renderCapTablePngBase64(params, options = {}) {
   const maxBase64Length =
     Number.isFinite(Number(options?.maxBase64Length)) && Number(options.maxBase64Length) > 0
       ? Number(options.maxBase64Length)
-      : 900_000;
+      : 480_000;
 
   const layout = computeCapTableImageLayout(params);
   const safeScale = chooseSafeImageScale(layout.canvasWidth, layout.canvasHeight, preferredScale);
@@ -615,33 +615,41 @@ export function renderCapTablePngBase64(params, options = {}) {
     return b64;
   }
 
-  // Fallback 1: 1x PNG when 2x PNG failed canvas limits or exceeded proxy size budget
-  if (safeScale > 1 && preferredMime === 'image/png') {
-    const png1x = tryEncode(1, 'image/png', quality);
-    if (png1x && png1x.length <= maxBase64Length) {
-      return png1x;
+  // Fallback 1: step down PNG scale (1.5x -> 1x) when 2x PNG exceeds upload budget
+  if (preferredMime === 'image/png') {
+    for (const stepScale of [1.5, 1]) {
+      if (safeScale > stepScale) {
+        const steppedPng = tryEncode(stepScale, 'image/png', quality);
+        if (steppedPng && steppedPng.length <= maxBase64Length) {
+          return steppedPng;
+        }
+        if (!b64) b64 = steppedPng;
+      }
     }
-    if (!b64) b64 = png1x;
   }
 
-  // Fallback 2: Compact 1x JPEG (much smaller than PNG for dense schedules)
-  const jpegScale = Math.min(safeScale, 1.25);
-  const jpeg1 = tryEncode(jpegScale, 'image/jpeg', 0.9);
-  if (jpeg1 && jpeg1.length <= maxBase64Length) {
-    return jpeg1;
+  // Fallback 2: Crisp JPEG compression (much smaller payload than PNG for dense schedules)
+  const jpegScale = Math.min(safeScale, 1.5);
+  const jpegHigh = tryEncode(jpegScale, 'image/jpeg', 0.88);
+  if (jpegHigh && jpegHigh.length <= maxBase64Length) {
+    return jpegHigh;
   }
-  const jpegLight = tryEncode(Math.min(safeScale, 1), 'image/jpeg', 0.8);
-  return jpegLight || jpeg1 || b64 || null;
+  const jpegMedium = tryEncode(Math.min(safeScale, 1), 'image/jpeg', 0.82);
+  if (jpegMedium && jpegMedium.length <= maxBase64Length) {
+    return jpegMedium;
+  }
+  const jpegLight = tryEncode(Math.min(safeScale, 0.85), 'image/jpeg', 0.72);
+  return jpegLight || jpegMedium || jpegHigh || b64 || null;
 }
 
 /**
- * Render a lightweight compact JPEG fallback (~80-220 KB) for retrying after proxy/upload failures.
+ * Render a lightweight compact JPEG fallback (~60-160 KB) for retrying after proxy/upload failures.
  */
 export function renderCapTableCompactFallbackBase64(params) {
   return renderCapTablePngBase64(params, {
     scale: 1,
     mimeType: 'image/jpeg',
-    quality: 0.86,
-    maxBase64Length: 350_000,
+    quality: 0.8,
+    maxBase64Length: 220_000,
   });
 }

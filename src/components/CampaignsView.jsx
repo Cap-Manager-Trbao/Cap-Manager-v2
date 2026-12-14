@@ -46,6 +46,9 @@ import {
 } from '../utils/offerGrouping.js';
 import { createId } from '../utils/storage.js';
 
+const getOfferRowClassName = (record) =>
+  record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '';
+
 const OfferEditorModal = memo(function OfferEditorModal({
   open,
   editingOffer,
@@ -1684,7 +1687,7 @@ function CampaignsView({
                               columns={columns}
                               rowKey="id"
                               tableLayout="fixed"
-                              rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
+                              rowClassName={getOfferRowClassName}
                               rowSelection={rowSelection}
                               pagination={false}
                               size="middle"
@@ -1840,7 +1843,7 @@ function CampaignsView({
                 columns={flatColumns}
                 rowKey="id"
                 tableLayout="fixed"
-                rowClassName={(record) => (record.hidden ? 'bg-slate-50/90 dark:bg-slate-800/40 opacity-65' : '')}
+                rowClassName={getOfferRowClassName}
                 rowSelection={rowSelection}
                 pagination={false}
                 size="middle"

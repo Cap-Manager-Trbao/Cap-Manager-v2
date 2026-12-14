@@ -31,6 +31,7 @@ import {
   normalizeMatrix,
   sortMembersWorkingFirst,
   sortOffersByPointsDesc,
+  transferOrSwapMemberCaps,
 } from './utils/capAlgorithm.js';
 import {
   addCustomFolder,
@@ -179,6 +180,8 @@ function loadSavedAuthSession() {
 }
 
 const VIEWER_ALLOWED_TABS = new Set(['dashboard', 'members', 'groups', 'history']);
+const EMPTY_OBJ = Object.freeze({});
+const EMPTY_ARR = Object.freeze([]);
 
 function getInitialDeepLinkParams() {
   try {
@@ -285,13 +288,13 @@ export default function App() {
     setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
-  const beginPendingCount = (mapRef, groupId) => {
+  const beginPendingCount = useCallback((mapRef, groupId) => {
     const key = String(groupId || 'default');
     const prevCount = mapRef.current.get(key) || 0;
     mapRef.current.set(key, prevCount + 1);
-  };
+  }, []);
 
-  const endPendingCount = (mapRef, groupId) => {
+  const endPendingCount = useCallback((mapRef, groupId) => {
     const key = String(groupId || 'default');
     const prevCount = mapRef.current.get(key) || 0;
     if (prevCount <= 1) {
@@ -299,23 +302,23 @@ export default function App() {
     } else {
       mapRef.current.set(key, prevCount - 1);
     }
-  };
+  }, []);
 
-  const getPendingIdsSet = (mapRef) => {
+  const getPendingIdsSet = useCallback((mapRef) => {
     const ids = new Set();
     for (const [key, count] of mapRef.current.entries()) {
       if (count > 0) ids.add(key);
     }
     return ids;
-  };
+  }, []);
 
-  const commitGroupsState = (updaterOrList) => {
+  const commitGroupsState = useCallback((updaterOrList) => {
     const nextList =
       typeof updaterOrList === 'function' ? updaterOrList(groupsRef.current) : updaterOrList;
     groupsRef.current = nextList;
     setGroups(nextList);
     return nextList;
-  };
+  }, []);
 
   // Throw Firestore fatal errors to ErrorBoundary
   if (syncError) {
@@ -594,6 +597,8 @@ export default function App() {
 
   const activeGroupRef = useRef(activeGroup);
   activeGroupRef.current = activeGroup;
+  const activeGroupIdRef = useRef(activeGroupId);
+  activeGroupIdRef.current = activeGroupId;
   const historyRef = useRef(history);
   historyRef.current = history;
   const distributionDateRef = useRef(distributionDate);
@@ -604,6 +609,14 @@ export default function App() {
   canEditActiveGroupRef.current = canEditActiveGroup;
   const lockedCellsByGroupRef = useRef(lockedCellsByGroup);
   lockedCellsByGroupRef.current = lockedCellsByGroup;
+  const telegramStatusRef = useRef(telegramStatus);
+  telegramStatusRef.current = telegramStatus;
+  const serverAuthGroupIdRef = useRef(serverAuthGroupId);
+  serverAuthGroupIdRef.current = serverAuthGroupId;
+  const deliveredMatrixHashesRef = useRef(deliveredMatrixHashes);
+  deliveredMatrixHashesRef.current = deliveredMatrixHashes;
+  const activeTabRef = useRef(safeTab);
+  activeTabRef.current = safeTab;
 
   // Enforce Viewer tab restrictions when not logged in as Leader of the active group
   useEffect(() => {
@@ -796,35 +809,38 @@ export default function App() {
   );
   const telegramSentAtForCurrentDate = deliveredEntryForCurrentDate?.sentAt || '';
 
-  const refreshTelegramStatus = async (
-    targetGroupId = activeGroup?.id || '',
-    { checkHealth = false } = {}
-  ) => {
-    const status = await fetchTelegramServerStatus(targetGroupId, { checkHealth });
-    if (!status.ok) return;
-    if (status.serverNowMs) {
-      setVietnamServerTimeOffsetMs(status.serverNowMs);
-    }
-    setTelegramStatus((prev) => ({
-      ...prev,
-      checked: true,
-      configured: status.configured,
-      defaultConfigured: status.defaultConfigured,
-      encryptionEnvConfigured: status.encryptionEnvConfigured,
-      encryptionKeySource: status.encryptionKeySource || 'none',
-      encryptionKeyFingerprint: status.encryptionKeyFingerprint || '',
-      sessionSecretPersistent: Boolean(status.sessionSecretPersistent),
-      sessionSecretSource: status.sessionSecretSource || 'ephemeral',
-      cronSecretConfigured: Boolean(status.cronSecretConfigured),
-      botHealth: checkHealth ? status.botHealth : prev.botHealth,
-      publicBaseUrl: status.publicBaseUrl || '',
-      byGroup: status.byGroup || {},
-      serverDateVN: status.serverDateVN || '',
-      serverTimeVN: status.serverTimeVN,
-    }));
-  };
+  const refreshTelegramStatus = useCallback(
+    async (
+      targetGroupId = activeGroupRef.current?.id || '',
+      { checkHealth = false } = {}
+    ) => {
+      const status = await fetchTelegramServerStatus(targetGroupId, { checkHealth });
+      if (!status.ok) return;
+      if (status.serverNowMs) {
+        setVietnamServerTimeOffsetMs(status.serverNowMs);
+      }
+      setTelegramStatus((prev) => ({
+        ...prev,
+        checked: true,
+        configured: status.configured,
+        defaultConfigured: status.defaultConfigured,
+        encryptionEnvConfigured: status.encryptionEnvConfigured,
+        encryptionKeySource: status.encryptionKeySource || 'none',
+        encryptionKeyFingerprint: status.encryptionKeyFingerprint || '',
+        sessionSecretPersistent: Boolean(status.sessionSecretPersistent),
+        sessionSecretSource: status.sessionSecretSource || 'ephemeral',
+        cronSecretConfigured: Boolean(status.cronSecretConfigured),
+        botHealth: checkHealth ? status.botHealth : prev.botHealth,
+        publicBaseUrl: status.publicBaseUrl || '',
+        byGroup: status.byGroup || {},
+        serverDateVN: status.serverDateVN || '',
+        serverTimeVN: status.serverTimeVN,
+      }));
+    },
+    []
+  );
 
-  const formatSyncErrorMessage = (error, fallbackMsg) => {
+  const formatSyncErrorMessage = useCallback((error, fallbackMsg) => {
     const raw = error instanceof Error ? error.message : String(error || '');
     const lower = raw.toLowerCase();
     if (lower.includes('quota exceeded')) {
@@ -837,42 +853,45 @@ export default function App() {
       return 'Dữ liệu chưa hợp lệ hoặc máy chủ từ chối ghi. Vui lòng tải lại trang và thử lại.';
     }
     return fallbackMsg;
-  };
+  }, []);
 
-  const enqueueGroupAction = (groupId, taskFn) => {
-    const key = String(groupId || 'default');
-    beginPendingCount(pendingGroupEditsRef, key);
-    const prev = groupActionQueuesRef.current.get(key) || Promise.resolve();
-    const next = prev
-      .catch(() => false)
-      .then(() => taskFn())
-      .finally(() => {
-        endPendingCount(pendingGroupEditsRef, key);
+  const enqueueGroupAction = useCallback(
+    (groupId, taskFn) => {
+      const key = String(groupId || 'default');
+      beginPendingCount(pendingGroupEditsRef, key);
+      const prev = groupActionQueuesRef.current.get(key) || Promise.resolve();
+      const next = prev
+        .catch(() => false)
+        .then(() => taskFn())
+        .finally(() => {
+          endPendingCount(pendingGroupEditsRef, key);
+        });
+      const cleanup = next.finally(() => {
+        if (groupActionQueuesRef.current.get(key) === cleanup) {
+          groupActionQueuesRef.current.delete(key);
+        }
       });
-    const cleanup = next.finally(() => {
-      if (groupActionQueuesRef.current.get(key) === cleanup) {
-        groupActionQueuesRef.current.delete(key);
-      }
-    });
-    groupActionQueuesRef.current.set(key, cleanup);
-    return next;
-  };
+      groupActionQueuesRef.current.set(key, cleanup);
+      return next;
+    },
+    [beginPendingCount, endPendingCount]
+  );
 
-  const cancelPendingCellEdits = (groupId = null) => {
+  const cancelPendingCellEdits = useCallback((groupId = null) => {
     const pending = pendingCellFlushRef.current;
     if (!pending) return;
     if (groupId && pending.groupId && pending.groupId !== groupId) return;
     clearTimeout(pending.timer);
     pendingCellFlushRef.current = null;
-  };
+  }, []);
 
-  const flushPendingCellEdits = async () => {
+  const flushPendingCellEdits = useCallback(async () => {
     const pending = pendingCellFlushRef.current;
     if (!pending) return true;
     pendingCellFlushRef.current = null;
     clearTimeout(pending.timer);
     return pending.flush();
-  };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -882,72 +901,114 @@ export default function App() {
     };
   }, []);
 
-  const updateActiveGroup = async (updater, newPassword = '', options = {}) => {
-    const targetId = activeGroupRef.current?.id;
-    if (!targetId) return false;
-    const currentGroup =
-      groupsRef.current.find((g) => g.id === targetId) || activeGroupRef.current;
-    if (!currentGroup) return false;
+  const promptLeaderReauthOn401 = useCallback(
+    (targetGroup = activeGroupRef.current, customMsg = '') => {
+      setServerAuthGroupId(null);
+      setLoginPreselectGroup(targetGroup || activeGroupRef.current);
+      setLoginModalOpen(true);
+      messageApi.warning(
+        customMsg ||
+          'Phiên đăng nhập Leader trên máy chủ đã hết hạn. Vui lòng xác nhận lại mật khẩu Leader.'
+      );
+    },
+    [messageApi]
+  );
 
-    cancelPendingCellEdits(targetId);
+  const requireLeaderPermission = useCallback(() => {
+    if (canEditActiveGroupRef.current) return true;
+    const current = activeGroupRef.current;
+    messageApi.warning(`Vui lòng đăng nhập tài khoản Leader của ${current?.name} để chỉnh sửa.`);
+    setLoginPreselectGroup(current);
+    setLoginModalOpen(true);
+    return false;
+  }, [messageApi]);
 
-    if ((pendingGroupEditsRef.current.get(targetId) || 0) === 0) {
-      rollbackSnapshotByGroupRef.current.set(targetId, currentGroup);
-    }
+  const requestTelegramReauth = useCallback(
+    (pendingAction, targetGroup = activeGroupRef.current) => {
+      pendingTelegramActionRef.current = pendingAction || null;
+      setServerAuthGroupId(null);
+      setLoginPreselectGroup(targetGroup || activeGroupRef.current);
+      setLoginModalOpen(true);
+      messageApi.info('Vui lòng xác nhận mật khẩu Leader để kích hoạt phiên gửi Telegram.');
+    },
+    [messageApi]
+  );
 
-    const nextGroup = updater(currentGroup);
-    commitGroupsState((prev) =>
-      prev.map((g) => (g.id === targetId ? nextGroup : g))
-    );
+  const updateActiveGroup = useCallback(
+    async (updater, newPassword = '', options = {}) => {
+      const targetId = activeGroupRef.current?.id;
+      if (!targetId) return false;
+      const currentGroup =
+        groupsRef.current.find((g) => g.id === targetId) || activeGroupRef.current;
+      if (!currentGroup) return false;
 
-    return enqueueGroupAction(targetId, async () => {
-      const expectedUpdatedAtMs =
-        options.expectedUpdatedAtMs ??
-        (lastKnownUpdatedAtByGroupRef.current.get(targetId) || nextGroup.updatedAtMs || 0);
-      const requestOptions = {
-        ...options,
-        expectedUpdatedAtMs,
-        enforceConflictCheck: false,
-        forceOverwrite: true,
-      };
-      const prePatchFirestoreTs =
-        lastObservedFirestoreTsByGroupRef.current.get(targetId) || 0;
+      cancelPendingCellEdits(targetId);
 
-      const res = await updateGroupOnServer(targetId, nextGroup, newPassword, requestOptions);
-      const remainingInQueue = pendingGroupEditsRef.current.get(targetId) || 1;
-      if (!res.ok) {
-        if (remainingInQueue <= 1 || res.status === 401) {
-          const rollbackGroup = rollbackSnapshotByGroupRef.current.get(targetId) || currentGroup;
+      if ((pendingGroupEditsRef.current.get(targetId) || 0) === 0) {
+        rollbackSnapshotByGroupRef.current.set(targetId, currentGroup);
+      }
+
+      const nextGroup = updater(currentGroup);
+      commitGroupsState((prev) =>
+        prev.map((g) => (g.id === targetId ? nextGroup : g))
+      );
+
+      return enqueueGroupAction(targetId, async () => {
+        const expectedUpdatedAtMs =
+          options.expectedUpdatedAtMs ??
+          (lastKnownUpdatedAtByGroupRef.current.get(targetId) || nextGroup.updatedAtMs || 0);
+        const requestOptions = {
+          ...options,
+          expectedUpdatedAtMs,
+          enforceConflictCheck: false,
+          forceOverwrite: true,
+        };
+        const prePatchFirestoreTs =
+          lastObservedFirestoreTsByGroupRef.current.get(targetId) || 0;
+
+        const res = await updateGroupOnServer(targetId, nextGroup, newPassword, requestOptions);
+        const remainingInQueue = pendingGroupEditsRef.current.get(targetId) || 1;
+        if (!res.ok) {
+          if (remainingInQueue <= 1 || res.status === 401) {
+            const rollbackGroup = rollbackSnapshotByGroupRef.current.get(targetId) || currentGroup;
+            rollbackSnapshotByGroupRef.current.delete(targetId);
+            commitGroupsState((prev) =>
+              prev.map((g) => (g.id === targetId ? rollbackGroup : g))
+            );
+          }
+          if (res.status === 401) {
+            promptLeaderReauthOn401(currentGroup);
+          } else {
+            messageApi.error(
+              res.error || 'Không thể đồng bộ thay đổi lên máy chủ. Vui lòng thử lại.'
+            );
+          }
+          return false;
+        }
+        if (remainingInQueue <= 1) {
           rollbackSnapshotByGroupRef.current.delete(targetId);
-          commitGroupsState((prev) =>
-            prev.map((g) => (g.id === targetId ? rollbackGroup : g))
-          );
         }
-        if (res.status === 401) {
-          promptLeaderReauthOn401(currentGroup);
-        } else {
-          messageApi.error(
-            res.error || 'Không thể đồng bộ thay đổi lên máy chủ. Vui lòng thử lại.'
-          );
+        recentWriteGuardByGroupRef.current.set(targetId, {
+          prePatchFirestoreTs,
+          patchDoneAtMs: Date.now(),
+        });
+        if (res.updatedAtMs) {
+          lastKnownUpdatedAtByGroupRef.current.set(targetId, res.updatedAtMs);
         }
-        return false;
-      }
-      if (remainingInQueue <= 1) {
-        rollbackSnapshotByGroupRef.current.delete(targetId);
-      }
-      recentWriteGuardByGroupRef.current.set(targetId, {
-        prePatchFirestoreTs,
-        patchDoneAtMs: Date.now(),
+        if (res.session && authSessionRef.current?.groupId === targetId) {
+          setAuthSession(res.session);
+        }
+        return true;
       });
-      if (res.updatedAtMs) {
-        lastKnownUpdatedAtByGroupRef.current.set(targetId, res.updatedAtMs);
-      }
-      if (res.session && authSessionRef.current?.groupId === targetId) {
-        setAuthSession(res.session);
-      }
-      return true;
-    });
-  };
+    },
+    [
+      cancelPendingCellEdits,
+      commitGroupsState,
+      enqueueGroupAction,
+      messageApi,
+      promptLeaderReauthOn401,
+    ]
+  );
 
   const notify = useCallback(
     (type, text) => {
@@ -957,511 +1018,650 @@ export default function App() {
     },
     [messageApi]
   );
-
-  const promptLeaderReauthOn401 = (targetGroup = activeGroupRef.current, customMsg = '') => {
-    setServerAuthGroupId(null);
-    setLoginPreselectGroup(targetGroup || activeGroupRef.current);
-    setLoginModalOpen(true);
-    messageApi.warning(
-      customMsg ||
-        'Phiên đăng nhập Leader trên máy chủ đã hết hạn. Vui lòng xác nhận lại mật khẩu Leader.'
-    );
-  };
-
-  const requireLeaderPermission = () => {
-    if (canEditActiveGroupRef.current) return true;
-    const current = activeGroupRef.current;
-    messageApi.warning(`Vui lòng đăng nhập tài khoản Leader của ${current?.name} để chỉnh sửa.`);
-    setLoginPreselectGroup(current);
-    setLoginModalOpen(true);
-    return false;
-  };
-
-  const requestTelegramReauth = (pendingAction, targetGroup = activeGroup) => {
-    pendingTelegramActionRef.current = pendingAction || null;
-    setServerAuthGroupId(null);
-    setLoginPreselectGroup(targetGroup || activeGroup);
-    setLoginModalOpen(true);
-    messageApi.info('Vui lòng xác nhận mật khẩu Leader để kích hoạt phiên gửi Telegram.');
-  };
-
   // Auth Handlers (verified authoritatively via server /api/auth/login)
-  const handleLogin = async (username, password, rememberMe = false) => {
-    try {
-      const serverRes = await loginLeaderOnServer(username, password, rememberMe);
-      if (!serverRes.ok || !serverRes.session) {
-        messageApi.error(
-          serverRes.status === 0
-            ? serverRes.error || 'Không thể kết nối máy chủ để xác thực Leader. Vui lòng thử lại.'
-            : serverRes.error || 'Sai tên đăng nhập hoặc mật khẩu Leader.'
+  const handleLogin = useCallback(
+    async (username, password, rememberMe = false) => {
+      try {
+        const serverRes = await loginLeaderOnServer(username, password, rememberMe);
+        if (!serverRes.ok || !serverRes.session) {
+          messageApi.error(
+            serverRes.status === 0
+              ? serverRes.error || 'Không thể kết nối máy chủ để xác thực Leader. Vui lòng thử lại.'
+              : serverRes.error || 'Sai tên đăng nhập hoặc mật khẩu Leader.'
+          );
+          return false;
+        }
+
+        const matchedGroup = groupsRef.current.find((g) => g.id === serverRes.session.groupId);
+        expiredNoticeShownRef.current = false;
+        setAuthSession(serverRes.session);
+        setActiveGroupId(serverRes.session.groupId);
+        setServerAuthGroupId(serverRes.session.groupId);
+        messageApi.success(
+          `Đã đăng nhập quyền Nhóm trưởng: ${matchedGroup?.name || serverRes.session.displayName}`
         );
-        return false;
-      }
 
-      const matchedGroup = groups.find((g) => g.id === serverRes.session.groupId);
-      expiredNoticeShownRef.current = false;
-      setAuthSession(serverRes.session);
-      setActiveGroupId(serverRes.session.groupId);
-      setServerAuthGroupId(serverRes.session.groupId);
-      messageApi.success(
-        `Đã đăng nhập quyền Nhóm trưởng: ${matchedGroup?.name || serverRes.session.displayName}`
-      );
-
-      const pending = pendingTelegramActionRef.current;
-      const result = serverRes;
-      if (pending && serverRes.ok && pending.groupId === result.session.groupId) {
-        pendingTelegramActionRef.current = null;
-        void (async () => {
-          if (pending.type === 'test') {
-            await handleTestTelegram(pending.groupId, pending.chatId, {
-              botToken: pending.botToken || '',
-              allowReauthPrompt: false,
-            });
-          } else if (pending.type === 'saveToken') {
-            await handleSaveGroupTelegramBotToken(pending.groupId, pending.botToken, {
-              allowReauthPrompt: false,
-            });
-          } else if (pending.type === 'deleteToken') {
-            await handleDeleteGroupTelegramBotToken(pending.groupId, {
-              allowReauthPrompt: false,
-            });
-          } else if (pending.type === 'photo') {
-            const meta = {
-              distributionDate: pending.distributionDate,
-              matrixHash: pending.matrixHash,
-            };
-            let sentAsPhoto = false;
-            let tgRes = await sendTelegramPhoto(
-              pending.groupId,
-              pending.imageBase64,
-              pending.caption,
-              pending.replyMarkup || null,
-              meta
-            );
-            if (tgRes.ok) {
-              sentAsPhoto = true;
-            } else if (pending.fallbackCaption && pending.fallbackCaption !== pending.caption && !tgRes.fatalPermission) {
-              tgRes = await sendTelegramPhoto(
+        const pending = pendingTelegramActionRef.current;
+        const result = serverRes;
+        if (pending && serverRes.ok && pending.groupId === result.session.groupId) {
+          pendingTelegramActionRef.current = null;
+          void (async () => {
+            if (pending.type === 'test') {
+              await handleTestTelegram(pending.groupId, pending.chatId, {
+                botToken: pending.botToken || '',
+                allowReauthPrompt: false,
+              });
+            } else if (pending.type === 'saveToken') {
+              await handleSaveGroupTelegramBotToken(pending.groupId, pending.botToken, {
+                allowReauthPrompt: false,
+              });
+            } else if (pending.type === 'deleteToken') {
+              await handleDeleteGroupTelegramBotToken(pending.groupId, {
+                allowReauthPrompt: false,
+              });
+            } else if (pending.type === 'photo') {
+              const meta = {
+                distributionDate: pending.distributionDate,
+                matrixHash: pending.matrixHash,
+              };
+              let sentAsPhoto = false;
+              let tgRes = await sendTelegramPhoto(
                 pending.groupId,
                 pending.imageBase64,
-                pending.fallbackCaption,
+                pending.caption,
                 pending.replyMarkup || null,
                 meta
               );
               if (tgRes.ok) {
                 sentAsPhoto = true;
+              } else if (pending.fallbackCaption && pending.fallbackCaption !== pending.caption && !tgRes.fatalPermission) {
+                tgRes = await sendTelegramPhoto(
+                  pending.groupId,
+                  pending.imageBase64,
+                  pending.fallbackCaption,
+                  pending.replyMarkup || null,
+                  meta
+                );
+                if (tgRes.ok) {
+                  sentAsPhoto = true;
+                }
               }
-            }
-            if (!sentAsPhoto && !tgRes.fatalPermission && pending.compactImageBase64 && pending.compactImageBase64 !== pending.imageBase64) {
-              tgRes = await sendTelegramPhoto(
+              if (!sentAsPhoto && !tgRes.fatalPermission && pending.compactImageBase64 && pending.compactImageBase64 !== pending.imageBase64) {
+                tgRes = await sendTelegramPhoto(
+                  pending.groupId,
+                  pending.compactImageBase64,
+                  pending.fallbackCaption || pending.caption,
+                  pending.replyMarkup || null,
+                  meta
+                );
+                if (!tgRes.ok && !tgRes.fatalPermission && (tgRes.status === 0 || tgRes.status >= 500 || tgRes.status === 429)) {
+                  await new Promise((r) => setTimeout(r, 1200));
+                  tgRes = await sendTelegramPhoto(
+                    pending.groupId,
+                    pending.compactImageBase64,
+                    pending.fallbackCaption || pending.caption,
+                    pending.replyMarkup || null,
+                    meta
+                  );
+                }
+                if (tgRes.ok) {
+                  sentAsPhoto = true;
+                }
+              }
+              const photoError = !sentAsPhoto ? tgRes.error : '';
+              if (!sentAsPhoto && pending.fallbackMessage) {
+                console.warn('[Telegram sendPhoto reauth] Falling back to text notification:', photoError || tgRes.status);
+                tgRes = await sendTelegramNotification(
+                  pending.groupId,
+                  pending.fallbackMessage,
+                  pending.replyMarkup || null,
+                  meta
+                );
+              }
+              if (tgRes.ok) {
+                if (pending.distributionDate && pending.matrixHash) {
+                  setDeliveredMatrixHashes((prev) => ({
+                    ...prev,
+                    [`${pending.groupId}:${pending.distributionDate}`]: {
+                      matrixHash: pending.matrixHash,
+                      sentAt: new Date().toISOString(),
+                    },
+                  }));
+                  void refreshTelegramStatus(pending.groupId);
+                }
+                if (sentAsPhoto) {
+                  messageApi.success(
+                    pending.successMessage ||
+                      `${getDefaultBotLabel(pending.groupId)} đã gửi ảnh bảng chia cap vào Group Telegram.`
+                  );
+                } else {
+                  messageApi.warning(
+                    `${getDefaultBotLabel(pending.groupId)} chưa gửi được ảnh (${photoError || 'lỗi tải ảnh'}), đã gửi tin nhắn văn bản dự phòng vào Group Telegram.`,
+                    7
+                  );
+                }
+              } else {
+                messageApi.warning(`Chưa gửi được Telegram: ${tgRes.error || photoError}`);
+              }
+            } else if (pending.type === 'notify') {
+              const meta = {
+                distributionDate: pending.distributionDate,
+                matrixHash: pending.matrixHash,
+              };
+              const tgRes = await sendTelegramNotification(
                 pending.groupId,
-                pending.compactImageBase64,
-                pending.fallbackCaption || pending.caption,
+                pending.message,
                 pending.replyMarkup || null,
                 meta
               );
               if (tgRes.ok) {
-                sentAsPhoto = true;
-              }
-            }
-            const photoError = !sentAsPhoto ? tgRes.error : '';
-            if (!sentAsPhoto && pending.fallbackMessage) {
-              console.warn('[Telegram sendPhoto reauth] Falling back to text notification:', photoError || tgRes.status);
-              tgRes = await sendTelegramNotification(
-                pending.groupId,
-                pending.fallbackMessage,
-                pending.replyMarkup || null,
-                meta
-              );
-            }
-            if (tgRes.ok) {
-              if (pending.distributionDate && pending.matrixHash) {
-                setDeliveredMatrixHashes((prev) => ({
-                  ...prev,
-                  [`${pending.groupId}:${pending.distributionDate}`]: {
-                    matrixHash: pending.matrixHash,
-                    sentAt: new Date().toISOString(),
-                  },
-                }));
-                void refreshTelegramStatus(pending.groupId);
-              }
-              if (sentAsPhoto) {
+                if (pending.distributionDate && pending.matrixHash) {
+                  setDeliveredMatrixHashes((prev) => ({
+                    ...prev,
+                    [`${pending.groupId}:${pending.distributionDate}`]: {
+                      matrixHash: pending.matrixHash,
+                      sentAt: new Date().toISOString(),
+                    },
+                  }));
+                  void refreshTelegramStatus(pending.groupId);
+                }
                 messageApi.success(
-                  pending.successMessage ||
-                    `${getDefaultBotLabel(pending.groupId)} đã gửi ảnh bảng chia cap vào Group Telegram.`
+                  pending.successMessage || 'Đã gửi thông báo bảng chia cap vào Group Telegram.'
                 );
               } else {
-                messageApi.warning(
-                  `${getDefaultBotLabel(pending.groupId)} chưa gửi được ảnh (${photoError || 'lỗi tải ảnh'}), đã gửi tin nhắn văn bản dự phòng vào Group Telegram.`,
-                  7
-                );
+                messageApi.warning(`Chưa gửi được Telegram: ${tgRes.error}`);
               }
-            } else {
-              messageApi.warning(`Chưa gửi được Telegram: ${tgRes.error || photoError}`);
             }
-          } else if (pending.type === 'notify') {
-            const meta = {
-              distributionDate: pending.distributionDate,
-              matrixHash: pending.matrixHash,
-            };
-            const tgRes = await sendTelegramNotification(
-              pending.groupId,
-              pending.message,
-              pending.replyMarkup || null,
-              meta
-            );
-            if (tgRes.ok) {
-              if (pending.distributionDate && pending.matrixHash) {
-                setDeliveredMatrixHashes((prev) => ({
-                  ...prev,
-                  [`${pending.groupId}:${pending.distributionDate}`]: {
-                    matrixHash: pending.matrixHash,
-                    sentAt: new Date().toISOString(),
-                  },
-                }));
-                void refreshTelegramStatus(pending.groupId);
-              }
-              messageApi.success(
-                pending.successMessage || 'Đã gửi thông báo bảng chia cap vào Group Telegram.'
-              );
-            } else {
-              messageApi.warning(`Chưa gửi được Telegram: ${tgRes.error}`);
-            }
-          }
-        })();
-      } else if (pending) {
-        pendingTelegramActionRef.current = null;
+          })();
+        } else if (pending) {
+          pendingTelegramActionRef.current = null;
+        }
+
+        return true;
+      } catch {
+        messageApi.error('Lỗi xác thực tài khoản Leader. Vui lòng thử lại.');
+        return false;
       }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [messageApi, refreshTelegramStatus]
+  );
 
-      return true;
-    } catch {
-      messageApi.error('Lỗi xác thực tài khoản Leader. Vui lòng thử lại.');
-      return false;
-    }
-  };
-
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     void logoutLeaderOnServer();
     setAuthSession(null);
     setServerAuthGroupId(null);
     pendingTelegramActionRef.current = null;
-    if (!VIEWER_ALLOWED_TABS.has(activeTab)) {
+    if (!VIEWER_ALLOWED_TABS.has(activeTabRef.current)) {
       setActiveTab('dashboard');
     }
     messageApi.info('Đã chuyển sang chế độ người xem (Xem chia cap, Quản lý ca làm & Nhóm).');
-  };
+  }, [messageApi]);
 
-  const handleChangeLeaderPassword = async (currentPassword, newPassword) => {
-    if (!activeGroup || !canEditActiveGroup) {
-      return { ok: false, error: 'Bạn cần đăng nhập quyền Leader của nhóm này.' };
-    }
-    try {
-      const res = await changeLeaderPasswordOnServer(
-        activeGroup.id,
-        currentPassword,
-        newPassword
-      );
-      if (res?.ok) {
-        if (res.session) {
-          setAuthSession(res.session);
-          setServerAuthGroupId(activeGroup.id);
-        }
-        messageApi.success(
-          `Đã đổi mật khẩu Leader cho ${activeGroup.name} và tự động đăng xuất mọi thiết bị khác.`
+  const handleChangeLeaderPassword = useCallback(
+    async (currentPassword, newPassword) => {
+      const currentGroup = activeGroupRef.current;
+      if (!currentGroup || !canEditActiveGroupRef.current) {
+        return { ok: false, error: 'Bạn cần đăng nhập quyền Leader của nhóm này.' };
+      }
+      try {
+        const res = await changeLeaderPasswordOnServer(
+          currentGroup.id,
+          currentPassword,
+          newPassword
         );
-        return { ok: true };
-      }
-      if (res?.status === 401) {
-        promptLeaderReauthOn401(activeGroup);
-      }
-      return { ok: false, error: res?.error || 'Không thể đổi mật khẩu.' };
-    } catch {
-      return { ok: false, error: 'Lỗi hệ thống khi cập nhật mật khẩu.' };
-    }
-  };
-
-  const handleResetGroupPassword = async (targetGroupId, newPassword) => {
-    if (!authSession || authSession.groupId !== 'group-1') {
-      return { ok: false, error: 'Chỉ Leader Nhóm 1 mới có quyền đặt lại mật khẩu cho nhóm khác.' };
-    }
-    try {
-      const res = await resetGroupPasswordByGroupOneOnServer(targetGroupId, newPassword);
-      if (res?.ok) {
-        const targetGrp = groupsRef.current.find((g) => g.id === targetGroupId);
-        messageApi.success(
-          `Đã đặt lại mật khẩu Leader cho ${targetGrp?.name || targetGroupId}.`
-        );
-        return { ok: true };
-      }
-      if (res?.status === 401) {
-        promptLeaderReauthOn401(groupsRef.current.find((g) => g.id === 'group-1') || activeGroup);
-      }
-      return { ok: false, error: res?.error || 'Không thể đặt lại mật khẩu cho nhóm này.' };
-    } catch {
-      return { ok: false, error: 'Lỗi hệ thống khi đặt lại mật khẩu nhóm.' };
-    }
-  };
-
-  // Group CRUD (persisted through authenticated server gateway -> Firestore)
-  const handleCreateGroup = async ({
-    name,
-    description,
-    leaderDisplayName,
-    leaderUsername,
-    leaderPassword,
-    telegramEnabled,
-    telegramChatId,
-    telegramBotToken,
-  }) => {
-    try {
-      const takenCheck = await checkLeaderUsernameOnServer(leaderUsername);
-      if (takenCheck.ok && takenCheck.taken) {
-        messageApi.error(`Tài khoản "${leaderUsername}" đã tồn tại. Vui lòng chọn tên đăng nhập khác.`);
-        return false;
-      }
-
-      const newId = createId('group');
-      const newCampaigns = [];
-      const newMembers = [
-        {
-          id: createId('mem'),
-          name: leaderDisplayName.replace(/\s*\(.*?\)\s*/g, '').trim() || 'Leader',
-          isLeader: true,
-          isNew: false,
-          active: true,
-          priority: 'normal',
-          shifts: ['ca1', 'ca2', 'ca3'],
-          shiftSchedule: { [getTodayDateString()]: ['ca1', 'ca2', 'ca3'] },
-        },
-      ];
-      const newMatrix = createEmptyMatrix(newCampaigns, newMembers);
-
-      const newGroup = {
-        id: newId,
-        name,
-        description,
-        leaderAccount: {
-          username: leaderUsername,
-          displayName: leaderDisplayName,
-        },
-        members: newMembers,
-        campaigns: newCampaigns,
-        customFolders: [],
-        matrix: newMatrix,
-        autoBackup: newMatrix,
-        settings: {
-          ...DEFAULT_SETTINGS,
-          telegramEnabled: Boolean(telegramEnabled),
-          telegramChatId: String(telegramChatId || '').trim(),
-        },
-      };
-
-      const created = await createGroupOnServer(newGroup, leaderPassword);
-      if (!created.ok) {
-        messageApi.error(created.error || 'Không thể tạo nhóm mới trên cơ sở dữ liệu.');
-        return false;
-      }
-
-      const resolvedGroupId = created.groupId || newId;
-      const resolvedLeader = created.leaderAccount || newGroup.leaderAccount;
-      const optimisticGroup = {
-        id: resolvedGroupId,
-        name,
-        description,
-        leaderAccount: resolvedLeader,
-        members: newMembers,
-        campaigns: newCampaigns,
-        customFolders: [],
-        matrix: newMatrix,
-        autoBackup: newMatrix,
-        completions: {},
-        dailyDrafts: {},
-        settings: newGroup.settings,
-        createdAtMs: Date.now(),
-      };
-      commitGroupsState((prev) =>
-        prev.some((g) => g.id === resolvedGroupId) ? prev : [...prev, optimisticGroup]
-      );
-      setActiveGroupId(resolvedGroupId);
-      setAuthSession(
-        created.session || {
-          username: resolvedLeader.username,
-          displayName: resolvedLeader.displayName,
-          groupId: resolvedGroupId,
+        if (res?.ok) {
+          if (res.session) {
+            setAuthSession(res.session);
+            setServerAuthGroupId(currentGroup.id);
+          }
+          messageApi.success(
+            `Đã đổi mật khẩu Leader cho ${currentGroup.name} và tự động đăng xuất mọi thiết bị khác.`
+          );
+          return { ok: true };
         }
-      );
-      setServerAuthGroupId(resolvedGroupId);
+        if (res?.status === 401) {
+          promptLeaderReauthOn401(currentGroup);
+        }
+        return { ok: false, error: res?.error || 'Không thể đổi mật khẩu.' };
+      } catch {
+        return { ok: false, error: 'Lỗi hệ thống khi cập nhật mật khẩu.' };
+      }
+    },
+    [messageApi, promptLeaderReauthOn401]
+  );
 
-      const cleanBotToken = String(telegramBotToken || '').trim();
-      if (cleanBotToken) {
-        const botRes = await saveGroupTelegramBotToken(resolvedGroupId, cleanBotToken);
-        if (!botRes.ok) {
-          messageApi.warning(
-            `Đã tạo nhóm, nhưng chưa lưu được Bot Token riêng: ${botRes.error}`
+  const handleResetGroupPassword = useCallback(
+    async (targetGroupId, newPassword) => {
+      const session = authSessionRef.current;
+      if (!session || session.groupId !== 'group-1') {
+        return { ok: false, error: 'Chỉ Leader Nhóm 1 mới có quyền đặt lại mật khẩu cho nhóm khác.' };
+      }
+      try {
+        const res = await resetGroupPasswordByGroupOneOnServer(targetGroupId, newPassword);
+        if (res?.ok) {
+          const targetGrp = groupsRef.current.find((g) => g.id === targetGroupId);
+          messageApi.success(
+            `Đã đặt lại mật khẩu Leader cho ${targetGrp?.name || targetGroupId}.`
+          );
+          return { ok: true };
+        }
+        if (res?.status === 401) {
+          promptLeaderReauthOn401(
+            groupsRef.current.find((g) => g.id === 'group-1') || activeGroupRef.current
           );
         }
+        return { ok: false, error: res?.error || 'Không thể đặt lại mật khẩu cho nhóm này.' };
+      } catch {
+        return { ok: false, error: 'Lỗi hệ thống khi đặt lại mật khẩu nhóm.' };
       }
-      void refreshTelegramStatus(resolvedGroupId);
-      return true;
-    } catch {
-      messageApi.error('Không thể tạo nhóm mới trên cơ sở dữ liệu.');
-      return false;
-    }
-  };
+    },
+    [messageApi, promptLeaderReauthOn401]
+  );
 
-  const handleUpdateGroup = async (groupId, updates, newPassword = '') => {
-    try {
-      const targetCheck = groupsRef.current.find((g) => g.id === groupId);
-      if (!targetCheck) return false;
-
-      if (updates.leaderAccount?.username) {
-        const takenCheck = await checkLeaderUsernameOnServer(updates.leaderAccount.username, groupId);
-        if (takenCheck.ok && takenCheck.taken) {
-          messageApi.error(`Tài khoản "${updates.leaderAccount.username}" đã thuộc về nhóm khác.`);
-          return false;
+  // Group CRUD (persisted through authenticated server gateway -> Firestore)
+  const pruneGroupScopedCaches = useCallback(
+    (groupId) => {
+      if (!groupId) return;
+      const prefix = `${groupId}:`;
+      clearUndoForGroup(groupId);
+      setLockedCellsByGroup((prev) => {
+        const next = {};
+        for (const [k, v] of Object.entries(prev || {})) {
+          if (!k.startsWith(prefix)) next[k] = v;
         }
-      }
-
-      let updatedSession = null;
-      const synced = await enqueueGroupAction(groupId, async () => {
-        const existingGroup = groupsRef.current.find((g) => g.id === groupId);
-        if (!existingGroup) return false;
-        const nextGroup = {
-          ...existingGroup,
-          ...updates,
-          settings: updates.settings
-            ? { ...(existingGroup.settings || DEFAULT_SETTINGS), ...updates.settings }
-            : existingGroup.settings,
-        };
-        commitGroupsState((prev) => prev.map((g) => (g.id === groupId ? nextGroup : g)));
-        const res = await updateGroupOnServer(groupId, nextGroup, newPassword, {
-          preserveLatestMembers: true,
-          preserveLatestWorkspace: true,
-          syncLeaderCredentials: true,
-          enforceConflictCheck: false,
-          auditAction: 'group_update',
-          auditSummary: `Cập nhật thông tin ${nextGroup.name || groupId}`,
-        });
-        if (!res.ok) {
-          commitGroupsState((prev) => prev.map((g) => (g.id === groupId ? existingGroup : g)));
-          if (res.status === 401) {
-            promptLeaderReauthOn401(existingGroup);
-          } else {
-            messageApi.error(res.error || 'Không thể cập nhật thông tin nhóm.');
-          }
-          return false;
-        }
-        if (res.updatedAtMs) {
-          lastKnownUpdatedAtByGroupRef.current.set(groupId, res.updatedAtMs);
-        }
-        updatedSession = res.session || null;
-        return true;
+        return next;
       });
+      setAlternativesByGroup((prev) => {
+        const next = {};
+        for (const [k, v] of Object.entries(prev || {})) {
+          if (!k.startsWith(prefix) && k !== groupId) next[k] = v;
+        }
+        return next;
+      });
+      setDeliveredMatrixHashes((prev) => {
+        const next = {};
+        for (const [k, v] of Object.entries(prev || {})) {
+          if (!k.startsWith(prefix)) next[k] = v;
+        }
+        return next;
+      });
+    },
+    [clearUndoForGroup]
+  );
 
-      if (!synced) return false;
+  const handleCreateGroup = useCallback(
+    async ({
+      name,
+      description,
+      leaderDisplayName,
+      leaderUsername,
+      leaderPassword,
+      telegramEnabled,
+      telegramChatId,
+      telegramBotToken,
+    }) => {
+      try {
+        const takenCheck = await checkLeaderUsernameOnServer(leaderUsername);
+        if (takenCheck.ok && takenCheck.taken) {
+          messageApi.error(`Tài khoản "${leaderUsername}" đã tồn tại. Vui lòng chọn tên đăng nhập khác.`);
+          return false;
+        }
 
-      if (authSession?.groupId === groupId && updatedSession) {
-        setAuthSession(updatedSession);
-        setServerAuthGroupId(groupId);
-      } else if (authSession?.groupId === groupId && updates.leaderAccount) {
-        setAuthSession({
-          username: updates.leaderAccount.username,
-          displayName: updates.leaderAccount.displayName,
-          groupId,
-        });
+        const newId = createId('group');
+        const newCampaigns = [];
+        const newMembers = [
+          {
+            id: createId('mem'),
+            name: leaderDisplayName.replace(/\s*\(.*?\)\s*/g, '').trim() || 'Leader',
+            isLeader: true,
+            isNew: false,
+            active: true,
+            priority: 'normal',
+            shifts: ['ca1', 'ca2', 'ca3'],
+            shiftSchedule: { [getTodayDateString()]: ['ca1', 'ca2', 'ca3'] },
+          },
+        ];
+        const newMatrix = createEmptyMatrix(newCampaigns, newMembers);
+
+        const newGroup = {
+          id: newId,
+          name,
+          description,
+          leaderAccount: {
+            username: leaderUsername,
+            displayName: leaderDisplayName,
+          },
+          members: newMembers,
+          campaigns: newCampaigns,
+          customFolders: [],
+          matrix: newMatrix,
+          autoBackup: newMatrix,
+          settings: {
+            ...DEFAULT_SETTINGS,
+            telegramEnabled: Boolean(telegramEnabled),
+            telegramChatId: String(telegramChatId || '').trim(),
+          },
+        };
+
+        const created = await createGroupOnServer(newGroup, leaderPassword);
+        if (!created.ok) {
+          messageApi.error(created.error || 'Không thể tạo nhóm mới trên cơ sở dữ liệu.');
+          return false;
+        }
+
+        const resolvedGroupId = created.groupId || newId;
+        const resolvedLeader = created.leaderAccount || newGroup.leaderAccount;
+        const optimisticGroup = {
+          id: resolvedGroupId,
+          name,
+          description,
+          leaderAccount: resolvedLeader,
+          members: newMembers,
+          campaigns: newCampaigns,
+          customFolders: [],
+          matrix: newMatrix,
+          autoBackup: newMatrix,
+          completions: {},
+          dailyDrafts: {},
+          settings: newGroup.settings,
+          createdAtMs: Date.now(),
+        };
+        commitGroupsState((prev) =>
+          prev.some((g) => g.id === resolvedGroupId) ? prev : [...prev, optimisticGroup]
+        );
+        setActiveGroupId(resolvedGroupId);
+        setAuthSession(
+          created.session || {
+            username: resolvedLeader.username,
+            displayName: resolvedLeader.displayName,
+            groupId: resolvedGroupId,
+          }
+        );
+        setServerAuthGroupId(resolvedGroupId);
+
+        const cleanBotToken = String(telegramBotToken || '').trim();
+        if (cleanBotToken) {
+          const botRes = await saveGroupTelegramBotToken(resolvedGroupId, cleanBotToken);
+          if (!botRes.ok) {
+            messageApi.warning(
+              `Đã tạo nhóm, nhưng chưa lưu được Bot Token riêng: ${botRes.error}`
+            );
+          }
+        }
+        void refreshTelegramStatus(resolvedGroupId);
+        return true;
+      } catch {
+        messageApi.error('Không thể tạo nhóm mới trên cơ sở dữ liệu.');
+        return false;
       }
+    },
+    [commitGroupsState, messageApi, refreshTelegramStatus]
+  );
 
-      const cleanBotToken = String(updates.telegramBotToken || '').trim();
-      if (cleanBotToken) {
-        const botRes = await handleSaveGroupTelegramBotToken(groupId, cleanBotToken, {
-          allowReauthPrompt: true,
-        });
-        if (!botRes?.ok) {
-          return botRes?.status === 401;
+  const handleSaveGroupTelegramBotToken = useCallback(
+    async (groupId, botToken, { allowReauthPrompt = true } = {}) => {
+      const cleanToken = String(botToken || '').trim();
+      if (!isValidTelegramBotToken(cleanToken)) {
+        messageApi.error(
+          'Bot Token không hợp lệ. Token từ @BotFather thường có dạng 123456789:AAH...'
+        );
+        return { ok: false, error: 'Định dạng Bot Token không hợp lệ.' };
+      }
+      const res = await saveGroupTelegramBotToken(groupId, cleanToken);
+      const currentActiveId = activeGroupRef.current?.id;
+      if (res.ok) {
+        setServerAuthGroupId(groupId);
+        if (res.groupStatus) {
+          setTelegramStatus((prev) => ({
+            ...prev,
+            configured: groupId === currentActiveId ? res.groupStatus.configured : prev.configured,
+            byGroup: {
+              ...(prev.byGroup || {}),
+              [groupId]: {
+                ...(prev.byGroup?.[groupId] || {}),
+                ...res.groupStatus,
+              },
+            },
+          }));
+        } else {
+          void refreshTelegramStatus(groupId);
+        }
+        const botLabel = res.botUsername ? `@${res.botUsername}` : 'Bot riêng';
+        messageApi.success(`Đã xác minh và lưu ${botLabel} cho nhóm!`);
+      } else if (res.status === 401) {
+        if (allowReauthPrompt) {
+          const targetGroup =
+            groupsRef.current.find((g) => g.id === groupId) || activeGroupRef.current;
+          requestTelegramReauth({ type: 'saveToken', groupId, botToken: cleanToken }, targetGroup);
+        } else {
+          messageApi.warning(res.error || 'Vui lòng đăng nhập lại Leader để lưu Bot Token.');
         }
       } else {
-        void refreshTelegramStatus(groupId);
+        messageApi.error(res.error || 'Không thể lưu Bot Token riêng cho nhóm.');
       }
-      return true;
-    } catch (err) {
-      messageApi.error(formatSyncErrorMessage(err, 'Không thể cập nhật thông tin nhóm.'));
-      return false;
-    }
-  };
+      return res;
+    },
+    [messageApi, refreshTelegramStatus, requestTelegramReauth]
+  );
 
-  const pruneGroupScopedCaches = (groupId) => {
-    if (!groupId) return;
-    const prefix = `${groupId}:`;
-    clearUndoForGroup(groupId);
-    setLockedCellsByGroup((prev) => {
-      const next = {};
-      for (const [k, v] of Object.entries(prev || {})) {
-        if (!k.startsWith(prefix)) next[k] = v;
-      }
-      return next;
-    });
-    setAlternativesByGroup((prev) => {
-      const next = {};
-      for (const [k, v] of Object.entries(prev || {})) {
-        if (!k.startsWith(prefix) && k !== groupId) next[k] = v;
-      }
-      return next;
-    });
-    setDeliveredMatrixHashes((prev) => {
-      const next = {};
-      for (const [k, v] of Object.entries(prev || {})) {
-        if (!k.startsWith(prefix)) next[k] = v;
-      }
-      return next;
-    });
-  };
-
-  const handleSelectGroup = useCallback((nextGroupId) => {
-    void flushPendingCellEdits();
-    setActiveGroupId(nextGroupId);
-  }, []);
-
-  const handleDeleteGroup = async (groupId) => {
-    if (groups.length <= 1 || groupId === 'group-1') {
-      messageApi.warning('Không thể xóa nhóm mặc định.');
-      return;
-    }
-    try {
-      const res = await deleteGroupOnServer(groupId);
-      if (!res.ok) {
-        if (res.status === 401) {
-          const targetGrp = groupsRef.current.find((g) => g.id === groupId) || activeGroup;
-          promptLeaderReauthOn401(targetGrp);
+  const handleDeleteGroupTelegramBotToken = useCallback(
+    async (groupId, { allowReauthPrompt = true } = {}) => {
+      const res = await deleteGroupTelegramBotToken(groupId);
+      const currentActiveId = activeGroupRef.current?.id;
+      if (res.ok) {
+        setServerAuthGroupId(groupId);
+        if (res.groupStatus) {
+          setTelegramStatus((prev) => ({
+            ...prev,
+            configured: groupId === currentActiveId ? res.groupStatus.configured : prev.configured,
+            byGroup: {
+              ...(prev.byGroup || {}),
+              [groupId]: {
+                ...(prev.byGroup?.[groupId] || {}),
+                ...res.groupStatus,
+              },
+            },
+          }));
         } else {
-          messageApi.error(res.error || 'Không thể xóa nhóm trên cơ sở dữ liệu.');
+          void refreshTelegramStatus(groupId);
         }
+        messageApi.success('Đã xóa Bot Token riêng của nhóm.');
+      } else if (res.status === 401) {
+        if (allowReauthPrompt) {
+          const targetGroup =
+            groupsRef.current.find((g) => g.id === groupId) || activeGroupRef.current;
+          requestTelegramReauth({ type: 'deleteToken', groupId }, targetGroup);
+        } else {
+          messageApi.warning(res.error || 'Vui lòng đăng nhập lại Leader để xóa Bot Token.');
+        }
+      } else {
+        messageApi.error(res.error || 'Không thể xóa Bot Token riêng của nhóm.');
+      }
+      return res;
+    },
+    [messageApi, refreshTelegramStatus, requestTelegramReauth]
+  );
+
+  const handleTestTelegram = useCallback(
+    async (groupId, chatId, { allowReauthPrompt = true, botToken = '' } = {}) => {
+      const cleanChatId = String(chatId || '').trim();
+      const cleanBotToken = String(botToken || '').trim();
+      if (!isValidTelegramChatId(cleanChatId)) {
+        messageApi.error('Telegram Group Chat ID không hợp lệ (ví dụ: -1001234567890).');
+        return { ok: false, error: 'Telegram Group Chat ID không hợp lệ.' };
+      }
+      if (cleanBotToken && !isValidTelegramBotToken(cleanBotToken)) {
+        messageApi.error('Bot Token vừa nhập chưa đúng định dạng @BotFather (vd: 123456789:AAH...).');
+        return { ok: false, error: 'Bot Token không đúng định dạng.' };
+      }
+      const res = await sendTelegramTestMessage(groupId, cleanChatId, cleanBotToken);
+      if (res.ok) {
+        setServerAuthGroupId(groupId);
+        messageApi.success('Đã gửi tin nhắn thử thành công tới Group Telegram!');
+      } else if (res.status === 401) {
+        if (allowReauthPrompt) {
+          const targetGroup =
+            groupsRef.current.find((g) => g.id === groupId) || activeGroupRef.current;
+          requestTelegramReauth(
+            { type: 'test', groupId, chatId: cleanChatId, botToken: cleanBotToken },
+            targetGroup
+          );
+        } else {
+          messageApi.warning(res.error || 'Vui lòng đăng nhập lại Leader để kiểm tra kết nối Telegram.');
+        }
+      } else {
+        messageApi.warning(res.error || 'Chưa gửi được tin nhắn thử Telegram.');
+      }
+      return res;
+    },
+    [messageApi, requestTelegramReauth]
+  );
+
+  const handleUpdateGroup = useCallback(
+    async (groupId, updates, newPassword = '') => {
+      try {
+        const targetCheck = groupsRef.current.find((g) => g.id === groupId);
+        if (!targetCheck) return false;
+
+        if (updates.leaderAccount?.username) {
+          const takenCheck = await checkLeaderUsernameOnServer(updates.leaderAccount.username, groupId);
+          if (takenCheck.ok && takenCheck.taken) {
+            messageApi.error(`Tài khoản "${updates.leaderAccount.username}" đã thuộc về nhóm khác.`);
+            return false;
+          }
+        }
+
+        let updatedSession = null;
+        const synced = await enqueueGroupAction(groupId, async () => {
+          const existingGroup = groupsRef.current.find((g) => g.id === groupId);
+          if (!existingGroup) return false;
+          const nextGroup = {
+            ...existingGroup,
+            ...updates,
+            settings: updates.settings
+              ? { ...(existingGroup.settings || DEFAULT_SETTINGS), ...updates.settings }
+              : existingGroup.settings,
+          };
+          commitGroupsState((prev) => prev.map((g) => (g.id === groupId ? nextGroup : g)));
+          const res = await updateGroupOnServer(groupId, nextGroup, newPassword, {
+            preserveLatestMembers: true,
+            preserveLatestWorkspace: true,
+            syncLeaderCredentials: true,
+            enforceConflictCheck: false,
+            auditAction: 'group_update',
+            auditSummary: `Cập nhật thông tin ${nextGroup.name || groupId}`,
+          });
+          if (!res.ok) {
+            commitGroupsState((prev) => prev.map((g) => (g.id === groupId ? existingGroup : g)));
+            if (res.status === 401) {
+              promptLeaderReauthOn401(existingGroup);
+            } else {
+              messageApi.error(res.error || 'Không thể cập nhật thông tin nhóm.');
+            }
+            return false;
+          }
+          if (res.updatedAtMs) {
+            lastKnownUpdatedAtByGroupRef.current.set(groupId, res.updatedAtMs);
+          }
+          updatedSession = res.session || null;
+          return true;
+        });
+
+        if (!synced) return false;
+
+        const currentAuth = authSessionRef.current;
+        if (currentAuth?.groupId === groupId && updatedSession) {
+          setAuthSession(updatedSession);
+          setServerAuthGroupId(groupId);
+        } else if (currentAuth?.groupId === groupId && updates.leaderAccount) {
+          setAuthSession({
+            username: updates.leaderAccount.username,
+            displayName: updates.leaderAccount.displayName,
+            groupId,
+          });
+        }
+
+        const cleanBotToken = String(updates.telegramBotToken || '').trim();
+        if (cleanBotToken) {
+          const botRes = await handleSaveGroupTelegramBotToken(groupId, cleanBotToken, {
+            allowReauthPrompt: true,
+          });
+          if (!botRes?.ok) {
+            return botRes?.status === 401;
+          }
+        } else {
+          void refreshTelegramStatus(groupId);
+        }
+        return true;
+      } catch (err) {
+        messageApi.error(formatSyncErrorMessage(err, 'Không thể cập nhật thông tin nhóm.'));
+        return false;
+      }
+    },
+    [
+      commitGroupsState,
+      enqueueGroupAction,
+      formatSyncErrorMessage,
+      handleSaveGroupTelegramBotToken,
+      messageApi,
+      promptLeaderReauthOn401,
+      refreshTelegramStatus,
+    ]
+  );
+
+  const handleSelectGroup = useCallback(
+    (nextGroupId) => {
+      void flushPendingCellEdits();
+      setActiveGroupId(nextGroupId);
+    },
+    [flushPendingCellEdits]
+  );
+
+  const handleDeleteGroup = useCallback(
+    async (groupId) => {
+      if (groupsRef.current.length <= 1 || groupId === 'group-1') {
+        messageApi.warning('Không thể xóa nhóm mặc định.');
         return;
       }
-      pruneGroupScopedCaches(groupId);
-      setTelegramStatus((prev) => {
-        if (!prev?.byGroup?.[groupId]) return prev;
-        const nextByGroup = { ...prev.byGroup };
-        delete nextByGroup[groupId];
-        return { ...prev, byGroup: nextByGroup };
-      });
-      const remaining = groupsRef.current.filter((g) => g.id !== groupId);
-      if (activeGroupId === groupId && remaining[0]) {
-        setActiveGroupId(remaining[0].id);
-      }
-      if (authSession?.groupId === groupId || serverAuthGroupId === groupId) {
-        if (serverAuthGroupId === groupId) {
-          setServerAuthGroupId(null);
+      try {
+        const res = await deleteGroupOnServer(groupId);
+        if (!res.ok) {
+          if (res.status === 401) {
+            const targetGrp = groupsRef.current.find((g) => g.id === groupId) || activeGroupRef.current;
+            promptLeaderReauthOn401(targetGrp);
+          } else {
+            messageApi.error(res.error || 'Không thể xóa nhóm trên cơ sở dữ liệu.');
+          }
+          return;
         }
-        if (authSession?.groupId === groupId) {
-          setAuthSession(null);
+        pruneGroupScopedCaches(groupId);
+        setTelegramStatus((prev) => {
+          if (!prev?.byGroup?.[groupId]) return prev;
+          const nextByGroup = { ...prev.byGroup };
+          delete nextByGroup[groupId];
+          return { ...prev, byGroup: nextByGroup };
+        });
+        const remaining = groupsRef.current.filter((g) => g.id !== groupId);
+        if (activeGroupIdRef.current === groupId && remaining[0]) {
+          setActiveGroupId(remaining[0].id);
         }
-        pendingTelegramActionRef.current = null;
+        if (authSessionRef.current?.groupId === groupId || serverAuthGroupIdRef.current === groupId) {
+          if (serverAuthGroupIdRef.current === groupId) {
+            setServerAuthGroupId(null);
+          }
+          if (authSessionRef.current?.groupId === groupId) {
+            setAuthSession(null);
+          }
+          pendingTelegramActionRef.current = null;
+        }
+        messageApi.success('Đã xóa nhóm.');
+      } catch (err) {
+        messageApi.error(formatSyncErrorMessage(err, 'Không thể xóa nhóm trên cơ sở dữ liệu.'));
       }
-      messageApi.success('Đã xóa nhóm.');
-    } catch (err) {
-      messageApi.error(formatSyncErrorMessage(err, 'Không thể xóa nhóm trên cơ sở dữ liệu.'));
-    }
-  };
+    },
+    [formatSyncErrorMessage, messageApi, promptLeaderReauthOn401, pruneGroupScopedCaches]
+  );
 
   const applyDateDraftUpdate = (groupObj, targetDate, nextDateOffers, nextDateMatrix) => {
     const cleanOffers = sortOffersByPointsDesc(nextDateOffers || []);
@@ -1486,367 +1686,326 @@ export default function App() {
   };
 
   // History & Publishing to Dashboard
-  const handleSaveHistory = async (
-    dateStr,
-    noteStr = '',
-    overrideMatrix = null,
-    overwriteHistoryId = null,
-    customSuccessMessage = null,
-    options = {}
-  ) => {
-    if (!requireLeaderPermission()) return false;
-    await flushPendingCellEdits();
+  const markDistributionDelivered = useCallback(
+    (groupId, targetDate, matrixHash) => {
+      if (!groupId || !targetDate || !matrixHash) return;
+      setDeliveredMatrixHashes((prev) => ({
+        ...prev,
+        [`${groupId}:${targetDate}`]: {
+          matrixHash,
+          sentAt: new Date().toISOString(),
+        },
+      }));
+      void refreshTelegramStatus(groupId);
+    },
+    [refreshTelegramStatus]
+  );
 
-    const latestGroup =
-      groupsRef.current.find((g) => g.id === activeGroup?.id) || activeGroup;
-    if (!latestGroup) return false;
-    const targetDate = dateStr || distributionDate || getTodayDateString();
-    const shouldSendTelegram = Boolean(options?.sendTelegram);
-    const existingForDateBeforeSave = shouldSendTelegram
-      ? getSavedDistributionForDate(history, targetDate)
-      : null;
-
-    const latestMembers = latestGroup.members || [];
-    const latestMaster = sortOffersByPointsDesc(latestGroup.campaigns || []);
-    const latestDateState = resolveDateDistributionState({
-      dateStr: targetDate,
-      todayStr: getTodayDateString(),
-      dailyDrafts: latestGroup.dailyDrafts || {},
-      history,
-      masterCampaigns: latestMaster,
-      members: latestMembers,
-      legacyMatrix: latestGroup.matrix,
-    });
-    const latestCampaigns = Array.isArray(options?.overrideCampaigns)
-      ? sortOffersByPointsDesc(options.overrideCampaigns)
-      : latestDateState.campaigns;
-    const targetMatrix = overrideMatrix || latestDateState.matrix;
-    const snapStats = computeDistributionStats(
-      targetMatrix,
-      latestCampaigns,
-      latestMembers,
-      targetDate
-    );
-
-    if (!snapStats.isAllValid) {
-      messageApi.warning('Lưu ý: Bản lưu hiện có offer chưa khớp tổng cap.');
-    }
-
-    const record = {
-      id: createId('hist'),
-      date: targetDate,
-      note: noteStr,
-      savedAt: new Date().toISOString(),
-      members: structuredClone(latestMembers),
-      campaigns: structuredClone(latestCampaigns),
-      matrix: structuredClone(snapStats.matrix),
-      stats: {
-        assignedTotalCap: snapStats.assignedTotalCap,
-        expectedTotalCap: snapStats.expectedTotalCap,
-        assignedTotalPoints: snapStats.assignedTotalPoints,
-        capSpread: snapStats.capSpread,
-        pointSpread: snapStats.pointSpread,
-      },
-    };
-
-    try {
-      const histRes = await saveHistoryRecordOnServer(latestGroup.id, record, overwriteHistoryId);
-      if (!histRes.ok) {
-        if (histRes.status === 401) {
-          promptLeaderReauthOn401(latestGroup);
-        } else {
-          messageApi.error(histRes.error || 'Không thể lưu lịch sử lên máy chủ.');
+  const dispatchDistributionTelegram = useCallback(
+    async ({
+      targetGroup,
+      targetDate,
+      nextStats,
+      existingForDate,
+      isForceResend = false,
+      membersList = null,
+      campaignsList = null,
+    }) => {
+      const fallbackGroup = activeGroupRef.current;
+      const resolvedMembers = Array.isArray(membersList)
+        ? membersList
+        : targetGroup?.members || fallbackGroup?.members || [];
+      const resolvedCampaigns = Array.isArray(campaignsList)
+        ? campaignsList
+        : sortOffersByPointsDesc(targetGroup?.campaigns || []);
+      const groupSettings = targetGroup?.settings || {};
+      const chatId = String(groupSettings.telegramChatId || '').trim();
+      if (!groupSettings.telegramEnabled) {
+        if (isForceResend) {
+          messageApi.warning('Nhóm đang tắt gửi thông báo Telegram trong Cài đặt.');
         }
         return false;
       }
-      const draftSynced = await updateActiveGroup(
-        (g) => applyDateDraftUpdate(g, targetDate, latestCampaigns, snapStats.matrix),
-        '',
-        { preserveLatestMembers: true }
-      );
-      if (!draftSynced) {
+      if (!isValidTelegramChatId(chatId)) {
+        messageApi.warning(
+          'Đã lưu bảng cap, nhưng nhóm chưa cấu hình Telegram Group Chat ID hợp lệ trong Cài đặt.'
+        );
         return false;
       }
-      messageApi.success(
-        customSuccessMessage ||
-          (overwriteHistoryId
-            ? `Đã lưu cập nhật bảng chia cap ngày ${formatIsoToDdMmYyyy(record.date)} vào lịch sử và Dashboard ${latestGroup.name}.`
-            : `Đã lưu bảng chia cap ngày ${formatIsoToDdMmYyyy(record.date)} vào lịch sử và hiển thị lên Dashboard ${latestGroup.name}.`)
+
+      const tgStatus = telegramStatusRef.current;
+      const matrixHash = computeDistributionVisualHash({
+        dateStr: targetDate,
+        campaigns: resolvedCampaigns,
+        members: resolvedMembers,
+        matrix: nextStats.matrix,
+      });
+      const sched = tgStatus.byGroup?.[targetGroup.id]?.schedulerState;
+      const localDelivered = deliveredMatrixHashesRef.current[`${targetGroup.id}:${targetDate}`];
+      const hasPriorTelegramForDate = Boolean(
+        localDelivered || sched?.lastDistributionSentDate === targetDate
       );
+      const alreadyDeliveredThisHash =
+        localDelivered?.matrixHash === matrixHash ||
+        (sched?.lastDistributionSentDate === targetDate &&
+          sched?.lastDistributionMatrixHash === matrixHash);
 
-      if (shouldSendTelegram) {
-        const managePublishLoading = !publishingRef.current;
-        if (managePublishLoading) {
-          publishingRef.current = true;
-          setIsPublishingDistribution(true);
-        }
-        try {
-          const updatedGroup =
-            groupsRef.current.find((g) => g.id === latestGroup.id) || latestGroup;
-          setDashboardDate(targetDate);
-          await dispatchDistributionTelegram({
-            targetGroup: updatedGroup,
-            targetDate,
-            nextStats: snapStats,
-            existingForDate: existingForDateBeforeSave,
-            isForceResend: false,
-            membersList: latestMembers,
-            campaignsList: latestCampaigns,
-          });
-        } finally {
-          if (managePublishLoading) {
-            publishingRef.current = false;
-            setIsPublishingDistribution(false);
-          }
-        }
-      }
-      return true;
-    } catch (err) {
-      messageApi.error(formatSyncErrorMessage(err, 'Không thể lưu lịch sử lên máy chủ.'));
-      return false;
-    }
-  };
-
-  const markDistributionDelivered = (groupId, targetDate, matrixHash) => {
-    if (!groupId || !targetDate || !matrixHash) return;
-    setDeliveredMatrixHashes((prev) => ({
-      ...prev,
-      [`${groupId}:${targetDate}`]: {
-        matrixHash,
-        sentAt: new Date().toISOString(),
-      },
-    }));
-    void refreshTelegramStatus(groupId);
-  };
-
-  const dispatchDistributionTelegram = async ({
-    targetGroup,
-    targetDate,
-    nextStats,
-    existingForDate,
-    isForceResend = false,
-    membersList = null,
-    campaignsList = null,
-  }) => {
-    const resolvedMembers = Array.isArray(membersList) ? membersList : members;
-    const resolvedCampaigns = Array.isArray(campaignsList) ? campaignsList : campaigns;
-    const groupSettings = targetGroup?.settings || {};
-    const chatId = String(groupSettings.telegramChatId || '').trim();
-    if (!groupSettings.telegramEnabled) {
-      if (isForceResend) {
-        messageApi.warning('Nhóm đang tắt gửi thông báo Telegram trong Cài đặt.');
-      }
-      return false;
-    }
-    if (!isValidTelegramChatId(chatId)) {
-      messageApi.warning(
-        'Đã lưu bảng cap, nhưng nhóm chưa cấu hình Telegram Group Chat ID hợp lệ trong Cài đặt.'
-      );
-      return false;
-    }
-
-    const matrixHash = computeDistributionVisualHash({
-      dateStr: targetDate,
-      campaigns: resolvedCampaigns,
-      members: resolvedMembers,
-      matrix: nextStats.matrix,
-    });
-    const sched = telegramStatus.byGroup?.[targetGroup.id]?.schedulerState;
-    const localDelivered = deliveredMatrixHashes[`${targetGroup.id}:${targetDate}`];
-    const hasPriorTelegramForDate = Boolean(
-      localDelivered || sched?.lastDistributionSentDate === targetDate
-    );
-    const alreadyDeliveredThisHash =
-      localDelivered?.matrixHash === matrixHash ||
-      (sched?.lastDistributionSentDate === targetDate &&
-        sched?.lastDistributionMatrixHash === matrixHash);
-
-    let diffs = [];
-    let hasVisualDiff = false;
-    if (existingForDate) {
-      diffs = computeDistributionDiff(
-        existingForDate,
-        {
-          members: resolvedMembers,
-          campaigns: resolvedCampaigns,
-          matrix: nextStats.matrix,
-        },
-        resolvedCampaigns,
-        resolvedMembers
-      );
-      hasVisualDiff = hasDistributionVisualChanges(
-        existingForDate,
-        {
-          members: resolvedMembers,
-          campaigns: resolvedCampaigns,
-          matrix: nextStats.matrix,
-        },
-        targetDate
-      );
-    }
-
-    if (!isForceResend && alreadyDeliveredThisHash && diffs.length === 0 && !hasVisualDiff) {
-      messageApi.info(
-        'Bảng chia cap này đã được lưu và gửi lên Telegram trước đó. Bấm "Gửi lại Telegram" nếu bạn muốn gửi lại.'
-      );
-      return true;
-    }
-
-    const shareBaseUrl = resolveAppBaseUrl({
-      configuredPublicUrl:
-        groupSettings.publicAppUrl || telegramStatus.publicBaseUrl || DEFAULT_PUBLIC_APP_URL,
-      clientOrigin: typeof window !== 'undefined' ? window.location.origin : '',
-      env: telegramStatus.publicBaseUrl ? { APP_URL: telegramStatus.publicBaseUrl } : {},
-    });
-    const appLink = buildDashboardShareLink(shareBaseUrl, targetGroup.id, targetDate);
-    const isUpdate =
-      Boolean(existingForDate) &&
-      (diffs.length > 0 ||
-        hasVisualDiff ||
-        (hasPriorTelegramForDate && !alreadyDeliveredThisHash));
-    const customTemplates = groupSettings?.telegramTemplates || {};
-    const activeTemplate = isUpdate
-      ? customTemplates.capUpdate || ''
-      : customTemplates.capPublish || '';
-
-    const replyMarkup = null;
-
-    const botLabel = getDefaultBotLabel(targetGroup.id);
-
-    const fallbackTextMessage =
-      isUpdate && diffs.length > 0
-        ? formatTelegramDiffMessage({
-            groupId: targetGroup.id,
-            groupName: targetGroup.name,
-            dateStr: targetDate,
-            diffs,
-            stats: nextStats,
-            appLink,
-            customTemplate: activeTemplate,
-          })
-        : formatTelegramDistributionMessage({
-            groupId: targetGroup.id,
-            groupName: targetGroup.name,
-            dateStr: targetDate,
+      let diffs = [];
+      let hasVisualDiff = false;
+      if (existingForDate) {
+        diffs = computeDistributionDiff(
+          existingForDate,
+          {
             members: resolvedMembers,
             campaigns: resolvedCampaigns,
             matrix: nextStats.matrix,
-            stats: nextStats,
-            appLink,
-            customTemplate: activeTemplate,
-          });
-
-    const imageRenderParams = {
-      groupName: targetGroup.name,
-      dateStr: targetDate,
-      members: resolvedMembers,
-      campaigns: resolvedCampaigns,
-      matrix: nextStats.matrix,
-      stats: nextStats,
-    };
-
-    let imageBase64 = null;
-    try {
-      imageBase64 = renderCapTablePngBase64(imageRenderParams);
-      if (!imageBase64) {
-        imageBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
+          },
+          resolvedCampaigns,
+          resolvedMembers
+        );
+        hasVisualDiff = hasDistributionVisualChanges(
+          existingForDate,
+          {
+            members: resolvedMembers,
+            campaigns: resolvedCampaigns,
+            matrix: nextStats.matrix,
+          },
+          targetDate
+        );
       }
-    } catch (renderErr) {
-      console.warn('[CAP Image] renderCapTablePngBase64 failed:', renderErr);
-      try {
-        imageBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
-      } catch {
-        imageBase64 = null;
+
+      if (!isForceResend && alreadyDeliveredThisHash && diffs.length === 0 && !hasVisualDiff) {
+        messageApi.info(
+          'Bảng chia cap này đã được lưu và gửi lên Telegram trước đó. Bấm "Gửi lại Telegram" nếu bạn muốn gửi lại.'
+        );
+        return true;
       }
-    }
 
-    const meta = { distributionDate: targetDate, matrixHash };
+      const shareBaseUrl = resolveAppBaseUrl({
+        configuredPublicUrl:
+          groupSettings.publicAppUrl || tgStatus.publicBaseUrl || DEFAULT_PUBLIC_APP_URL,
+        clientOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+        env: tgStatus.publicBaseUrl ? { APP_URL: tgStatus.publicBaseUrl } : {},
+      });
+      const appLink = buildDashboardShareLink(shareBaseUrl, targetGroup.id, targetDate);
+      const isUpdate =
+        Boolean(existingForDate) &&
+        (diffs.length > 0 ||
+          hasVisualDiff ||
+          (hasPriorTelegramForDate && !alreadyDeliveredThisHash));
+      const customTemplates = groupSettings?.telegramTemplates || {};
+      const activeTemplate = isUpdate
+        ? customTemplates.capUpdate || ''
+        : customTemplates.capPublish || '';
 
-    if (imageBase64) {
-      const caption = formatTelegramPhotoCaption({
-        groupId: targetGroup.id,
+      const replyMarkup = null;
+      const botLabel = getDefaultBotLabel(targetGroup.id);
+
+      const fallbackTextMessage =
+        isUpdate && diffs.length > 0
+          ? formatTelegramDiffMessage({
+              groupId: targetGroup.id,
+              groupName: targetGroup.name,
+              dateStr: targetDate,
+              diffs,
+              stats: nextStats,
+              appLink,
+              customTemplate: activeTemplate,
+            })
+          : formatTelegramDistributionMessage({
+              groupId: targetGroup.id,
+              groupName: targetGroup.name,
+              dateStr: targetDate,
+              members: resolvedMembers,
+              campaigns: resolvedCampaigns,
+              matrix: nextStats.matrix,
+              stats: nextStats,
+              appLink,
+              customTemplate: activeTemplate,
+            });
+
+      const imageRenderParams = {
         groupName: targetGroup.name,
         dateStr: targetDate,
+        members: resolvedMembers,
+        campaigns: resolvedCampaigns,
+        matrix: nextStats.matrix,
         stats: nextStats,
-        diffs,
-        isUpdate,
-        appLink,
-        customTemplate: activeTemplate,
-      });
-      const defaultCaption = activeTemplate
-        ? formatTelegramPhotoCaption({
-            groupId: targetGroup.id,
-            groupName: targetGroup.name,
-            dateStr: targetDate,
-            stats: nextStats,
-            diffs,
-            isUpdate,
-            appLink,
-            customTemplate: '',
-          })
-        : caption;
-      const successMsg = isUpdate
-        ? `${botLabel} đã gửi ảnh bảng chia cap cập nhật vào Group Telegram ${targetGroup.name}.`
-        : `${botLabel} đã gửi ảnh bảng chia cap ngày ${formatIsoToDdMmYyyy(targetDate)} vào Group Telegram ${targetGroup.name}.`;
+      };
 
-      let tgRes = await sendTelegramPhoto(
-        targetGroup.id,
-        imageBase64,
-        caption,
-        replyMarkup,
-        meta
-      );
-      if (!tgRes.ok && tgRes.status !== 401 && !tgRes.fatalPermission && defaultCaption && defaultCaption !== caption) {
-        tgRes = await sendTelegramPhoto(
+      let imageBase64 = null;
+      try {
+        imageBase64 = renderCapTablePngBase64(imageRenderParams);
+        if (!imageBase64) {
+          imageBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
+        }
+      } catch (renderErr) {
+        console.warn('[CAP Image] renderCapTablePngBase64 failed:', renderErr);
+        try {
+          imageBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
+        } catch {
+          imageBase64 = null;
+        }
+      }
+
+      const meta = { distributionDate: targetDate, matrixHash };
+
+      if (imageBase64) {
+        const caption = formatTelegramPhotoCaption({
+          groupId: targetGroup.id,
+          groupName: targetGroup.name,
+          dateStr: targetDate,
+          stats: nextStats,
+          diffs,
+          isUpdate,
+          appLink,
+          customTemplate: activeTemplate,
+        });
+        const defaultCaption = activeTemplate
+          ? formatTelegramPhotoCaption({
+              groupId: targetGroup.id,
+              groupName: targetGroup.name,
+              dateStr: targetDate,
+              stats: nextStats,
+              diffs,
+              isUpdate,
+              appLink,
+              customTemplate: '',
+            })
+          : caption;
+        const successMsg = isUpdate
+          ? `${botLabel} đã gửi ảnh bảng chia cap cập nhật vào Group Telegram ${targetGroup.name}.`
+          : `${botLabel} đã gửi ảnh bảng chia cap ngày ${formatIsoToDdMmYyyy(targetDate)} vào Group Telegram ${targetGroup.name}.`;
+
+        let tgRes = await sendTelegramPhoto(
           targetGroup.id,
           imageBase64,
-          defaultCaption,
+          caption,
           replyMarkup,
           meta
         );
-      }
-      if (!tgRes.ok && tgRes.status !== 401 && !tgRes.fatalPermission) {
-        let compactBase64 = null;
-        try {
-          compactBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
-        } catch {
-          compactBase64 = null;
-        }
-        if (compactBase64 && compactBase64 !== imageBase64) {
-          console.warn(
-            '[Telegram sendPhoto] Primary upload failed, retrying with compact JPEG:',
-            tgRes.error || tgRes.status
-          );
+        if (!tgRes.ok && tgRes.status !== 401 && !tgRes.fatalPermission && defaultCaption && defaultCaption !== caption) {
           tgRes = await sendTelegramPhoto(
             targetGroup.id,
-            compactBase64,
-            defaultCaption || caption,
+            imageBase64,
+            defaultCaption,
             replyMarkup,
             meta
           );
         }
+        if (!tgRes.ok && tgRes.status !== 401 && !tgRes.fatalPermission) {
+          let compactBase64 = null;
+          try {
+            compactBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
+          } catch {
+            compactBase64 = null;
+          }
+          const retryPayload = compactBase64 || imageBase64;
+          if (retryPayload) {
+            console.warn(
+              '[Telegram sendPhoto] Primary upload failed, retrying with compact image:',
+              tgRes.error || tgRes.status
+            );
+            tgRes = await sendTelegramPhoto(
+              targetGroup.id,
+              retryPayload,
+              defaultCaption || caption,
+              replyMarkup,
+              meta
+            );
+            if (
+              !tgRes.ok &&
+              tgRes.status !== 401 &&
+              !tgRes.fatalPermission &&
+              (tgRes.status === 0 || tgRes.status >= 500 || tgRes.status === 429)
+            ) {
+              await new Promise((r) => setTimeout(r, 1200));
+              tgRes = await sendTelegramPhoto(
+                targetGroup.id,
+                retryPayload,
+                defaultCaption || caption,
+                replyMarkup,
+                meta
+              );
+            }
+          }
+        }
+        if (tgRes.ok) {
+          setServerAuthGroupId(targetGroup.id);
+          markDistributionDelivered(targetGroup.id, targetDate, matrixHash);
+          messageApi.success(successMsg);
+          return true;
+        }
+        if (tgRes.status === 401) {
+          let compactBase64 = null;
+          try {
+            compactBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
+          } catch {
+            compactBase64 = null;
+          }
+          requestTelegramReauth({
+            type: 'photo',
+            groupId: targetGroup.id,
+            imageBase64,
+            compactImageBase64: compactBase64,
+            caption,
+            fallbackCaption: defaultCaption,
+            fallbackMessage: fallbackTextMessage,
+            replyMarkup,
+            distributionDate: targetDate,
+            matrixHash,
+            successMessage: successMsg,
+          });
+          return false;
+        }
+
+        const photoError = tgRes.error || `HTTP ${tgRes.status || 0}`;
+        console.warn('[Telegram sendPhoto] Falling back to text notification:', photoError);
+        const fallbackRes = await sendTelegramNotification(
+          targetGroup.id,
+          fallbackTextMessage,
+          replyMarkup,
+          meta
+        );
+        if (fallbackRes.ok) {
+          setServerAuthGroupId(targetGroup.id);
+          markDistributionDelivered(targetGroup.id, targetDate, matrixHash);
+          messageApi.warning(
+            `${botLabel} chưa gửi được ảnh (${photoError}), đã gửi tin nhắn văn bản dự phòng vào Group ${targetGroup.name}.`,
+            9
+          );
+          return true;
+        }
+        messageApi.warning(
+          `Đã lưu bảng cap, nhưng chưa gửi được Telegram: ${fallbackRes.error || photoError}`
+        );
+        return false;
       }
+
+      const successMsg = isUpdate
+        ? `${botLabel} đã gửi cập nhật bảng chia cap vào Group Telegram ${targetGroup.name}.`
+        : `${botLabel} đã gửi bảng chia cap ngày ${formatIsoToDdMmYyyy(targetDate)} vào Group Telegram ${targetGroup.name}.`;
+
+      const tgRes = await sendTelegramNotification(
+        targetGroup.id,
+        fallbackTextMessage,
+        replyMarkup,
+        meta
+      );
       if (tgRes.ok) {
         setServerAuthGroupId(targetGroup.id);
         markDistributionDelivered(targetGroup.id, targetDate, matrixHash);
-        messageApi.success(successMsg);
+        messageApi.warning(
+          `${botLabel} chưa tạo được ảnh bảng cap trên trình duyệt nên đã gửi tin nhắn văn bản dự phòng vào Group ${targetGroup.name}.`,
+          9
+        );
         return true;
       }
       if (tgRes.status === 401) {
-        let compactBase64 = null;
-        try {
-          compactBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
-        } catch {
-          compactBase64 = null;
-        }
         requestTelegramReauth({
-          type: 'photo',
+          type: 'notify',
           groupId: targetGroup.id,
-          imageBase64,
-          compactImageBase64: compactBase64,
-          caption,
-          fallbackCaption: defaultCaption,
-          fallbackMessage: fallbackTextMessage,
+          message: fallbackTextMessage,
           replyMarkup,
           distributionDate: targetDate,
           matrixHash,
@@ -1854,226 +2013,222 @@ export default function App() {
         });
         return false;
       }
+      messageApi.warning(`Đã lưu bảng cap, nhưng chưa gửi được Telegram: ${tgRes.error}`);
+      return false;
+    },
+    [markDistributionDelivered, messageApi, requestTelegramReauth]
+  );
 
-      const photoError = tgRes.error || `HTTP ${tgRes.status || 0}`;
-      console.warn('[Telegram sendPhoto] Falling back to text notification:', photoError);
-      const fallbackRes = await sendTelegramNotification(
-        targetGroup.id,
-        fallbackTextMessage,
-        replyMarkup,
-        meta
+  const handleSaveHistory = useCallback(
+    async (
+      dateStr,
+      noteStr = '',
+      overrideMatrix = null,
+      overwriteHistoryId = null,
+      customSuccessMessage = null,
+      options = {}
+    ) => {
+      if (!requireLeaderPermission()) return false;
+      await flushPendingCellEdits();
+
+      const currentActiveId = activeGroupRef.current?.id;
+      const latestGroup =
+        groupsRef.current.find((g) => g.id === currentActiveId) || activeGroupRef.current;
+      if (!latestGroup) return false;
+      const liveHistory = historyRef.current;
+      const targetDate = dateStr || distributionDateRef.current || getTodayDateString();
+      const shouldSendTelegram = Boolean(options?.sendTelegram);
+      const existingForDateBeforeSave = shouldSendTelegram
+        ? getSavedDistributionForDate(liveHistory, targetDate)
+        : null;
+
+      const latestMembers = latestGroup.members || [];
+      const latestMaster = sortOffersByPointsDesc(latestGroup.campaigns || []);
+      const latestDateState = resolveDateDistributionState({
+        dateStr: targetDate,
+        todayStr: getTodayDateString(),
+        dailyDrafts: latestGroup.dailyDrafts || {},
+        history: liveHistory,
+        masterCampaigns: latestMaster,
+        members: latestMembers,
+        legacyMatrix: latestGroup.matrix,
+      });
+      const latestCampaigns = Array.isArray(options?.overrideCampaigns)
+        ? sortOffersByPointsDesc(options.overrideCampaigns)
+        : latestDateState.campaigns;
+      const targetMatrix = overrideMatrix || latestDateState.matrix;
+      const snapStats = computeDistributionStats(
+        targetMatrix,
+        latestCampaigns,
+        latestMembers,
+        targetDate
       );
-      if (fallbackRes.ok) {
-        setServerAuthGroupId(targetGroup.id);
-        markDistributionDelivered(targetGroup.id, targetDate, matrixHash);
-        messageApi.warning(
-          `${botLabel} chưa gửi được ảnh (${photoError}), đã gửi tin nhắn văn bản dự phòng vào Group ${targetGroup.name}.`,
-          7
+
+      if (!snapStats.isAllValid) {
+        messageApi.warning('Lưu ý: Bản lưu hiện có offer chưa khớp tổng cap.');
+      }
+
+      const record = {
+        id: createId('hist'),
+        date: targetDate,
+        note: noteStr,
+        savedAt: new Date().toISOString(),
+        members: structuredClone(latestMembers),
+        campaigns: structuredClone(latestCampaigns),
+        matrix: structuredClone(snapStats.matrix),
+        stats: {
+          assignedTotalCap: snapStats.assignedTotalCap,
+          expectedTotalCap: snapStats.expectedTotalCap,
+          assignedTotalPoints: snapStats.assignedTotalPoints,
+          capSpread: snapStats.capSpread,
+          pointSpread: snapStats.pointSpread,
+        },
+      };
+
+      try {
+        const histRes = await saveHistoryRecordOnServer(latestGroup.id, record, overwriteHistoryId);
+        if (!histRes.ok) {
+          if (histRes.status === 401) {
+            promptLeaderReauthOn401(latestGroup);
+          } else {
+            messageApi.error(histRes.error || 'Không thể lưu lịch sử lên máy chủ.');
+          }
+          return false;
+        }
+        const draftSynced = await updateActiveGroup(
+          (g) => applyDateDraftUpdate(g, targetDate, latestCampaigns, snapStats.matrix),
+          '',
+          { preserveLatestMembers: true }
         );
+        if (!draftSynced) {
+          return false;
+        }
+        messageApi.success(
+          customSuccessMessage ||
+            (overwriteHistoryId
+              ? `Đã lưu cập nhật bảng chia cap ngày ${formatIsoToDdMmYyyy(record.date)} vào lịch sử và Dashboard ${latestGroup.name}.`
+              : `Đã lưu bảng chia cap ngày ${formatIsoToDdMmYyyy(record.date)} vào lịch sử và hiển thị lên Dashboard ${latestGroup.name}.`)
+        );
+
+        if (shouldSendTelegram) {
+          const managePublishLoading = !publishingRef.current;
+          if (managePublishLoading) {
+            publishingRef.current = true;
+            setIsPublishingDistribution(true);
+          }
+          try {
+            const updatedGroup =
+              groupsRef.current.find((g) => g.id === latestGroup.id) || latestGroup;
+            setDashboardDate(targetDate);
+            await dispatchDistributionTelegram({
+              targetGroup: updatedGroup,
+              targetDate,
+              nextStats: snapStats,
+              existingForDate: existingForDateBeforeSave,
+              isForceResend: false,
+              membersList: latestMembers,
+              campaignsList: latestCampaigns,
+            });
+          } finally {
+            if (managePublishLoading) {
+              publishingRef.current = false;
+              setIsPublishingDistribution(false);
+            }
+          }
+        }
         return true;
+      } catch (err) {
+        messageApi.error(formatSyncErrorMessage(err, 'Không thể lưu lịch sử lên máy chủ.'));
+        return false;
       }
-      messageApi.warning(
-        `Đã lưu bảng cap, nhưng chưa gửi được Telegram: ${fallbackRes.error || photoError}`
-      );
-      return false;
-    }
+    },
+    [
+      dispatchDistributionTelegram,
+      flushPendingCellEdits,
+      formatSyncErrorMessage,
+      messageApi,
+      promptLeaderReauthOn401,
+      requireLeaderPermission,
+      updateActiveGroup,
+    ]
+  );
 
-    const successMsg = isUpdate
-      ? `${botLabel} đã gửi cập nhật bảng chia cap vào Group Telegram ${targetGroup.name}.`
-      : `${botLabel} đã gửi bảng chia cap ngày ${formatIsoToDdMmYyyy(targetDate)} vào Group Telegram ${targetGroup.name}.`;
+  const handlePublishDistribution = useCallback(
+    async (dateStr) => {
+      if (!requireLeaderPermission()) return false;
+      if (publishingRef.current) return false;
 
-    const tgRes = await sendTelegramNotification(
-      targetGroup.id,
-      fallbackTextMessage,
-      replyMarkup,
-      meta
-    );
-    if (tgRes.ok) {
-      setServerAuthGroupId(targetGroup.id);
-      markDistributionDelivered(targetGroup.id, targetDate, matrixHash);
-      messageApi.success(successMsg);
-      return true;
-    }
-    if (tgRes.status === 401) {
-      requestTelegramReauth({
-        type: 'notify',
-        groupId: targetGroup.id,
-        message: fallbackTextMessage,
-        replyMarkup,
-        distributionDate: targetDate,
-        matrixHash,
-        successMessage: successMsg,
-      });
-      return false;
-    }
-    messageApi.warning(`Đã lưu bảng cap, nhưng chưa gửi được Telegram: ${tgRes.error}`);
-    return false;
-  };
+      publishingRef.current = true;
+      setIsPublishingDistribution(true);
+      try {
+        await flushPendingCellEdits();
+        const targetDate = dateStr || distributionDateRef.current || getTodayDateString();
+        const existingForDate = getSavedDistributionForDate(historyRef.current, targetDate);
 
-  const handlePublishDistribution = async (dateStr) => {
-    if (!requireLeaderPermission()) return false;
-    if (publishingRef.current) return false;
-
-    publishingRef.current = true;
-    setIsPublishingDistribution(true);
-    try {
-      await flushPendingCellEdits();
-      const targetDate = dateStr || distributionDate || getTodayDateString();
-      const existingForDate = getSavedDistributionForDate(history, targetDate);
-
-      return await handleSaveHistory(
-        targetDate,
-        existingForDate?.note || 'Bảng chia cap chính thức',
-        null,
-        existingForDate?.id || null,
-        `Đã lưu bảng chia cap ngày ${formatIsoToDdMmYyyy(targetDate)} vào lịch sử và hiển thị bên Dashboard.`,
-        { sendTelegram: true }
-      );
-    } finally {
-      publishingRef.current = false;
-      setIsPublishingDistribution(false);
-    }
-  };
-
-  const handleResendDistributionTelegram = async (dateStr) => {
-    if (!requireLeaderPermission()) return false;
-    if (!activeGroup || publishingRef.current) return false;
-
-    publishingRef.current = true;
-    setIsPublishingDistribution(true);
-    try {
-      await flushPendingCellEdits();
-      const targetDate = dateStr || distributionDate || getTodayDateString();
-      const existingForDate = getSavedDistributionForDate(history, targetDate);
-      const nextStats = computeDistributionStats(matrix, campaigns, members, targetDate);
-      return await dispatchDistributionTelegram({
-        targetGroup: activeGroup,
-        targetDate,
-        nextStats,
-        existingForDate,
-        isForceResend: true,
-      });
-    } finally {
-      publishingRef.current = false;
-      setIsPublishingDistribution(false);
-    }
-  };
-
-  const handleSaveGroupTelegramBotToken = async (
-    groupId,
-    botToken,
-    { allowReauthPrompt = true } = {}
-  ) => {
-    const cleanToken = String(botToken || '').trim();
-    if (!isValidTelegramBotToken(cleanToken)) {
-      messageApi.error(
-        'Bot Token không hợp lệ. Token từ @BotFather thường có dạng 123456789:AAH...'
-      );
-      return { ok: false, error: 'Định dạng Bot Token không hợp lệ.' };
-    }
-    const res = await saveGroupTelegramBotToken(groupId, cleanToken);
-    if (res.ok) {
-      setServerAuthGroupId(groupId);
-      if (res.groupStatus) {
-        setTelegramStatus((prev) => ({
-          ...prev,
-          configured: groupId === activeGroup?.id ? res.groupStatus.configured : prev.configured,
-          byGroup: {
-            ...(prev.byGroup || {}),
-            [groupId]: {
-              ...(prev.byGroup?.[groupId] || {}),
-              ...res.groupStatus,
-            },
-          },
-        }));
-      } else {
-        void refreshTelegramStatus(groupId);
-      }
-      const botLabel = res.botUsername ? `@${res.botUsername}` : 'Bot riêng';
-      messageApi.success(`Đã xác minh và lưu ${botLabel} cho nhóm!`);
-    } else if (res.status === 401) {
-      if (allowReauthPrompt) {
-        const targetGroup = groups.find((g) => g.id === groupId) || activeGroup;
-        requestTelegramReauth({ type: 'saveToken', groupId, botToken: cleanToken }, targetGroup);
-      } else {
-        messageApi.warning(res.error || 'Vui lòng đăng nhập lại Leader để lưu Bot Token.');
-      }
-    } else {
-      messageApi.error(res.error || 'Không thể lưu Bot Token riêng cho nhóm.');
-    }
-    return res;
-  };
-
-  const handleDeleteGroupTelegramBotToken = async (
-    groupId,
-    { allowReauthPrompt = true } = {}
-  ) => {
-    const res = await deleteGroupTelegramBotToken(groupId);
-    if (res.ok) {
-      setServerAuthGroupId(groupId);
-      if (res.groupStatus) {
-        setTelegramStatus((prev) => ({
-          ...prev,
-          configured: groupId === activeGroup?.id ? res.groupStatus.configured : prev.configured,
-          byGroup: {
-            ...(prev.byGroup || {}),
-            [groupId]: {
-              ...(prev.byGroup?.[groupId] || {}),
-              ...res.groupStatus,
-            },
-          },
-        }));
-      } else {
-        void refreshTelegramStatus(groupId);
-      }
-      messageApi.success('Đã xóa Bot Token riêng của nhóm.');
-    } else if (res.status === 401) {
-      if (allowReauthPrompt) {
-        const targetGroup = groups.find((g) => g.id === groupId) || activeGroup;
-        requestTelegramReauth({ type: 'deleteToken', groupId }, targetGroup);
-      } else {
-        messageApi.warning(res.error || 'Vui lòng đăng nhập lại Leader để xóa Bot Token.');
-      }
-    } else {
-      messageApi.error(res.error || 'Không thể xóa Bot Token riêng của nhóm.');
-    }
-    return res;
-  };
-
-  const handleTestTelegram = async (
-    groupId,
-    chatId,
-    { allowReauthPrompt = true, botToken = '' } = {}
-  ) => {
-    const cleanChatId = String(chatId || '').trim();
-    const cleanBotToken = String(botToken || '').trim();
-    if (!isValidTelegramChatId(cleanChatId)) {
-      messageApi.error('Telegram Group Chat ID không hợp lệ (ví dụ: -1001234567890).');
-      return { ok: false, error: 'Telegram Group Chat ID không hợp lệ.' };
-    }
-    if (cleanBotToken && !isValidTelegramBotToken(cleanBotToken)) {
-      messageApi.error('Bot Token vừa nhập chưa đúng định dạng @BotFather (vd: 123456789:AAH...).');
-      return { ok: false, error: 'Bot Token không đúng định dạng.' };
-    }
-    const res = await sendTelegramTestMessage(groupId, cleanChatId, cleanBotToken);
-    if (res.ok) {
-      setServerAuthGroupId(groupId);
-      messageApi.success('Đã gửi tin nhắn thử thành công tới Group Telegram!');
-    } else if (res.status === 401) {
-      if (allowReauthPrompt) {
-        const targetGroup = groups.find((g) => g.id === groupId) || activeGroup;
-        requestTelegramReauth(
-          { type: 'test', groupId, chatId: cleanChatId, botToken: cleanBotToken },
-          targetGroup
+        return await handleSaveHistory(
+          targetDate,
+          existingForDate?.note || 'Bảng chia cap chính thức',
+          null,
+          existingForDate?.id || null,
+          `Đã lưu bảng chia cap ngày ${formatIsoToDdMmYyyy(targetDate)} vào lịch sử và hiển thị bên Dashboard.`,
+          { sendTelegram: true }
         );
-      } else {
-        messageApi.warning(res.error || 'Vui lòng đăng nhập lại Leader để kiểm tra kết nối Telegram.');
+      } finally {
+        publishingRef.current = false;
+        setIsPublishingDistribution(false);
       }
-    } else {
-      messageApi.warning(res.error || 'Chưa gửi được tin nhắn thử Telegram.');
-    }
-    return res;
-  };
+    },
+    [flushPendingCellEdits, handleSaveHistory, requireLeaderPermission]
+  );
+
+  const handleResendDistributionTelegram = useCallback(
+    async (dateStr) => {
+      if (!requireLeaderPermission()) return false;
+      const currentActive = activeGroupRef.current;
+      if (!currentActive || publishingRef.current) return false;
+
+      publishingRef.current = true;
+      setIsPublishingDistribution(true);
+      try {
+        await flushPendingCellEdits();
+        const liveGroup =
+          groupsRef.current.find((g) => g.id === currentActive.id) || currentActive;
+        const targetDate = dateStr || distributionDateRef.current || getTodayDateString();
+        const liveHistory = historyRef.current;
+        const existingForDate = getSavedDistributionForDate(liveHistory, targetDate);
+        const liveMembers = liveGroup.members || [];
+        const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
+        const liveDateState = resolveDateDistributionState({
+          dateStr: targetDate,
+          todayStr: getTodayDateString(),
+          dailyDrafts: liveGroup.dailyDrafts || {},
+          history: liveHistory,
+          masterCampaigns: liveMaster,
+          members: liveMembers,
+          legacyMatrix: liveGroup.matrix,
+        });
+        const nextStats = computeDistributionStats(
+          liveDateState.matrix,
+          liveDateState.campaigns,
+          liveMembers,
+          targetDate
+        );
+        return await dispatchDistributionTelegram({
+          targetGroup: liveGroup,
+          targetDate,
+          nextStats,
+          existingForDate,
+          isForceResend: true,
+          membersList: liveMembers,
+          campaignsList: liveDateState.campaigns,
+        });
+      } finally {
+        publishingRef.current = false;
+        setIsPublishingDistribution(false);
+      }
+    },
+    [dispatchDistributionTelegram, flushPendingCellEdits, requireLeaderPermission]
+  );
 
   // Real-time CAP Completion Toggle (allowed for both Viewer & Leader)
   const handleToggleCompletion = useCallback(
@@ -2574,276 +2729,419 @@ export default function App() {
     messageApi.info('Đã mở khóa tất cả ô cap đã ghim.');
   }, [messageApi]);
 
-  const handleExportRecordToExcel = async (record) => {
-    if (!record) {
-      messageApi.warning('Chưa có bảng chia cap được lưu cho ngày này để xuất Excel.');
-      return;
-    }
-    const targetDate = record.date || dashboardDate || getTodayDateString();
-    const formattedDate = formatIsoToDdMmYyyy(targetDate);
-    const { exportDistributionToExcel } = await import('./utils/excelService.js');
-    const res = exportDistributionToExcel({
-      matrix: record.matrix || {},
-      campaigns: sortOffersByPointsDesc(record.campaigns || []),
-      members: sortMembersWorkingFirst(record.members || [], targetDate, record.matrix || {}),
-      dateLabel: formattedDate,
-      fileName: `Cap_Manager_${activeGroup?.name?.replace(/\s+/g, '_')}_${formattedDate.replace(/\//g, '-')}.xlsx`,
-    });
-    if (!res.ok) {
-      messageApi.error(res.error);
-      return;
-    }
-    messageApi.success(`Đã xuất file Excel: ${res.fileName}`);
-  };
+  const handleTransferOrSwapMemberCaps = useCallback(
+    async (fromMemberId, toMemberId, mode = 'swap') => {
+      if (!requireLeaderPermission()) return false;
+      const currentGroup = activeGroupRef.current;
+      if (!currentGroup?.id) return false;
+      cancelPendingCellEdits(currentGroup.id);
 
-  const handleExportExcel = async () => {
-    if (safeTab === 'dashboard') {
-      const savedForDashboard = getSavedDistributionForDate(history, dashboardDate);
+      const targetDate = distributionDateRef.current || getTodayDateString();
+      const todayStr = getTodayDateString();
+      const liveGroup = groupsRef.current.find((g) => g.id === currentGroup.id) || currentGroup;
+      const liveMembers = liveGroup.members || [];
+      const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
+      const liveDateState = resolveDateDistributionState({
+        dateStr: targetDate,
+        todayStr,
+        dailyDrafts: liveGroup.dailyDrafts || {},
+        history: historyRef.current,
+        masterCampaigns: liveMaster,
+        members: liveMembers,
+        legacyMatrix: liveGroup.matrix,
+      });
+
+      const lockKey = currentLockKeyRef.current;
+      const currentLocks = lockKey ? lockedCellsByGroupRef.current[lockKey] || {} : {};
+      const res = transferOrSwapMemberCaps(
+        liveDateState.matrix,
+        liveDateState.campaigns,
+        fromMemberId,
+        toMemberId,
+        mode,
+        currentLocks
+      );
+      if (!res.ok) {
+        messageApi.warning(res.error);
+        return false;
+      }
+
+      const fromName = liveMembers.find((m) => m.id === fromMemberId)?.name || 'Thành viên 1';
+      const toName = liveMembers.find((m) => m.id === toMemberId)?.name || 'Thành viên 2';
+      const actionLabel =
+        res.mode === 'swap'
+          ? `Đổi cap giữa ${fromName} và ${toName}`
+          : `Chuyển toàn bộ cap từ ${fromName} sang ${toName}`;
+
+      pushUndoSnapshot(liveGroup.id, {
+        label: actionLabel,
+        date: targetDate,
+        campaigns: liveDateState.campaigns,
+        matrix: liveDateState.matrix,
+        members: liveMembers,
+      });
+
+      if (lockKey && res.lockedCells) {
+        setLockedCellsByGroup((prev) => ({
+          ...prev,
+          [lockKey]: res.lockedCells,
+        }));
+      }
+
+      const normalized = normalizeMatrix(res.matrix, liveDateState.campaigns, liveMembers);
+      void updateActiveGroup(
+        (g) => applyDateDraftUpdate(g, targetDate, liveDateState.campaigns, normalized),
+        '',
+        {
+          preserveLatestMembers: true,
+          auditAction: 'manual_matrix_edit',
+          auditSummary: `${actionLabel} ngày ${formatIsoToDdMmYyyy(targetDate)}`,
+          auditDate: targetDate,
+        }
+      );
+
+      if (res.mode === 'swap') {
+        messageApi.success(`Đã đổi toàn bộ bảng cap giữa ${fromName} và ${toName}.`);
+      } else {
+        messageApi.success(
+          `Đã chuyển toàn bộ ${res.movedCap} cap (${res.movedPoints.toLocaleString('vi-VN')} point) từ ${fromName} sang ${toName}.`
+        );
+      }
+      return true;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [messageApi, pushUndoSnapshot]
+  );
+
+  const handleExportRecordToExcel = useCallback(
+    async (record) => {
+      if (!record) {
+        messageApi.warning('Chưa có bảng chia cap được lưu cho ngày này để xuất Excel.');
+        return;
+      }
+      const targetDate = record.date || dashboardDateRef.current || getTodayDateString();
+      const formattedDate = formatIsoToDdMmYyyy(targetDate);
+      const { exportDistributionToExcel } = await import('./utils/excelService.js');
+      const res = exportDistributionToExcel({
+        matrix: record.matrix || {},
+        campaigns: sortOffersByPointsDesc(record.campaigns || []),
+        members: sortMembersWorkingFirst(record.members || [], targetDate, record.matrix || {}),
+        dateLabel: formattedDate,
+        fileName: `Cap_Manager_${activeGroupRef.current?.name?.replace(/\s+/g, '_')}_${formattedDate.replace(/\//g, '-')}.xlsx`,
+      });
+      if (!res.ok) {
+        messageApi.error(res.error);
+        return;
+      }
+      messageApi.success(`Đã xuất file Excel: ${res.fileName}`);
+    },
+    [messageApi]
+  );
+
+  const handleExportExcel = useCallback(async () => {
+    const currentGroup = activeGroupRef.current;
+    if (!currentGroup) return;
+    if (activeTabRef.current === 'dashboard') {
+      const savedForDashboard = getSavedDistributionForDate(
+        historyRef.current,
+        dashboardDateRef.current
+      );
       await handleExportRecordToExcel(savedForDashboard);
       return;
     }
-    const targetDate = distributionDate || getTodayDateString();
+    const targetDate = distributionDateRef.current || getTodayDateString();
     const formattedDate = formatIsoToDdMmYyyy(targetDate);
+    const liveGroup = groupsRef.current.find((g) => g.id === currentGroup.id) || currentGroup;
+    const liveMembers = liveGroup.members || [];
+    const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
+    const liveDateState = resolveDateDistributionState({
+      dateStr: targetDate,
+      todayStr: getTodayDateString(),
+      dailyDrafts: liveGroup.dailyDrafts || {},
+      history: historyRef.current,
+      masterCampaigns: liveMaster,
+      members: liveMembers,
+      legacyMatrix: liveGroup.matrix,
+    });
     const { exportDistributionToExcel } = await import('./utils/excelService.js');
     const res = exportDistributionToExcel({
-      matrix,
-      campaigns,
-      members: sortMembersWorkingFirst(members, targetDate, matrix),
+      matrix: liveDateState.matrix,
+      campaigns: liveDateState.campaigns,
+      members: sortMembersWorkingFirst(liveMembers, targetDate, liveDateState.matrix),
       dateLabel: formattedDate,
-      fileName: `CAP_Manager_${activeGroup?.name?.replace(/\s+/g, '_')}_${formattedDate.replace(/\//g, '-')}.xlsx`,
+      fileName: `CAP_Manager_${liveGroup.name?.replace(/\s+/g, '_')}_${formattedDate.replace(/\//g, '-')}.xlsx`,
     });
     if (!res.ok) {
       messageApi.error(res.error);
       return;
     }
     messageApi.success(`Đã xuất file Excel: ${res.fileName}`);
-  };
+  }, [handleExportRecordToExcel, messageApi]);
 
   // Member CRUD + Atomic Multi-Day Shift Management
-  const handleAddMember = async (member) => {
-    if (!requireLeaderPermission()) return false;
-    return updateActiveGroup(
-      (g) => {
-        const nextMembers = [...g.members, member];
-        return {
-          ...g,
-          members: nextMembers,
-          matrix: normalizeMatrix(g.matrix, g.campaigns, nextMembers),
-        };
-      },
-      '',
-      {
-        auditAction: 'member_update',
-        auditSummary: `Thêm thành viên "${member?.name || 'mới'}"`,
-      }
-    );
-  };
-
-  const handleUpdateMember = async (updated) => {
-    if (!requireLeaderPermission()) return false;
-    return updateActiveGroup(
-      (g) => ({
-        ...g,
-        members: g.members.map((m) => (m.id === updated.id ? updated : m)),
-      }),
-      '',
-      {
-        auditAction: 'member_update',
-        auditSummary: `Cập nhật thông tin thành viên "${updated?.name || ''}"`,
-      }
-    );
-  };
-
-  const handleUpdateMemberMultiDateShifts = async (memberId, dateShiftsMap) => {
-    const todayStr = getTodayDateString();
-    const filteredMap = {};
-    let blockedPast = false;
-
-    for (const [dateStr, nextShifts] of Object.entries(dateShiftsMap || {})) {
-      if (!canEditActiveGroup && dateStr < todayStr) {
-        blockedPast = true;
-        continue;
-      }
-      filteredMap[dateStr] = Array.isArray(nextShifts) ? nextShifts : [];
-    }
-
-    const entries = Object.entries(filteredMap);
-    if (entries.length === 0) {
-      if (blockedPast) {
-        messageApi.warning('Chế độ người xem chỉ được chỉnh sửa ca làm từ hôm nay trở về sau.');
-      }
-      return;
-    }
-
-    const targetGroupId = activeGroup?.id;
-    if (!targetGroupId) return;
-    const previousMembers =
-      groupsRef.current.find((g) => g.id === targetGroupId)?.members || activeGroup.members;
-
-    // Optimistic local state update
-    commitGroupsState((prev) =>
-      prev.map((g) => {
-        if (g.id !== targetGroupId) return g;
-        return {
-          ...g,
-          members: g.members.map((m) => {
-            if (m.id !== memberId) return m;
-            const nextSchedule = { ...(m.shiftSchedule || {}) };
-            let nextDefaultShifts = m.shifts;
-            for (const [dateStr, shifts] of entries) {
-              nextSchedule[dateStr] = shifts;
-              if (dateStr === todayStr && shifts.length > 0) {
-                nextDefaultShifts = shifts;
-              }
-            }
-            return {
-              ...m,
-              shiftSchedule: nextSchedule,
-              shifts: nextDefaultShifts,
-            };
-          }),
-        };
-      })
-    );
-
-    try {
-      await enqueueGroupAction(targetGroupId, async () => {
-        if (entries.length === 1) {
-          await updateMemberDateShiftsInFirestore(
-            targetGroupId,
-            memberId,
-            entries[0][0],
-            entries[0][1]
-          );
-        } else {
-          await updateMemberMultiDateShiftsInFirestore(targetGroupId, memberId, filteredMap);
+  const handleAddMember = useCallback(
+    async (member) => {
+      if (!requireLeaderPermission()) return false;
+      return updateActiveGroup(
+        (g) => {
+          const nextMembers = [...g.members, member];
+          return {
+            ...g,
+            members: nextMembers,
+            matrix: normalizeMatrix(g.matrix, g.campaigns, nextMembers),
+          };
+        },
+        '',
+        {
+          auditAction: 'member_update',
+          auditSummary: `Thêm thành viên "${member?.name || 'mới'}"`,
         }
-        return true;
-      });
-    } catch (err) {
-      commitGroupsState((prev) =>
-        prev.map((g) => (g.id === targetGroupId ? { ...g, members: previousMembers } : g))
       );
-      messageApi.error(
-        formatSyncErrorMessage(err, 'Không thể lưu thay đổi ca làm lên máy chủ.')
-      );
-    }
-  };
+    },
+    [requireLeaderPermission, updateActiveGroup]
+  );
 
-  const handleUpdateMemberDateShifts = async (memberId, dateStr, nextShifts) => {
-    return handleUpdateMemberMultiDateShifts(memberId, { [dateStr]: nextShifts });
-  };
-
-  const handleBatchImportShiftSchedule = async (memberDateShiftsMap) => {
-    if (!requireLeaderPermission()) return false;
-    if (!activeGroup?.id) return false;
-    const targetGroupId = activeGroup.id;
-    const previousMembers =
-      groupsRef.current.find((g) => g.id === targetGroupId)?.members || activeGroup.members;
-    const todayStr = getTodayDateString();
-    const entries = Object.entries(memberDateShiftsMap || {}).filter(
-      ([, dateMap]) => dateMap && Object.keys(dateMap).length > 0
-    );
-    if (entries.length === 0) return false;
-
-    commitGroupsState((prev) =>
-      prev.map((g) => {
-        if (g.id !== targetGroupId) return g;
-        return {
+  const handleUpdateMember = useCallback(
+    async (updated) => {
+      if (!requireLeaderPermission()) return false;
+      return updateActiveGroup(
+        (g) => ({
           ...g,
-          members: g.members.map((m) => {
-            const dateMap = memberDateShiftsMap[m.id];
-            if (!dateMap || typeof dateMap !== 'object') return m;
-            const nextSchedule = { ...(m.shiftSchedule || {}) };
-            let nextDefaultShifts = m.shifts;
-            for (const [dateStr, shifts] of Object.entries(dateMap)) {
-              if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
-              const cleanShifts = Array.isArray(shifts) ? shifts.slice(0, 5) : [];
-              nextSchedule[dateStr] = cleanShifts;
-              if (dateStr === todayStr && cleanShifts.length > 0) {
-                nextDefaultShifts = cleanShifts;
-              }
-            }
-            return {
-              ...m,
-              shiftSchedule: nextSchedule,
-              shifts: nextDefaultShifts,
-            };
-          }),
-        };
-      })
-    );
+          members: g.members.map((m) => (m.id === updated.id ? updated : m)),
+        }),
+        '',
+        {
+          auditAction: 'member_update',
+          auditSummary: `Cập nhật thông tin thành viên "${updated?.name || ''}"`,
+        }
+      );
+    },
+    [requireLeaderPermission, updateActiveGroup]
+  );
 
-    try {
-      let batchRes = null;
-      await enqueueGroupAction(targetGroupId, async () => {
-        batchRes = await batchUpdateShiftsOnServer(targetGroupId, memberDateShiftsMap);
-        return Boolean(batchRes?.ok);
-      });
-      if (!batchRes?.ok) {
+  const handleUpdateMemberMultiDateShifts = useCallback(
+    async (memberId, dateShiftsMap) => {
+      const todayStr = getTodayDateString();
+      const filteredMap = {};
+      let blockedPast = false;
+
+      for (const [dateStr, nextShifts] of Object.entries(dateShiftsMap || {})) {
+        if (!canEditActiveGroupRef.current && dateStr < todayStr) {
+          blockedPast = true;
+          continue;
+        }
+        filteredMap[dateStr] = Array.isArray(nextShifts) ? nextShifts : [];
+      }
+
+      const entries = Object.entries(filteredMap);
+      if (entries.length === 0) {
+        if (blockedPast) {
+          messageApi.warning('Chế độ người xem chỉ được chỉnh sửa ca làm từ hôm nay trở về sau.');
+        }
+        return;
+      }
+
+      const targetGroupId = activeGroupRef.current?.id;
+      if (!targetGroupId) return;
+      const previousMembers =
+        groupsRef.current.find((g) => g.id === targetGroupId)?.members ||
+        activeGroupRef.current?.members;
+
+      commitGroupsState((prev) =>
+        prev.map((g) => {
+          if (g.id !== targetGroupId) return g;
+          return {
+            ...g,
+            members: g.members.map((m) => {
+              if (m.id !== memberId) return m;
+              const nextSchedule = { ...(m.shiftSchedule || {}) };
+              let nextDefaultShifts = m.shifts;
+              for (const [dateStr, shifts] of entries) {
+                nextSchedule[dateStr] = shifts;
+                if (dateStr === todayStr && shifts.length > 0) {
+                  nextDefaultShifts = shifts;
+                }
+              }
+              return {
+                ...m,
+                shiftSchedule: nextSchedule,
+                shifts: nextDefaultShifts,
+              };
+            }),
+          };
+        })
+      );
+
+      try {
+        await enqueueGroupAction(targetGroupId, async () => {
+          if (entries.length === 1) {
+            await updateMemberDateShiftsInFirestore(
+              targetGroupId,
+              memberId,
+              entries[0][0],
+              entries[0][1]
+            );
+          } else {
+            await updateMemberMultiDateShiftsInFirestore(targetGroupId, memberId, filteredMap);
+          }
+          return true;
+        });
+      } catch (err) {
         commitGroupsState((prev) =>
           prev.map((g) => (g.id === targetGroupId ? { ...g, members: previousMembers } : g))
         );
-        if (batchRes?.status === 401) {
-          promptLeaderReauthOn401(activeGroup);
-        } else {
-          messageApi.error(batchRes?.error || 'Không thể đồng bộ lịch tháng lên máy chủ.');
+        messageApi.error(
+          formatSyncErrorMessage(err, 'Không thể lưu thay đổi ca làm lên máy chủ.')
+        );
+      }
+    },
+    [commitGroupsState, enqueueGroupAction, formatSyncErrorMessage, messageApi]
+  );
+
+  const handleUpdateMemberDateShifts = useCallback(
+    async (memberId, dateStr, nextShifts) => {
+      return handleUpdateMemberMultiDateShifts(memberId, { [dateStr]: nextShifts });
+    },
+    [handleUpdateMemberMultiDateShifts]
+  );
+
+  const handleBatchImportShiftSchedule = useCallback(
+    async (memberDateShiftsMap) => {
+      if (!requireLeaderPermission()) return false;
+      const targetGroup = activeGroupRef.current;
+      if (!targetGroup?.id) return false;
+      const targetGroupId = targetGroup.id;
+      const previousMembers =
+        groupsRef.current.find((g) => g.id === targetGroupId)?.members || targetGroup.members;
+      const todayStr = getTodayDateString();
+      const entries = Object.entries(memberDateShiftsMap || {}).filter(
+        ([, dateMap]) => dateMap && Object.keys(dateMap).length > 0
+      );
+      if (entries.length === 0) return false;
+
+      commitGroupsState((prev) =>
+        prev.map((g) => {
+          if (g.id !== targetGroupId) return g;
+          return {
+            ...g,
+            members: g.members.map((m) => {
+              const dateMap = memberDateShiftsMap[m.id];
+              if (!dateMap || typeof dateMap !== 'object') return m;
+              const nextSchedule = { ...(m.shiftSchedule || {}) };
+              let nextDefaultShifts = m.shifts;
+              for (const [dateStr, shifts] of Object.entries(dateMap)) {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
+                const cleanShifts = Array.isArray(shifts) ? shifts.slice(0, 5) : [];
+                nextSchedule[dateStr] = cleanShifts;
+                if (dateStr === todayStr && cleanShifts.length > 0) {
+                  nextDefaultShifts = cleanShifts;
+                }
+              }
+              return {
+                ...m,
+                shiftSchedule: nextSchedule,
+                shifts: nextDefaultShifts,
+              };
+            }),
+          };
+        })
+      );
+
+      try {
+        let batchRes = null;
+        await enqueueGroupAction(targetGroupId, async () => {
+          batchRes = await batchUpdateShiftsOnServer(targetGroupId, memberDateShiftsMap);
+          return Boolean(batchRes?.ok);
+        });
+        if (!batchRes?.ok) {
+          commitGroupsState((prev) =>
+            prev.map((g) => (g.id === targetGroupId ? { ...g, members: previousMembers } : g))
+          );
+          if (batchRes?.status === 401) {
+            promptLeaderReauthOn401(activeGroupRef.current);
+          } else {
+            messageApi.error(batchRes?.error || 'Không thể đồng bộ lịch tháng lên máy chủ.');
+          }
+          return false;
         }
+        return true;
+      } catch (error) {
+        commitGroupsState((prev) =>
+          prev.map((g) => (g.id === targetGroupId ? { ...g, members: previousMembers } : g))
+        );
+        messageApi.error(
+          formatSyncErrorMessage(error, 'Không thể đồng bộ lịch tháng lên máy chủ.')
+        );
         return false;
       }
-      return true;
-    } catch (error) {
-      commitGroupsState((prev) =>
-        prev.map((g) => (g.id === targetGroupId ? { ...g, members: previousMembers } : g))
-      );
-      messageApi.error(
-        formatSyncErrorMessage(error, 'Không thể đồng bộ lịch tháng lên máy chủ.')
-      );
-      return false;
-    }
-  };
+    },
+    [
+      commitGroupsState,
+      enqueueGroupAction,
+      formatSyncErrorMessage,
+      messageApi,
+      promptLeaderReauthOn401,
+      requireLeaderPermission,
+    ]
+  );
 
-  const handleDeleteMember = async (memberId) => {
-    if (!requireLeaderPermission()) return false;
-    if (members.length <= 1) {
-      messageApi.warning('Nhóm cần giữ lại ít nhất 1 thành viên.');
-      return false;
-    }
-    const targetMember = members.find((m) => m.id === memberId);
-    if (activeGroup?.id) {
-      pushUndoSnapshot(activeGroup.id, {
-        label: `Xóa thành viên "${targetMember?.name || ''}"`,
-        date: distributionDate || getTodayDateString(),
-        campaigns,
-        matrix,
-        members,
-      });
-    }
-    const synced = await updateActiveGroup(
-      (g) => {
-        const nextMembers = g.members.filter((m) => m.id !== memberId);
-        return {
-          ...g,
-          members: nextMembers,
-          matrix: normalizeMatrix(g.matrix, g.campaigns, nextMembers),
-          dailyDrafts: sanitizeDailyDraftsMap(g.dailyDrafts, nextMembers),
-        };
-      },
-      '',
-      {
-        auditAction: 'member_delete',
-        auditSummary: `Xóa thành viên "${targetMember?.name || memberId}"`,
+  const handleDeleteMember = useCallback(
+    async (memberId) => {
+      if (!requireLeaderPermission()) return false;
+      const currentGroup = activeGroupRef.current;
+      if (!currentGroup?.id) return false;
+      const liveGroup = groupsRef.current.find((g) => g.id === currentGroup.id) || currentGroup;
+      const liveMembers = liveGroup.members || [];
+      if (liveMembers.length <= 1) {
+        messageApi.warning('Nhóm cần giữ lại ít nhất 1 thành viên.');
+        return false;
       }
-    );
-    if (synced) messageApi.success('Đã xóa thành viên.');
-    return synced;
-  };
+      const targetMember = liveMembers.find((m) => m.id === memberId);
+      const targetDate = distributionDateRef.current || getTodayDateString();
+      const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
+      const liveDateState = resolveDateDistributionState({
+        dateStr: targetDate,
+        todayStr: getTodayDateString(),
+        dailyDrafts: liveGroup.dailyDrafts || {},
+        history: historyRef.current,
+        masterCampaigns: liveMaster,
+        members: liveMembers,
+        legacyMatrix: liveGroup.matrix,
+      });
+      pushUndoSnapshot(liveGroup.id, {
+        label: `Xóa thành viên "${targetMember?.name || ''}"`,
+        date: targetDate,
+        campaigns: liveDateState.campaigns,
+        matrix: liveDateState.matrix,
+        members: liveMembers,
+      });
+      const synced = await updateActiveGroup(
+        (g) => {
+          const nextMembers = g.members.filter((m) => m.id !== memberId);
+          return {
+            ...g,
+            members: nextMembers,
+            matrix: normalizeMatrix(g.matrix, g.campaigns, nextMembers),
+            dailyDrafts: sanitizeDailyDraftsMap(g.dailyDrafts, nextMembers),
+          };
+        },
+        '',
+        {
+          auditAction: 'member_delete',
+          auditSummary: `Xóa thành viên "${targetMember?.name || memberId}"`,
+        }
+      );
+      if (synced) messageApi.success('Đã xóa thành viên.');
+      return synced;
+    },
+    [messageApi, pushUndoSnapshot, requireLeaderPermission, updateActiveGroup]
+  );
 
   // Helper to preserve legacy unsaved today matrix as a draft before editing Master Catalog
-  const preserveLegacyTodayDraftIfNeeded = (g) => {
+  const preserveLegacyTodayDraftIfNeeded = useCallback((g) => {
     const todayStr = getTodayDateString();
     const existingDrafts = g.dailyDrafts || {};
-    if (existingDrafts[todayStr] || getSavedDistributionForDate(history, todayStr)) {
+    if (existingDrafts[todayStr] || getSavedDistributionForDate(historyRef.current, todayStr)) {
       return existingDrafts;
     }
     const activePrev = getActiveOffers(sortOffersByPointsDesc(g.campaigns || []));
@@ -2861,264 +3159,347 @@ export default function App() {
       },
       g.members || []
     );
-  };
+  }, []);
 
-  const maybeEnsureCustomFolder = (existingFolders, folderName) => {
+  const maybeEnsureCustomFolder = useCallback((existingFolders, folderName) => {
     const cleanFolder = sanitizeFolderGroupName(folderName);
     if (!cleanFolder || PRESET_OFFER_FOLDER_GROUPS.includes(cleanFolder)) {
       return sanitizeCustomFolders(existingFolders);
     }
     return addCustomFolder(existingFolders, cleanFolder);
-  };
+  }, []);
 
   // Master Catalog Offer CRUD (does not overwrite per-date CAP drafts or saved days)
-  const handleAddCampaign = async (offer) => {
-    if (!requireLeaderPermission()) return false;
-    cancelPendingCellEdits(activeGroupRef.current?.id);
-    const syncPromise = updateActiveGroup(
-      (g) => {
-        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
-        const nextOffers = sortOffersByPointsDesc([...g.campaigns, offer]);
-        return {
-          ...g,
-          campaigns: nextOffers,
-          customFolders: maybeEnsureCustomFolder(g.customFolders, offer?.folderGroup),
-          dailyDrafts: preservedDrafts,
-          matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
-        };
-      },
-      '',
-      {
-        preserveLatestMembers: true,
-        auditAction: 'campaign_update',
-        auditSummary: `Thêm offer "${offer?.code || ''} - ${offer?.name || ''}"`,
-      }
-    );
-    void syncPromise;
-    return true;
-  };
+  const handleAddCampaign = useCallback(
+    async (offer) => {
+      if (!requireLeaderPermission()) return false;
+      cancelPendingCellEdits(activeGroupRef.current?.id);
+      const syncPromise = updateActiveGroup(
+        (g) => {
+          const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
+          const nextOffers = sortOffersByPointsDesc([...g.campaigns, offer]);
+          return {
+            ...g,
+            campaigns: nextOffers,
+            customFolders: maybeEnsureCustomFolder(g.customFolders, offer?.folderGroup),
+            dailyDrafts: preservedDrafts,
+            matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
+          };
+        },
+        '',
+        {
+          preserveLatestMembers: true,
+          auditAction: 'campaign_update',
+          auditSummary: `Thêm offer "${offer?.code || ''} - ${offer?.name || ''}"`,
+        }
+      );
+      void syncPromise;
+      return true;
+    },
+    [
+      cancelPendingCellEdits,
+      maybeEnsureCustomFolder,
+      preserveLegacyTodayDraftIfNeeded,
+      requireLeaderPermission,
+      updateActiveGroup,
+    ]
+  );
 
-  const handleUpdateCampaign = async (updated) => {
-    if (!requireLeaderPermission()) return false;
-    cancelPendingCellEdits(activeGroupRef.current?.id);
-    const syncPromise = updateActiveGroup(
-      (g) => {
-        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
-        const nextOffers = sortOffersByPointsDesc(
-          g.campaigns.map((c) => (c.id === updated.id ? updated : c))
-        );
-        return {
-          ...g,
-          campaigns: nextOffers,
-          customFolders: maybeEnsureCustomFolder(g.customFolders, updated?.folderGroup),
-          dailyDrafts: preservedDrafts,
-          matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
-        };
-      },
-      '',
-      {
-        preserveLatestMembers: true,
-        auditAction: 'campaign_update',
-        auditSummary: `Cập nhật offer "${updated?.code || ''} - ${updated?.name || ''}"`,
-      }
-    );
-    void syncPromise;
-    return true;
-  };
+  const handleUpdateCampaign = useCallback(
+    async (updated) => {
+      if (!requireLeaderPermission()) return false;
+      cancelPendingCellEdits(activeGroupRef.current?.id);
+      const syncPromise = updateActiveGroup(
+        (g) => {
+          const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
+          const nextOffers = sortOffersByPointsDesc(
+            g.campaigns.map((c) => (c.id === updated.id ? updated : c))
+          );
+          return {
+            ...g,
+            campaigns: nextOffers,
+            customFolders: maybeEnsureCustomFolder(g.customFolders, updated?.folderGroup),
+            dailyDrafts: preservedDrafts,
+            matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
+          };
+        },
+        '',
+        {
+          preserveLatestMembers: true,
+          auditAction: 'campaign_update',
+          auditSummary: `Cập nhật offer "${updated?.code || ''} - ${updated?.name || ''}"`,
+        }
+      );
+      void syncPromise;
+      return true;
+    },
+    [
+      cancelPendingCellEdits,
+      maybeEnsureCustomFolder,
+      preserveLegacyTodayDraftIfNeeded,
+      requireLeaderPermission,
+      updateActiveGroup,
+    ]
+  );
 
-  const handleDeleteCampaign = async (offerId) => {
-    if (!requireLeaderPermission()) return false;
-    const currentGroup = activeGroupRef.current;
-    if (!currentGroup?.id) return false;
-    cancelPendingCellEdits(currentGroup.id);
+  const handleDeleteCampaign = useCallback(
+    async (offerId) => {
+      if (!requireLeaderPermission()) return false;
+      const currentGroup = activeGroupRef.current;
+      if (!currentGroup?.id) return false;
+      cancelPendingCellEdits(currentGroup.id);
 
-    const targetOffer = allCampaigns.find((c) => c.id === offerId);
-    pushUndoSnapshot(currentGroup.id, {
-      label: `Xóa offer "${targetOffer?.code || ''}"`,
-      date: distributionDateRef.current || getTodayDateString(),
-      campaigns,
-      masterCampaigns: currentGroup.campaigns || [],
-      matrix,
-      members,
-    });
-    const syncPromise = updateActiveGroup(
-      (g) => {
-        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
-        const nextOffers = g.campaigns.filter((c) => c.id !== offerId);
-        return {
-          ...g,
-          campaigns: nextOffers,
-          dailyDrafts: preservedDrafts,
-          matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
-        };
-      },
-      '',
-      {
-        preserveLatestMembers: true,
-        auditAction: 'campaign_update',
-        auditSummary: `Xóa offer "${targetOffer?.code || offerId}" khỏi Kho offer`,
-      }
-    );
-    messageApi.success('Đã xóa offer khỏi Kho offer.');
-    void syncPromise;
-    return true;
-  };
+      const liveGroup = groupsRef.current.find((g) => g.id === currentGroup.id) || currentGroup;
+      const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
+      const targetOffer = liveMaster.find((c) => c.id === offerId);
+      const targetDate = distributionDateRef.current || getTodayDateString();
+      const liveMembers = liveGroup.members || [];
+      const liveDateState = resolveDateDistributionState({
+        dateStr: targetDate,
+        todayStr: getTodayDateString(),
+        dailyDrafts: liveGroup.dailyDrafts || {},
+        history: historyRef.current,
+        masterCampaigns: liveMaster,
+        members: liveMembers,
+        legacyMatrix: liveGroup.matrix,
+      });
 
-  const handleReplaceCampaigns = async (nextOffers) => {
-    if (!requireLeaderPermission()) return false;
-    cancelPendingCellEdits(activeGroupRef.current?.id);
-    const sorted = sortOffersByPointsDesc(nextOffers);
-    const syncPromise = updateActiveGroup(
-      (g) => {
-        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
-        return {
-          ...g,
-          campaigns: sorted,
-          dailyDrafts: preservedDrafts,
-          matrix: normalizeMatrix(g.matrix, getActiveOffers(sorted), g.members),
-        };
-      },
-      '',
-      {
-        preserveLatestMembers: true,
-        auditAction: 'campaign_update',
-        auditSummary: `Đồng bộ lại danh sách ${sorted.length} offer`,
-      }
-    );
-    void syncPromise;
-    return true;
-  };
+      pushUndoSnapshot(currentGroup.id, {
+        label: `Xóa offer "${targetOffer?.code || ''}"`,
+        date: targetDate,
+        campaigns: liveDateState.campaigns,
+        masterCampaigns: liveGroup.campaigns || [],
+        matrix: liveDateState.matrix,
+        members: liveMembers,
+      });
+      const syncPromise = updateActiveGroup(
+        (g) => {
+          const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
+          const nextOffers = g.campaigns.filter((c) => c.id !== offerId);
+          return {
+            ...g,
+            campaigns: nextOffers,
+            dailyDrafts: preservedDrafts,
+            matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
+          };
+        },
+        '',
+        {
+          preserveLatestMembers: true,
+          auditAction: 'campaign_update',
+          auditSummary: `Xóa offer "${targetOffer?.code || offerId}" khỏi Kho offer`,
+        }
+      );
+      messageApi.success('Đã xóa offer khỏi Kho offer.');
+      void syncPromise;
+      return true;
+    },
+    [
+      cancelPendingCellEdits,
+      messageApi,
+      preserveLegacyTodayDraftIfNeeded,
+      pushUndoSnapshot,
+      requireLeaderPermission,
+      updateActiveGroup,
+    ]
+  );
+
+  const handleReplaceCampaigns = useCallback(
+    async (nextOffers) => {
+      if (!requireLeaderPermission()) return false;
+      cancelPendingCellEdits(activeGroupRef.current?.id);
+      const sorted = sortOffersByPointsDesc(nextOffers);
+      const syncPromise = updateActiveGroup(
+        (g) => {
+          const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
+          return {
+            ...g,
+            campaigns: sorted,
+            dailyDrafts: preservedDrafts,
+            matrix: normalizeMatrix(g.matrix, getActiveOffers(sorted), g.members),
+          };
+        },
+        '',
+        {
+          preserveLatestMembers: true,
+          auditAction: 'campaign_update',
+          auditSummary: `Đồng bộ lại danh sách ${sorted.length} offer`,
+        }
+      );
+      void syncPromise;
+      return true;
+    },
+    [
+      cancelPendingCellEdits,
+      preserveLegacyTodayDraftIfNeeded,
+      requireLeaderPermission,
+      updateActiveGroup,
+    ]
+  );
 
   // Persistent per-group offer folder management
-  const handleCreateOfferFolder = async (folderName) => {
-    if (!requireLeaderPermission()) return false;
-    const cleanName = sanitizeFolderGroupName(folderName);
-    if (!cleanName) return false;
-    void updateActiveGroup(
-      (g) => ({
-        ...g,
-        customFolders: addCustomFolder(g.customFolders, cleanName),
-      }),
-      '',
-      { preserveLatestMembers: true }
-    );
-    return true;
-  };
-
-  const handleMoveOffersToFolder = async (offerIds, folderName) => {
-    if (!requireLeaderPermission()) return false;
-    cancelPendingCellEdits(activeGroupRef.current?.id);
-    const cleanFolder = sanitizeFolderGroupName(folderName);
-    void updateActiveGroup(
-      (g) => {
-        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
-        const updatedOffers = sortOffersByPointsDesc(
-          assignFolderGroupToOffers(g.campaigns, offerIds, cleanFolder)
-        );
-        return {
+  const handleCreateOfferFolder = useCallback(
+    async (folderName) => {
+      if (!requireLeaderPermission()) return false;
+      const cleanName = sanitizeFolderGroupName(folderName);
+      if (!cleanName) return false;
+      void updateActiveGroup(
+        (g) => ({
           ...g,
-          campaigns: updatedOffers,
-          customFolders: cleanFolder
-            ? maybeEnsureCustomFolder(g.customFolders, cleanFolder)
-            : sanitizeCustomFolders(g.customFolders),
-          dailyDrafts: preservedDrafts,
-          matrix: normalizeMatrix(g.matrix, getActiveOffers(updatedOffers), g.members),
-        };
-      },
-      '',
-      { preserveLatestMembers: true }
-    );
-    return true;
-  };
+          customFolders: addCustomFolder(g.customFolders, cleanName),
+        }),
+        '',
+        { preserveLatestMembers: true }
+      );
+      return true;
+    },
+    [requireLeaderPermission, updateActiveGroup]
+  );
 
-  const handleRenameOfferFolder = async (oldName, newName) => {
-    if (!requireLeaderPermission()) return false;
-    cancelPendingCellEdits(activeGroupRef.current?.id);
-    const cleanOld = sanitizeFolderGroupName(oldName);
-    const cleanNew = sanitizeFolderGroupName(newName);
-    if (!cleanOld || !cleanNew || cleanOld === cleanNew) return false;
-    void updateActiveGroup(
-      (g) => {
-        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
-        const updatedOffers = sortOffersByPointsDesc(
-          renameFolderGroupInOffers(g.campaigns, cleanOld, cleanNew)
-        );
-        return {
-          ...g,
-          campaigns: updatedOffers,
-          customFolders: renameCustomFolder(g.customFolders, cleanOld, cleanNew),
-          dailyDrafts: preservedDrafts,
-          matrix: normalizeMatrix(g.matrix, getActiveOffers(updatedOffers), g.members),
-        };
-      },
-      '',
-      { preserveLatestMembers: true }
-    );
-    return true;
-  };
+  const handleMoveOffersToFolder = useCallback(
+    async (offerIds, folderName) => {
+      if (!requireLeaderPermission()) return false;
+      cancelPendingCellEdits(activeGroupRef.current?.id);
+      const cleanFolder = sanitizeFolderGroupName(folderName);
+      void updateActiveGroup(
+        (g) => {
+          const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
+          const updatedOffers = sortOffersByPointsDesc(
+            assignFolderGroupToOffers(g.campaigns, offerIds, cleanFolder)
+          );
+          return {
+            ...g,
+            campaigns: updatedOffers,
+            customFolders: cleanFolder
+              ? maybeEnsureCustomFolder(g.customFolders, cleanFolder)
+              : sanitizeCustomFolders(g.customFolders),
+            dailyDrafts: preservedDrafts,
+            matrix: normalizeMatrix(g.matrix, getActiveOffers(updatedOffers), g.members),
+          };
+        },
+        '',
+        { preserveLatestMembers: true }
+      );
+      return true;
+    },
+    [
+      cancelPendingCellEdits,
+      maybeEnsureCustomFolder,
+      preserveLegacyTodayDraftIfNeeded,
+      requireLeaderPermission,
+      updateActiveGroup,
+    ]
+  );
 
-  const handleDeleteOfferFolder = async (folderName, mode = 'move_to_other') => {
-    if (!requireLeaderPermission()) return false;
-    cancelPendingCellEdits(activeGroupRef.current?.id);
-    const cleanName = sanitizeFolderGroupName(folderName);
-    if (!cleanName) return false;
-    void updateActiveGroup(
-      (g) => {
-        const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
-        const { offers: nextOffersRaw, customFolders: nextCustomFolders } = deleteFolderGroup(
-          g.campaigns,
-          g.customFolders,
-          cleanName,
-          mode
-        );
-        const nextOffers = sortOffersByPointsDesc(nextOffersRaw);
-        return {
-          ...g,
-          campaigns: nextOffers,
-          customFolders: nextCustomFolders,
-          dailyDrafts: preservedDrafts,
-          matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
-        };
-      },
-      '',
-      { preserveLatestMembers: true }
-    );
-    return true;
-  };
+  const handleRenameOfferFolder = useCallback(
+    async (oldName, newName) => {
+      if (!requireLeaderPermission()) return false;
+      cancelPendingCellEdits(activeGroupRef.current?.id);
+      const cleanOld = sanitizeFolderGroupName(oldName);
+      const cleanNew = sanitizeFolderGroupName(newName);
+      if (!cleanOld || !cleanNew || cleanOld === cleanNew) return false;
+      void updateActiveGroup(
+        (g) => {
+          const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
+          const updatedOffers = sortOffersByPointsDesc(
+            renameFolderGroupInOffers(g.campaigns, cleanOld, cleanNew)
+          );
+          return {
+            ...g,
+            campaigns: updatedOffers,
+            customFolders: renameCustomFolder(g.customFolders, cleanOld, cleanNew),
+            dailyDrafts: preservedDrafts,
+            matrix: normalizeMatrix(g.matrix, getActiveOffers(updatedOffers), g.members),
+          };
+        },
+        '',
+        { preserveLatestMembers: true }
+      );
+      return true;
+    },
+    [
+      cancelPendingCellEdits,
+      preserveLegacyTodayDraftIfNeeded,
+      requireLeaderPermission,
+      updateActiveGroup,
+    ]
+  );
+
+  const handleDeleteOfferFolder = useCallback(
+    async (folderName, mode = 'move_to_other') => {
+      if (!requireLeaderPermission()) return false;
+      cancelPendingCellEdits(activeGroupRef.current?.id);
+      const cleanName = sanitizeFolderGroupName(folderName);
+      if (!cleanName) return false;
+      void updateActiveGroup(
+        (g) => {
+          const preservedDrafts = preserveLegacyTodayDraftIfNeeded(g);
+          const { offers: nextOffersRaw, customFolders: nextCustomFolders } = deleteFolderGroup(
+            g.campaigns,
+            g.customFolders,
+            cleanName,
+            mode
+          );
+          const nextOffers = sortOffersByPointsDesc(nextOffersRaw);
+          return {
+            ...g,
+            campaigns: nextOffers,
+            customFolders: nextCustomFolders,
+            dailyDrafts: preservedDrafts,
+            matrix: normalizeMatrix(g.matrix, getActiveOffers(nextOffers), g.members),
+          };
+        },
+        '',
+        { preserveLatestMembers: true }
+      );
+      return true;
+    },
+    [
+      cancelPendingCellEdits,
+      preserveLegacyTodayDraftIfNeeded,
+      requireLeaderPermission,
+      updateActiveGroup,
+    ]
+  );
 
   // History actions
-
-  const handleDeleteHistory = async (historyId) => {
-    if (!requireLeaderPermission()) return;
-    try {
-      const res = await deleteHistoryRecordOnServer(activeGroup.id, historyId);
-      if (!res.ok) {
-        if (res.status === 401) {
-          promptLeaderReauthOn401(activeGroup);
-        } else {
-          messageApi.error(res.error || 'Không thể xóa bản lưu lịch sử.');
+  const handleDeleteHistory = useCallback(
+    async (historyId) => {
+      if (!requireLeaderPermission()) return;
+      const currentActive = activeGroupRef.current;
+      if (!currentActive?.id) return;
+      try {
+        const res = await deleteHistoryRecordOnServer(currentActive.id, historyId);
+        if (!res.ok) {
+          if (res.status === 401) {
+            promptLeaderReauthOn401(currentActive);
+          } else {
+            messageApi.error(res.error || 'Không thể xóa bản lưu lịch sử.');
+          }
+          return;
         }
-        return;
+        messageApi.success('Đã xóa bản lưu lịch sử.');
+      } catch (err) {
+        messageApi.error(formatSyncErrorMessage(err, 'Không thể xóa bản lưu lịch sử.'));
       }
-      messageApi.success('Đã xóa bản lưu lịch sử.');
-    } catch (err) {
-      messageApi.error(formatSyncErrorMessage(err, 'Không thể xóa bản lưu lịch sử.'));
-    }
-  };
+    },
+    [formatSyncErrorMessage, messageApi, promptLeaderReauthOn401, requireLeaderPermission]
+  );
 
   // Settings & Data management
-  const handleRunCronCheck = async () => {
-    if (!activeGroup?.id || !requireLeaderPermission()) {
+  const handleRunCronCheck = useCallback(async () => {
+    const currentActive = activeGroupRef.current;
+    if (!currentActive?.id || !requireLeaderPermission()) {
       return { ok: false };
     }
-    if (activeGroup.id !== 'group-1') {
+    if (currentActive.id !== 'group-1') {
       messageApi.error('Chỉ Leader Nhóm 1 mới có quyền chạy kiểm tra Cron chống ngủ server.');
       return { ok: false };
     }
-    const res = await triggerManualCronCheck(activeGroup.id);
+    const res = await triggerManualCronCheck(currentActive.id);
     if (res.ok) {
-      setServerAuthGroupId(activeGroup.id);
-      void refreshTelegramStatus(activeGroup.id);
+      setServerAuthGroupId(currentActive.id);
+      void refreshTelegramStatus(currentActive.id);
       const timeSuffix = res.serverTimeVN ? ` lúc ${res.serverTimeVN} VN` : '';
       if (res.triggeredCount > 0) {
         messageApi.success(
@@ -3131,72 +3512,86 @@ export default function App() {
       }
     } else if (res.status === 401) {
       promptLeaderReauthOn401(
-        activeGroup,
+        currentActive,
         'Vui lòng xác nhận mật khẩu Leader để chạy kiểm tra lịch gửi ngay.'
       );
     } else {
       messageApi.error(res.error || 'Không thể kiểm tra lịch gửi tự động.');
     }
     return res;
-  };
+  }, [messageApi, promptLeaderReauthOn401, refreshTelegramStatus, requireLeaderPermission]);
 
-  const handleUpdateSettings = async (patchOrUpdater) => {
-    if (!requireLeaderPermission()) return false;
-    const ok = await updateActiveGroup(
-      (g) => {
-        const baseSettings = g.settings || DEFAULT_SETTINGS;
-        const nextSettings =
-          typeof patchOrUpdater === 'function'
-            ? patchOrUpdater(baseSettings)
-            : { ...baseSettings, ...(patchOrUpdater || {}) };
-        return { ...g, settings: nextSettings };
-      },
-      '',
-      {
-        preserveLatestMembers: true,
-        auditAction: 'settings_update',
-        auditSummary: 'Cập nhật cấu hình nhóm',
-      }
-    );
-    if (ok && activeGroup?.id) {
-      void refreshTelegramStatus(activeGroup.id);
-    }
-    return ok;
-  };
-
-  const handleSyncPublicAppUrl = async (nextPublicAppUrl) => {
-    if (!requireLeaderPermission()) return false;
-    if (activeGroup?.id !== 'group-1') {
-      messageApi.error('Chỉ Leader Nhóm 1 mới có quyền chỉnh sửa và đồng bộ link web công khai.');
-      return false;
-    }
-    const res = await syncPublicAppUrlOnServer(nextPublicAppUrl);
-    if (!res.ok) {
-      if (res.status === 401) {
-        promptLeaderReauthOn401(activeGroup);
-      } else {
-        messageApi.error(res.error || 'Không thể đồng bộ link web công khai cho các nhóm.');
-      }
-      return false;
-    }
-    const syncedUrl = res.publicAppUrl || DEFAULT_PUBLIC_APP_URL;
-    commitGroupsState((prev) =>
-      prev.map((g) => ({
-        ...g,
-        settings: {
-          ...(g.settings || {}),
-          publicAppUrl: syncedUrl,
+  const handleUpdateSettings = useCallback(
+    async (patchOrUpdater) => {
+      if (!requireLeaderPermission()) return false;
+      const ok = await updateActiveGroup(
+        (g) => {
+          const baseSettings = g.settings || DEFAULT_SETTINGS;
+          const nextSettings =
+            typeof patchOrUpdater === 'function'
+              ? patchOrUpdater(baseSettings)
+              : { ...baseSettings, ...(patchOrUpdater || {}) };
+          return { ...g, settings: nextSettings };
         },
-      }))
-    );
-    void refreshTelegramStatus(activeGroup.id);
-    return res;
-  };
+        '',
+        {
+          preserveLatestMembers: true,
+          auditAction: 'settings_update',
+          auditSummary: 'Cập nhật cấu hình nhóm',
+        }
+      );
+      if (ok && activeGroupRef.current?.id) {
+        void refreshTelegramStatus(activeGroupRef.current.id);
+      }
+      return ok;
+    },
+    [refreshTelegramStatus, requireLeaderPermission, updateActiveGroup]
+  );
 
-  const handleResetDefaults = async () => {
+  const handleSyncPublicAppUrl = useCallback(
+    async (nextPublicAppUrl) => {
+      if (!requireLeaderPermission()) return false;
+      const currentActive = activeGroupRef.current;
+      if (currentActive?.id !== 'group-1') {
+        messageApi.error('Chỉ Leader Nhóm 1 mới có quyền chỉnh sửa và đồng bộ link web công khai.');
+        return false;
+      }
+      const res = await syncPublicAppUrlOnServer(nextPublicAppUrl);
+      if (!res.ok) {
+        if (res.status === 401) {
+          promptLeaderReauthOn401(currentActive);
+        } else {
+          messageApi.error(res.error || 'Không thể đồng bộ link web công khai cho các nhóm.');
+        }
+        return false;
+      }
+      const syncedUrl = res.publicAppUrl || DEFAULT_PUBLIC_APP_URL;
+      commitGroupsState((prev) =>
+        prev.map((g) => ({
+          ...g,
+          settings: {
+            ...(g.settings || {}),
+            publicAppUrl: syncedUrl,
+          },
+        }))
+      );
+      void refreshTelegramStatus(currentActive.id);
+      return res;
+    },
+    [
+      commitGroupsState,
+      messageApi,
+      promptLeaderReauthOn401,
+      refreshTelegramStatus,
+      requireLeaderPermission,
+    ]
+  );
+
+  const handleResetDefaults = useCallback(async () => {
     if (!requireLeaderPermission()) return;
     await flushPendingCellEdits();
-    const targetGroupId = activeGroup?.id;
+    const currentActive = activeGroupRef.current;
+    const targetGroupId = currentActive?.id;
     const nextMatrix = createEmptyMatrix([], DEFAULT_MEMBERS);
     const synced = await updateActiveGroup(
       (g) => ({
@@ -3217,14 +3612,20 @@ export default function App() {
     if (targetGroupId) {
       pruneGroupScopedCaches(targetGroupId);
     }
-    messageApi.success(`Đã khôi phục cài đặt mặc định cho ${activeGroup.name}.`);
-  };
+    messageApi.success(`Đã khôi phục cài đặt mặc định cho ${currentActive?.name}.`);
+  }, [
+    flushPendingCellEdits,
+    messageApi,
+    pruneGroupScopedCaches,
+    requireLeaderPermission,
+    updateActiveGroup,
+  ]);
 
-  const handleExportBackupJson = () => {
+  const handleExportBackupJson = useCallback(() => {
     const payload = {
       exportedAt: new Date().toISOString(),
-      activeGroup,
-      groups,
+      activeGroup: activeGroupRef.current,
+      groups: groupsRef.current,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -3234,48 +3635,66 @@ export default function App() {
     a.click();
     URL.revokeObjectURL(url);
     messageApi.success('Đã tải file sao lưu JSON.');
-  };
+  }, [messageApi]);
 
-  const handleRestoreBackupJson = async (backupGroupData, restoreSelection = null) => {
-    if (!requireLeaderPermission()) return false;
-    await flushPendingCellEdits();
-    const targetGroupId = activeGroup?.id;
-    const preserveLatestMembers = restoreSelection?.restoreMembers === false;
-    const preserveLatestCompletions = restoreSelection?.restoreDistributions === false;
-    const preserveLatestWorkspace =
-      preserveLatestMembers &&
-      restoreSelection?.restoreCampaigns === false &&
-      restoreSelection?.restoreDistributions === false;
-    const synced = await updateActiveGroup(
-      (g) => buildRestoredGroupState(g, backupGroupData, restoreSelection),
-      '',
-      {
-        preserveLatestMembers,
-        preserveLatestCompletions,
-        preserveLatestWorkspace,
+  const handleRestoreBackupJson = useCallback(
+    async (backupGroupData, restoreSelection = null) => {
+      if (!requireLeaderPermission()) return false;
+      await flushPendingCellEdits();
+      const currentActive = activeGroupRef.current;
+      const targetGroupId = currentActive?.id;
+      const preserveLatestMembers = restoreSelection?.restoreMembers === false;
+      const preserveLatestCompletions = restoreSelection?.restoreDistributions === false;
+      const preserveLatestWorkspace =
+        preserveLatestMembers &&
+        restoreSelection?.restoreCampaigns === false &&
+        restoreSelection?.restoreDistributions === false;
+      const synced = await updateActiveGroup(
+        (g) => buildRestoredGroupState(g, backupGroupData, restoreSelection),
+        '',
+        {
+          preserveLatestMembers,
+          preserveLatestCompletions,
+          preserveLatestWorkspace,
+        }
+      );
+      if (!synced) return false;
+      if (targetGroupId) {
+        pruneGroupScopedCaches(targetGroupId);
       }
-    );
-    if (!synced) return false;
-    if (targetGroupId) {
-      pruneGroupScopedCaches(targetGroupId);
-    }
-    messageApi.success(`Đã khôi phục dữ liệu đã chọn từ bản sao lưu JSON cho ${activeGroup.name}.`);
-    return true;
-  };
+      messageApi.success(
+        `Đã khôi phục dữ liệu đã chọn từ bản sao lưu JSON cho ${currentActive?.name}.`
+      );
+      return true;
+    },
+    [
+      flushPendingCellEdits,
+      messageApi,
+      pruneGroupScopedCaches,
+      requireLeaderPermission,
+      updateActiveGroup,
+    ]
+  );
 
-  const handleTabChange = useCallback((nextTab) => {
-    void flushPendingCellEdits();
-    startTransition(() => {
-      setActiveTab(nextTab);
-    });
-  }, []);
+  const handleTabChange = useCallback(
+    (nextTab) => {
+      void flushPendingCellEdits();
+      startTransition(() => {
+        setActiveTab(nextTab);
+      });
+    },
+    [flushPendingCellEdits]
+  );
 
-  const handleChangeDistributionDateSafe = useCallback((nextDate) => {
-    void flushPendingCellEdits();
-    startTransition(() => {
-      setDistributionDate(nextDate);
-    });
-  }, []);
+  const handleChangeDistributionDateSafe = useCallback(
+    (nextDate) => {
+      void flushPendingCellEdits();
+      startTransition(() => {
+        setDistributionDate(nextDate);
+      });
+    },
+    [flushPendingCellEdits]
+  );
 
   const handleChangeDashboardDateSafe = useCallback((nextDate) => {
     startTransition(() => {
@@ -3306,13 +3725,21 @@ export default function App() {
     setLoginModalOpen(true);
   }, []);
 
+  const handleCloseLoginModal = useCallback(() => {
+    pendingTelegramActionRef.current = null;
+    setLoginModalOpen(false);
+  }, []);
+
   const handleRequestMemberReauth = useCallback(() => {
     requestTelegramReauth(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [requestTelegramReauth]);
 
   const handleOpenChangePasswordModal = useCallback(() => {
     setChangePwdModalOpen(true);
+  }, []);
+
+  const handleCloseChangePwdModal = useCallback(() => {
+    setChangePwdModalOpen(false);
   }, []);
 
   const handleNavigateMembersTab = useCallback(() => {
@@ -3320,12 +3747,11 @@ export default function App() {
     startTransition(() => {
       setActiveTab('members');
     });
-  }, []);
+  }, [flushPendingCellEdits]);
 
   const handleResendCurrentDateTelegram = useCallback(
     () => handleResendDistributionTelegram(distributionDateRef.current),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeGroup?.id, matrix, campaigns, members, history]
+    [handleResendDistributionTelegram]
   );
 
   const settingsTelegramStatus = useMemo(
@@ -3392,7 +3818,7 @@ export default function App() {
             settings={settings}
             dashboardDate={dashboardDate}
             onChangeDashboardDate={handleChangeDashboardDateSafe}
-            completions={activeGroup?.completions || {}}
+            completions={activeGroup?.completions || EMPTY_OBJ}
             onToggleCompletion={handleDashboardToggleCompletion}
             onOpenDistributeForDate={handleOpenDistributeForDate}
             onNavigate={handleTabChange}
@@ -3422,7 +3848,7 @@ export default function App() {
               settings={settings}
               distributionDate={distributionDate}
               onChangeDistributionDate={handleChangeDistributionDateSafe}
-              alternatives={alternativesByGroup[currentAlternativesKey] || []}
+              alternatives={alternativesByGroup[currentAlternativesKey] || EMPTY_ARR}
               onUpdateSettings={handleUpdateSettings}
               onAutoDistribute={handleAutoDistribute}
               onSelectAlternative={handleSelectAlternative}
@@ -3437,9 +3863,10 @@ export default function App() {
               onResendTelegram={handleResendCurrentDateTelegram}
               onSaveHistory={handleSaveHistory}
               onExportExcel={handleExportExcel}
-              lockedCells={lockedCellsByGroup[currentLockKey] || {}}
+              lockedCells={lockedCellsByGroup[currentLockKey] || EMPTY_OBJ}
               onToggleLockCell={handleToggleLockCell}
               onUnlockAllCells={handleUnlockAllCells}
+              onTransferOrSwapMemberCaps={handleTransferOrSwapMemberCaps}
               canUndo={Boolean(currentUndoSnap)}
               undoLabel={currentUndoSnap?.label || ''}
               onUndo={handleUndo}
@@ -3455,7 +3882,7 @@ export default function App() {
               canEdit={canEditActiveGroup}
               onOpenLogin={handleOpenLoginForActiveGroup}
               campaigns={allCampaigns}
-              customFolders={activeGroup?.customFolders || []}
+              customFolders={activeGroup?.customFolders || EMPTY_ARR}
               members={members}
               onAddCampaign={handleAddCampaign}
               onUpdateCampaign={handleUpdateCampaign}
@@ -3546,10 +3973,7 @@ export default function App() {
         open={loginModalOpen}
         groups={groups}
         preselectedGroup={loginPreselectGroup || activeGroup}
-        onClose={() => {
-          pendingTelegramActionRef.current = null;
-          setLoginModalOpen(false);
-        }}
+        onClose={handleCloseLoginModal}
         onLogin={handleLogin}
       />
 
@@ -3557,7 +3981,7 @@ export default function App() {
         open={changePwdModalOpen}
         groupName={activeGroup?.name || ''}
         username={authSession?.username || ''}
-        onClose={() => setChangePwdModalOpen(false)}
+        onClose={handleCloseChangePwdModal}
         onSubmit={handleChangeLeaderPassword}
       />
     </ConfigProvider>
