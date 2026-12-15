@@ -5,19 +5,6 @@ import ErrorBoundary from './components/ErrorBoundary.jsx';
 import './index.css';
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  let skipFirstControllerChange = !navigator.serviceWorker.controller;
-  let refreshing = false;
-
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (skipFirstControllerChange) {
-      skipFirstControllerChange = false;
-      return;
-    }
-    if (refreshing) return;
-    refreshing = true;
-    window.location.reload();
-  });
-
   registerSW({
     immediate: true,
     onRegisteredSW(_swUrl, registration) {
@@ -41,6 +28,10 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       console.warn('[PWA] Service Worker registration skipped/failed:', err);
     },
   });
+}
+
+if (typeof window !== 'undefined') {
+  window.__CAP_APP_MOUNTED__ = true;
 }
 
 createRoot(document.getElementById('root')).render(

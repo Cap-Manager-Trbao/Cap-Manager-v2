@@ -1,10 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  canEditMemberSchedule,
   chooseAuthStorageTarget,
   normalizeStoredAuthSession,
   reconcileAuthWithServer,
 } from './authSession.js';
+
+test('canEditMemberSchedule restricts schedule edits strictly to Leader sessions', () => {
+  assert.equal(canEditMemberSchedule(false), false);
+  assert.equal(canEditMemberSchedule(null), false);
+  assert.equal(canEditMemberSchedule(undefined), false);
+  assert.equal(canEditMemberSchedule(1), false);
+  assert.equal(canEditMemberSchedule(true), true);
+});
 
 test('normalizeStoredAuthSession drops expired sessions, preserves rememberMe, and isolates storage targets', () => {
   const now = 1_700_000_000_000;

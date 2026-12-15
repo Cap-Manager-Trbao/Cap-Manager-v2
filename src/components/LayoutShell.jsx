@@ -88,7 +88,7 @@ const LEADER_MENU_ITEMS = [
 
 const VIEWER_MENU_ITEMS = [
   { key: 'dashboard', label: 'Xem chia cap', icon: LayoutDashboard },
-  { key: 'members', label: 'Quản lý ca làm', icon: Users },
+  { key: 'members', label: 'Lịch làm việc', icon: Users },
   { key: 'groups', label: 'Nhóm & Leader', icon: FolderKanban },
   { key: 'history', label: 'Lịch sử', icon: History },
 ];
@@ -236,7 +236,7 @@ function LayoutShell({
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-1.5 text-xs text-slate-300">
               <Eye className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-              <span>Chế độ người xem & Chọn ca</span>
+              <span>Chế độ người xem (chỉ xem)</span>
             </div>
             <button
               type="button"
@@ -390,7 +390,7 @@ function LayoutShell({
             ]
           : [
               { key: 'dashboard', label: 'Xem cap', icon: LayoutDashboard },
-              { key: 'members', label: 'Ca làm', icon: Users },
+              { key: 'members', label: 'Lịch làm', icon: Users },
               { key: 'groups', label: 'Nhóm', icon: FolderKanban },
             ]
         ).map((tab) => {

@@ -101,3 +101,7 @@ export function reconcileAuthWithServer({
     shouldNotifyExpired: Boolean(currentAuthSession && currentAuthSession.groupId),
   };
 }
+
+export function canEditMemberSchedule(canEdit) {
+  return canEdit === true;
+}

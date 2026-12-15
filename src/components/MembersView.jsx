@@ -23,7 +23,6 @@ import {
   CalendarDays,
   Lock,
   Users,
-  UserCheck,
   FileSpreadsheet,
   BarChart3,
   Smartphone,
@@ -31,6 +30,7 @@ import {
 } from 'lucide-react';
 import { SHIFTS } from '../data/defaultData.js';
 import { useIsMobileViewport } from '../hooks/useViewport.ts';
+import { canEditMemberSchedule } from '../utils/authSession.js';
 import MonthlyShiftSummaryPanel from './MonthlyShiftSummaryPanel.jsx';
 
 const ShiftScheduleImportModal = lazy(() => import('./ShiftScheduleImportModal.jsx'));
@@ -41,8 +41,6 @@ import {
   formatCalendarDateHeader,
   getDateRange,
   getTodayDateString,
-  loadFromStorage,
-  saveToStorage,
 } from '../utils/storage.js';
 import { normalizeTelegramUsername } from '../utils/telegramCommands.js';
 
@@ -52,13 +50,11 @@ const ScheduleShiftCell = memo(function ScheduleShiftCell({
   member,
   dateStr,
   shortDate,
-  isPast,
   canEdit,
-  selectedViewerMemberId,
   onToggleDateShift,
 }) {
   const selectedShifts = getMemberShiftsOnDate(member, dateStr);
-  const isRowEditable = canEdit || (member.id === selectedViewerMemberId && !isPast);
+  const isRowEditable = canEditMemberSchedule(canEdit);
 
   if (!isRowEditable) {
     return (
@@ -287,32 +283,6 @@ function MembersView({
   const showMobileMemberCards = isMobileViewport && mobileMembersLayout === 'cards';
   const showFullMemberTable = !isMobileViewport || mobileMembersLayout === 'table';
 
-  const viewerStorageKey = `cap_manager_viewer_member_${activeGroup?.id || 'default'}`;
-  const [selectedViewerMemberId, setSelectedViewerMemberId] = useState(() => {
-    const saved = loadFromStorage(viewerStorageKey, null);
-    if (saved && members.some((m) => m.id === saved)) return saved;
-    const nonLeader = members.find((m) => !m.isLeader) || members[0];
-    return nonLeader?.id || null;
-  });
-
-  useEffect(() => {
-    const saved = loadFromStorage(viewerStorageKey, null);
-    if (saved && members.some((m) => m.id === saved)) {
-      setSelectedViewerMemberId(saved);
-    } else if (!members.some((m) => m.id === selectedViewerMemberId)) {
-      const nonLeader = members.find((m) => !m.isLeader) || members[0];
-      setSelectedViewerMemberId(nonLeader?.id || null);
-    }
-  }, [activeGroup?.id, members]);
-
-  const handleSelectViewerMember = useCallback(
-    (memId) => {
-      setSelectedViewerMemberId(memId);
-      saveToStorage(viewerStorageKey, memId);
-    },
-    [viewerStorageKey]
-  );
-
   const openAddModal = useCallback(() => {
     setEditingMember(null);
     setModalOpen(true);
@@ -327,16 +297,9 @@ function MembersView({
 
   const handleToggleDateShift = useCallback(
     (member, dateStr, shiftId) => {
-      const isPast = dateStr < todayStr;
-      if (!canEdit) {
-        if (member.id !== selectedViewerMemberId) {
-          onNotify('warning', 'Bạn chỉ có thể chỉnh sửa ca làm của chính mình.');
-          return;
-        }
-        if (isPast) {
-          onNotify('warning', 'Không thể chỉnh sửa ca làm của ngày đã qua.');
-          return;
-        }
+      if (!canEditMemberSchedule(canEdit)) {
+        onNotify('warning', 'Chế độ người xem chỉ xem lịch làm, không thể chỉnh sửa.');
+        return;
       }
 
       const current = getMemberShiftsOnDate(member, dateStr);
@@ -350,31 +313,17 @@ function MembersView({
       }
       onUpdateMemberDateShifts(member.id, dateStr, next);
     },
-    [canEdit, selectedViewerMemberId, todayStr, onNotify, onUpdateMemberDateShifts]
+    [canEdit, onNotify, onUpdateMemberDateShifts]
   );
 
   const handleOpenImportModal = useCallback(() => setImportModalOpen(true), []);
 
   const visibleDates = useMemo(() => getDateRange(scheduleStartDate, 6), [scheduleStartDate]);
   const tomorrowStr = addDaysToIso(todayStr, 1);
-  const selectedViewerMember = useMemo(
-    () => members.find((m) => m.id === selectedViewerMemberId) || null,
-    [members, selectedViewerMemberId]
-  );
   const activeMobileDate = visibleDates.includes(mobileSelectedDate)
     ? mobileSelectedDate
     : visibleDates[0] || todayStr;
   const activeMobileDateMeta = formatCalendarDateHeader(activeMobileDate);
-  const mobileOrderedMembers = useMemo(
-    () =>
-      !canEdit && selectedViewerMemberId
-        ? [
-            ...members.filter((m) => m.id === selectedViewerMemberId),
-            ...members.filter((m) => m.id !== selectedViewerMemberId),
-          ]
-        : members,
-    [canEdit, selectedViewerMemberId, members]
-  );
 
   const scheduleColumns = useMemo(
     () => [
@@ -394,22 +343,18 @@ function MembersView({
         key: 'name',
         fixed: 'left',
         width: 175,
-        render: (name, m) => {
-          const isSelfViewer = !canEdit && m.id === selectedViewerMemberId;
-          return (
-            <div className="leading-snug py-0.5">
-              <div className={`text-sm font-semibold ${isSelfViewer ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-slate-900 dark:text-slate-100'}`}>
-                {name}
-                {isSelfViewer && <span className="ml-1.5 text-xs font-bold text-[#2563EB] dark:text-blue-400">(Tôi)</span>}
-              </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">
-                {m.isLeader ? 'Nhóm trưởng' : m.isNew ? 'TV mới' : 'Thành viên'}
-                {m.active === false ? ' · Nghỉ' : ''}
-                {m.telegramUsername ? ` · @${m.telegramUsername}` : ''}
-              </div>
+        render: (name, m) => (
+          <div className="leading-snug py-0.5">
+            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {name}
             </div>
-          );
-        },
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              {m.isLeader ? 'Nhóm trưởng' : m.isNew ? 'TV mới' : 'Thành viên'}
+              {m.active === false ? ' · Nghỉ' : ''}
+              {m.telegramUsername ? ` · @${m.telegramUsername}` : ''}
+            </div>
+          </div>
+        ),
       },
       ...visibleDates.map((dateStr) => {
         const { shortDate, weekday } = formatCalendarDateHeader(dateStr);
@@ -445,9 +390,7 @@ function MembersView({
                   member={mem}
                   dateStr={dateStr}
                   shortDate={shortDate}
-                  isPast={isPast}
                   canEdit={canEdit}
-                  selectedViewerMemberId={selectedViewerMemberId}
                   onToggleDateShift={handleToggleDateShift}
                 />
               ),
@@ -456,7 +399,7 @@ function MembersView({
         };
       }),
     ],
-    [canEdit, selectedViewerMemberId, visibleDates, todayStr, tomorrowStr, handleToggleDateShift]
+    [canEdit, visibleDates, todayStr, tomorrowStr, handleToggleDateShift]
   );
 
   const memberCrudColumns = useMemo(
@@ -612,7 +555,7 @@ function MembersView({
           </div>
           {!canEdit && (
             <p className="text-xs text-slate-500 dark:text-slate-400 m-0">
-              Bấm trực tiếp Ca1 / Ca2 / Ca3 trên dòng có chữ (Tôi) để đăng ký hoặc chỉnh sửa ca từ hôm nay.
+              Lịch làm việc đang ở chế độ chỉ xem. Chỉ Nhóm trưởng mới có quyền chỉnh sửa.
             </p>
           )}
         </div>
@@ -727,26 +670,19 @@ function MembersView({
           </div>
 
           <div className="flex flex-col gap-2.5">
-            {mobileOrderedMembers.map((mem) => {
+            {members.map((mem) => {
               const selectedShifts = getMemberShiftsOnDate(mem, activeMobileDate);
-              const isPast = activeMobileDate < todayStr;
-              const isSelfViewer = !canEdit && mem.id === selectedViewerMemberId;
-              const isRowEditable = canEdit || (isSelfViewer && !isPast);
+              const isRowEditable = canEditMemberSchedule(canEdit);
 
               return (
                 <div
                   key={mem.id}
-                  className={`p-3 rounded-xl border transition-colors ${
-                    isSelfViewer
-                      ? 'bg-blue-50/70 dark:bg-blue-950/35 border-blue-200 dark:border-blue-800'
-                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700/80'
-                  }`}
+                  className="p-3 rounded-xl border transition-colors bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700/80"
                 >
                   <div className="flex items-center justify-between gap-2 mb-2.5">
                     <div className="min-w-0">
-                      <div className={`text-sm font-semibold truncate ${isSelfViewer ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-slate-900 dark:text-slate-100'}`}>
+                      <div className="text-sm font-semibold truncate text-slate-900 dark:text-slate-100">
                         {mem.name}
-                        {isSelfViewer && <span className="ml-1.5 text-xs font-bold">(Tôi)</span>}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         {mem.isLeader ? 'Nhóm trưởng' : mem.isNew ? 'TV mới' : 'Thành viên'}
@@ -823,9 +759,6 @@ function MembersView({
             pagination={false}
             size="middle"
             bordered
-            rowClassName={(mem) =>
-              !canEdit && mem.id === selectedViewerMemberId ? 'bg-blue-50/75 dark:bg-blue-950/35' : ''
-            }
             scroll={{ x: Math.max(960, 227 + visibleDates.length * 158) }}
             locale={{ emptyText: 'Chưa có thành viên nào trong nhóm.' }}
           />
@@ -835,13 +768,13 @@ function MembersView({
       {!canEdit && (
         <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1">
           <Lock className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" aria-hidden="true" />
-          <span>Các ngày đã qua và dòng của thành viên khác được khóa chỉ xem.</span>
+          <span>Lịch làm việc được khóa ở chế độ chỉ xem đối với người xem.</span>
         </div>
       )}
     </section>
   );
 
-  // Viewer mode: Clear, high-contrast "Tôi là" member selector + editable shift table + monthly summary tab
+  // Viewer mode: Read-only schedule + monthly summary tab (Leader login required for edits)
   if (!canEdit) {
     return (
       <div className="flex flex-col gap-5">
@@ -849,10 +782,10 @@ function MembersView({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 m-0">
-                Quản lý ca làm – {activeGroup?.name}
+                Lịch làm việc – {activeGroup?.name}
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 mb-0">
-                Chọn đúng tên của bạn ở bên dưới để tự bật/tắt ca làm từ hôm nay cho các ngày sắp tới.
+                Chế độ chỉ xem. Chỉ Nhóm trưởng mới có quyền cập nhật lịch làm việc.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full sm:shrink-0">
@@ -902,43 +835,6 @@ function MembersView({
               </div>
             </div>
           </div>
-
-          {leaderSubView !== 'summary' && (
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
-                <label
-                  htmlFor="viewer-member-select"
-                  className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap"
-                >
-                  <UserCheck className="w-4 h-4 text-[#2563EB] dark:text-blue-400" aria-hidden="true" />
-                  Tôi là:
-                </label>
-                <SafeSelect
-                  id="viewer-member-select"
-                  size="large"
-                  showSearch
-                  optionFilterProp="label"
-                  value={selectedViewerMemberId}
-                  onChange={handleSelectViewerMember}
-                  className="w-full sm:w-72"
-                  aria-label="Chọn tên của bạn để chỉnh sửa ca làm"
-                  options={members.map((m) => ({
-                    value: m.id,
-                    label: `${m.name} (${m.isLeader ? 'Nhóm trưởng' : m.isNew ? 'TV mới' : 'Thành viên'})`,
-                  }))}
-                />
-              </div>
-
-              {selectedViewerMember && (
-                <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                  Đang chỉnh sửa dòng của:{' '}
-                  <strong className="text-[#1D4ED8] dark:text-blue-400 font-semibold">
-                    {selectedViewerMember.name}
-                  </strong>
-                </div>
-              )}
-            </div>
-          )}
         </section>
 
         {leaderSubView === 'summary' ? (

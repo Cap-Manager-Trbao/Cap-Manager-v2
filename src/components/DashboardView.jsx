@@ -918,7 +918,7 @@ function DashboardView({
                 icon={<CalendarDays className="w-4 h-4" />}
                 onClick={handleGoMembers}
               >
-                Đăng ký ca làm
+                Xem lịch làm
               </Button>
             )}
             {selectedDate !== todayStr && (
@@ -954,7 +954,7 @@ function DashboardView({
                 icon={<CalendarDays className="w-4 h-4" />}
                 onClick={handleGoMembers}
               >
-                Đăng ký ca làm
+                Xem lịch làm
               </Button>
             )}
             <Button

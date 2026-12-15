@@ -31,6 +31,111 @@
           }
         } catch (e) {}
       })();
+      (function () {
+        var HEAL_KEY = 'cap_boot_heal_at_v1';
+        var healing = false;
+        function recentlyHealed() {
+          try {
+            var last = Number(sessionStorage.getItem(HEAL_KEY) || 0);
+            return last > 0 && Date.now() - last < 15000;
+          } catch (e) {
+            return false;
+          }
+        }
+        function markHealed() {
+          try {
+            sessionStorage.setItem(HEAL_KEY, String(Date.now()));
+          } catch (e) {}
+        }
+        function clearCachesAndReload(forceCacheBust) {
+          if (healing || recentlyHealed()) return;
+          healing = true;
+          markHealed();
+          var tasks = [];
+          try {
+            if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+              tasks.push(
+                navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all(regs.map(function (r) { return r.unregister(); }));
+                }).catch(function () {})
+              );
+            }
+          } catch (e) {}
+          try {
+            if ('caches' in window && window.caches.keys) {
+              tasks.push(
+                window.caches.keys().then(function (keys) {
+                  return Promise.all(keys.map(function (k) { return window.caches.delete(k); }));
+                }).catch(function () {})
+              );
+            }
+          } catch (e) {}
+          Promise.all(tasks).finally(function () {
+            if (forceCacheBust) {
+              try {
+                var u = new URL(window.location.href);
+                u.searchParams.set('_r', String(Date.now()));
+                window.location.replace(u.toString());
+                return;
+              } catch (e) {}
+            }
+            window.location.reload();
+          });
+        }
+        window.__capClearCachesAndReload = function () {
+          try { sessionStorage.removeItem(HEAL_KEY); } catch (e) {}
+          healing = false;
+          clearCachesAndReload(true);
+        };
+        try {
+          if ('serviceWorker' in navigator) {
+            var skipFirstController = !navigator.serviceWorker.controller;
+            navigator.serviceWorker.addEventListener('controllerchange', function () {
+              if (skipFirstController) {
+                skipFirstController = false;
+                return;
+              }
+              if (healing || recentlyHealed()) return;
+              healing = true;
+              markHealed();
+              window.location.reload();
+            });
+          }
+        } catch (e) {}
+        window.addEventListener('error', function (event) {
+          var t = event && event.target;
+          if (!t || t === window) return;
+          var src = t.src || t.href || '';
+          if (typeof src === 'string' && src.indexOf('/assets/') !== -1) {
+            clearCachesAndReload(false);
+          }
+        }, true);
+        window.addEventListener('vite:preloadError', function (event) {
+          if (event && event.preventDefault) event.preventDefault();
+          clearCachesAndReload(false);
+        });
+        window.setTimeout(function () {
+          if (window.__CAP_APP_MOUNTED__) return;
+          var root = document.getElementById('root');
+          if (!root || root.children.length > 0) return;
+          var isDark = document.documentElement.classList.contains('dark');
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:Plus Jakarta Sans,-apple-system,sans-serif;background:' +
+            (isDark ? '#090F1D' : '#F8FAFC') +
+            ';color:' +
+            (isDark ? '#F1F5F9' : '#0F172A') +
+            '">' +
+            '<div style="max-width:420px;width:100%;background:' +
+            (isDark ? '#0F172A' : '#FFFFFF') +
+            ';border:1px solid ' +
+            (isDark ? '#1E293B' : '#E2E8F0') +
+            ';border-radius:16px;padding:24px;text-align:center;box-shadow:0 8px 24px rgba(15,23,42,0.08)">' +
+            '<div style="font-size:18px;font-weight:700;margin-bottom:8px">Không thể tải giao diện Cap Manager</div>' +
+            '<div style="font-size:14px;line-height:1.5;opacity:0.78;margin-bottom:18px">Trình duyệt có thể đang giữ bộ nhớ đệm cũ sau khi cập nhật web. Bấm nút bên dưới để làm mới sạch sẽ.</div>' +
+            '<button type="button" onclick="window.__capClearCachesAndReload()" style="background:#2563EB;color:#FFFFFF;border:none;border-radius:10px;padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer">Làm mới & Xóa bộ nhớ đệm</button>' +
+            '</div></div>';
+        }, 7000);
+      })();
     </script>
   </head>
   <body>

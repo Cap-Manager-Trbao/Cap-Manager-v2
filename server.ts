@@ -1986,7 +1986,16 @@ async function startServer(): Promise<void> {
         },
       })
     );
-    app.get('*', (_req: Request, res: Response) => {
+    app.use('/assets', (_req: Request, res: Response) => {
+      res.status(404).type('text/plain').send('Asset not found');
+    });
+    const STATIC_ASSET_EXT_RE =
+      /\.(?:js|mjs|cjs|css|map|json|webmanifest|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|txt|xml)$/i;
+    app.get('*', (req: Request, res: Response) => {
+      if (STATIC_ASSET_EXT_RE.test(req.path)) {
+        res.status(404).type('text/plain').send('Not Found');
+        return;
+      }
       triggerScheduledTelegramJobsThrottled();
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.sendFile(path.join(distDir, 'index.html'));

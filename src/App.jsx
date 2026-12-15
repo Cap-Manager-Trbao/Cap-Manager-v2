@@ -2921,23 +2921,16 @@ export default function App() {
 
   const handleUpdateMemberMultiDateShifts = useCallback(
     async (memberId, dateShiftsMap) => {
+      if (!requireLeaderPermission()) return;
       const todayStr = getTodayDateString();
       const filteredMap = {};
-      let blockedPast = false;
 
       for (const [dateStr, nextShifts] of Object.entries(dateShiftsMap || {})) {
-        if (!canEditActiveGroupRef.current && dateStr < todayStr) {
-          blockedPast = true;
-          continue;
-        }
         filteredMap[dateStr] = Array.isArray(nextShifts) ? nextShifts : [];
       }
 
       const entries = Object.entries(filteredMap);
       if (entries.length === 0) {
-        if (blockedPast) {
-          messageApi.warning('Chế độ người xem chỉ được chỉnh sửa ca làm từ hôm nay trở về sau.');
-        }
         return;
       }
 
@@ -2995,7 +2988,7 @@ export default function App() {
         );
       }
     },
-    [commitGroupsState, enqueueGroupAction, formatSyncErrorMessage, messageApi]
+    [commitGroupsState, enqueueGroupAction, formatSyncErrorMessage, messageApi, requireLeaderPermission]
   );
 
   const handleUpdateMemberDateShifts = useCallback(
