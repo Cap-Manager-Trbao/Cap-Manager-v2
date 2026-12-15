@@ -1976,6 +1976,7 @@ async function startServer(): Promise<void> {
             filePath.endsWith(`${path.sep}sw.js`) ||
             filePath.endsWith(`${path.sep}registerSW.js`) ||
             filePath.endsWith(`${path.sep}manifest.webmanifest`) ||
+            filePath.endsWith('.html') ||
             filePath.endsWith('.png') ||
             filePath.endsWith('.svg') ||
             filePath.endsWith('.ico')
@@ -1987,7 +1988,7 @@ async function startServer(): Promise<void> {
     );
     app.get('*', (_req: Request, res: Response) => {
       triggerScheduledTelegramJobsThrottled();
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

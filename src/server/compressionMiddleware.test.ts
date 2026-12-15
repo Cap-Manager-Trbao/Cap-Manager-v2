@@ -1,6 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import zlib from 'node:zlib';
 import express from 'express';
 import {
@@ -115,6 +118,50 @@ describe('compressionMiddleware', () => {
       assert.equal(png.body.length, 2048);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('streams large express.static bundles (>256KB) and sendFile HTML without backpressure deadlock', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-gzip-static-'));
+    const assetsDir = path.join(tmpDir, 'assets');
+    fs.mkdirSync(assetsDir, { recursive: true });
+
+    const largeBundle = Array.from(
+      { length: 9000 },
+      (_, idx) => `export const item_${idx} = "cap_distribution_payload_${idx}_${Math.imul(idx + 1, 2654435761) >>> 0}";`
+    ).join('\n');
+    const htmlDoc = `<!doctype html><html><body>${'<div>CAP Manager</div>'.repeat(120)}</body></html>`;
+
+    fs.writeFileSync(path.join(assetsDir, 'bundle.js'), largeBundle, 'utf8');
+    fs.writeFileSync(path.join(tmpDir, 'index.html'), htmlDoc, 'utf8');
+
+    const app = express();
+    app.use(createResponseGzipMiddleware(1024));
+    app.use('/assets', express.static(assetsDir, { maxAge: '30d', immutable: true }));
+    app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.sendFile(path.join(tmpDir, 'index.html'));
+    });
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const port = address.port;
+
+    try {
+      const jsResp = await requestLocal(port, '/assets/bundle.js', { 'accept-encoding': 'gzip' });
+      assert.equal(jsResp.status, 200);
+      assert.equal(jsResp.headers['content-encoding'], 'gzip');
+      assert.equal(zlib.gunzipSync(jsResp.body).toString('utf8'), largeBundle);
+
+      const htmlResp = await requestLocal(port, '/', { 'accept-encoding': 'gzip' });
+      assert.equal(htmlResp.status, 200);
+      assert.equal(htmlResp.headers['content-encoding'], 'gzip');
+      assert.equal(zlib.gunzipSync(htmlResp.body).toString('utf8'), htmlDoc);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

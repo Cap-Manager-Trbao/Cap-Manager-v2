@@ -18,9 +18,9 @@ export default defineConfig(() => {
         includeAssets: ['favicon.ico', 'apple-touch-icon-v2.png', 'icon.svg'],
         manifest: {
           id: '/',
-          name: 'Cap Manager – Quản lý & Phân chia cap',
+          name: 'Cap Manager',
           short_name: 'Cap Manager',
-          description: 'Ứng dụng quản lý thành viên, ca làm, chiến dịch và phân chia cap thông minh cho đội nhóm.',
+          description: 'Ứng dụng quản lý thành viên, offer và tự động phân chia cap thông minh cho nhóm.',
           theme_color: '#0EA5E9',
           background_color: '#F8FAFC',
           display: 'standalone',
@@ -51,7 +51,10 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/vendor-xlsx*.js'],
+          globIgnores: ['**/vendor-xlsx*.js', '**/assets/aistudio/**'],
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [

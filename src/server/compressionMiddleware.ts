@@ -60,11 +60,14 @@ export function createResponseGzipMiddleware(minBytes = 1024) {
     let gzipStream: zlib.Gzip | null = null;
     let ended = false;
     let endCallback: (() => void) | undefined;
+    let needsResDrain = false;
+    let pausedForSocketDrain = false;
 
     const canCompressCurrentResponse = (knownLength: number | null): boolean => {
       if (res.headersSent) return false;
-      if (res.statusCode === 204 || res.statusCode === 304) return false;
+      if (res.statusCode === 204 || res.statusCode === 206 || res.statusCode === 304) return false;
       if (res.getHeader('Content-Encoding')) return false;
+      if (res.getHeader('Content-Range')) return false;
       const cc = String(res.getHeader('Cache-Control') || '');
       if (/\bno-transform\b/i.test(cc)) return false;
       if (!isCompressibleContentType(res.getHeader('Content-Type'))) return false;
@@ -78,26 +81,39 @@ export function createResponseGzipMiddleware(minBytes = 1024) {
       appendVaryAcceptEncoding(res);
       const gz = zlib.createGzip({ level: 6 });
 
-      const onDrain = () => {
-        gz.resume();
+      const onSocketDrain = () => {
+        if (pausedForSocketDrain) {
+          pausedForSocketDrain = false;
+          if (!gz.destroyed) gz.resume();
+        }
       };
       const onClose = () => {
-        res.off('drain', onDrain);
+        res.off('drain', onSocketDrain);
         if (!gz.destroyed) gz.destroy();
       };
 
-      res.on('drain', onDrain);
+      res.on('drain', onSocketDrain);
       res.once('close', onClose);
+
+      gz.on('drain', () => {
+        if (needsResDrain && !res.writableEnded) {
+          needsResDrain = false;
+          res.emit('drain');
+        }
+      });
 
       gz.on('data', (outChunk: Buffer) => {
         if (!res.writableEnded) {
           const ok = origWrite(outChunk);
-          if (!ok) gz.pause();
+          if (!ok) {
+            pausedForSocketDrain = true;
+            gz.pause();
+          }
         }
       });
 
       gz.on('end', () => {
-        res.off('drain', onDrain);
+        res.off('drain', onSocketDrain);
         res.off('close', onClose);
         if (!res.writableEnded) {
           origEnd(endCallback);
@@ -107,7 +123,7 @@ export function createResponseGzipMiddleware(minBytes = 1024) {
       });
 
       gz.on('error', () => {
-        res.off('drain', onDrain);
+        res.off('drain', onSocketDrain);
         res.off('close', onClose);
         if (!res.writableEnded) {
           origEnd(endCallback);
@@ -128,6 +144,9 @@ export function createResponseGzipMiddleware(minBytes = 1024) {
       const buf = toBuffer(chunk, enc);
 
       if (!decided) {
+        if (buf && buf.length === 0 && !res.getHeader('Content-Length')) {
+          return origWrite(chunk, encoding as any, cb);
+        }
         decided = true;
         const headerLenRaw = Number(res.getHeader('Content-Length'));
         const knownLen =
@@ -138,14 +157,21 @@ export function createResponseGzipMiddleware(minBytes = 1024) {
             : 0;
         if (buf && canCompressCurrentResponse(knownLen)) {
           const gz = initGzipStream();
-          return gz.write(buf, callback);
+          const ok = gz.write(buf, callback);
+          if (!ok) needsResDrain = true;
+          return ok;
         }
         return origWrite(chunk, encoding as any, cb);
       }
 
       if (gzipStream) {
-        if (buf) return gzipStream.write(buf, callback);
-        return enc ? gzipStream.write(chunk, enc, callback) : gzipStream.write(chunk, callback);
+        const ok = buf
+          ? gzipStream.write(buf, callback)
+          : enc
+          ? gzipStream.write(chunk, enc, callback)
+          : gzipStream.write(chunk, callback);
+        if (!ok) needsResDrain = true;
+        return ok;
       }
       return origWrite(chunk, encoding as any, cb);
     } as typeof res.write;
@@ -187,6 +213,9 @@ export function createResponseGzipMiddleware(minBytes = 1024) {
             return;
           }
           if (err || !compressed) {
+            if (!res.headersSent) {
+              res.removeHeader('Content-Encoding');
+            }
             origEnd(buf, callback);
             return;
           }
