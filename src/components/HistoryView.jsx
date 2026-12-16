@@ -26,6 +26,9 @@ function HistoryView({
   canEdit = true,
   activeGroupId = '',
   history,
+  hasMoreHistory = false,
+  historyLimit = 15,
+  onLoadMoreHistory,
   onDeleteHistory,
   onNotify,
 }) {
@@ -324,9 +327,16 @@ function HistoryView({
     <div className="flex flex-col gap-4 sm:gap-5">
       <section className="cap-card p-4 sm:p-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
-            Lịch sử phân chia cap theo ngày ({history.length} bản)
-          </h2>
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
+              Lịch sử phân chia cap theo ngày ({history.length} bản)
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 m-0 mt-0.5">
+              {hasMoreHistory
+                ? `Mặc định tải ${historyLimit} bản gần nhất để tối ưu tốc độ.`
+                : `Đang hiển thị tất cả ${history.length} bản lưu.`}
+            </p>
+          </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Input
@@ -503,6 +513,15 @@ function HistoryView({
                     showSizeChanger={false}
                     onChange={(page) => setCurrentPage(page)}
                   />
+                  {hasMoreHistory && onLoadMoreHistory && (
+                    <Button
+                      size="small"
+                      onClick={onLoadMoreHistory}
+                      data-testid="history-load-more-mobile"
+                    >
+                      Tải thêm lịch sử (+20)
+                    </Button>
+                  )}
                 </div>
               </div>
             )}
@@ -530,6 +549,16 @@ function HistoryView({
                   size="middle"
                   scroll={{ x: canEdit ? 956 : 918 }}
                 />
+                {hasMoreHistory && onLoadMoreHistory && (
+                  <div className="mt-3 flex justify-center">
+                    <Button
+                      onClick={onLoadMoreHistory}
+                      data-testid="history-load-more-desktop"
+                    >
+                      Tải thêm lịch sử (+20 bản cũ hơn)
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </>

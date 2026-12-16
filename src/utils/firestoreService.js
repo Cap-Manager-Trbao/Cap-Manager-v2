@@ -1,8 +1,11 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -22,6 +25,13 @@ import { loadFromStorage } from './storage.js';
 import { sanitizeDailyDraftsMap } from './dailyDrafts.js';
 import { sortHistoryRecordsDesc } from './historyHelpers.js';
 import {
+  DEFAULT_HISTORY_LIMIT,
+  HISTORY_PAGE_STEP,
+  buildDailyStatePayloadWithTimestamp,
+  sanitizeSingleDateCompletions,
+  toggleCompletionInDateMap,
+} from './dailyStateHelpers.js';
+import {
   buildGroupFirestorePayloadWithTimestamp,
   buildHistoryRecordPayloadWithTimestamp,
   sanitizeCampaigns,
@@ -36,6 +46,8 @@ import {
 } from './groupSanitizers.js';
 
 export {
+  DEFAULT_HISTORY_LIMIT,
+  HISTORY_PAGE_STEP,
   sanitizeCampaigns,
   sanitizeCompletions,
   sanitizeMatrix,
@@ -266,55 +278,214 @@ export function subscribeGroups(onGroups, onError) {
   );
 }
 
-export function subscribeGroupHistory(groupId, onHistory, onError) {
+export function subscribeGroupHistory(groupId, onHistory, onError, options = {}) {
+  const limitCount = Math.max(1, Math.min(200, Number(options?.limitCount) || DEFAULT_HISTORY_LIMIT));
   if (!groupId) {
-    onHistory([]);
+    onHistory([], { hasMore: false, limitCount });
     return () => {};
   }
   const path = `groups/${groupId}/history`;
-  const q = query(collection(db, 'groups', groupId, 'history'), where('groupId', '==', groupId));
-  const recordCache = new Map();
-  let hasInitialSnapshot = false;
+  const orderedQuery = query(
+    collection(db, 'groups', groupId, 'history'),
+    where('groupId', '==', groupId),
+    orderBy('date', 'desc'),
+    limit(limitCount)
+  );
+  const fallbackQuery = query(
+    collection(db, 'groups', groupId, 'history'),
+    where('groupId', '==', groupId)
+  );
 
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      if (!hasInitialSnapshot) {
-        for (const d of snapshot.docs) {
-          const data = d.data();
-          recordCache.set(d.id, { ...data, id: data.id || d.id });
-        }
-        hasInitialSnapshot = true;
-      } else {
-        const changes = snapshot.docChanges();
-        if (changes.length === 0) {
-          return;
-        }
-        for (const change of changes) {
-          if (change.type === 'removed') {
-            recordCache.delete(change.doc.id);
-          } else {
-            const data = change.doc.data();
-            recordCache.set(change.doc.id, { ...data, id: data.id || change.doc.id });
+  let activeUnsub = () => {};
+  let disposed = false;
+
+  const attachListener = (q, allowIndexFallback) => {
+    const recordCache = new Map();
+    let hasInitialSnapshot = false;
+
+    activeUnsub = onSnapshot(
+      q,
+      (snapshot) => {
+        if (disposed) return;
+        if (!hasInitialSnapshot) {
+          for (const d of snapshot.docs) {
+            const data = d.data();
+            recordCache.set(d.id, { ...data, id: data.id || d.id });
+          }
+          hasInitialSnapshot = true;
+        } else {
+          const changes = snapshot.docChanges();
+          if (changes.length === 0) {
+            return;
+          }
+          for (const change of changes) {
+            if (change.type === 'removed') {
+              recordCache.delete(change.doc.id);
+            } else {
+              const data = change.doc.data();
+              recordCache.set(change.doc.id, { ...data, id: data.id || change.doc.id });
+            }
           }
         }
-      }
 
-      const records = snapshot.docs.map((d) => {
-        const cached = recordCache.get(d.id);
-        if (cached) return cached;
-        const data = d.data();
-        return { ...data, id: data.id || d.id };
+        const records = snapshot.docs.map((d) => {
+          const cached = recordCache.get(d.id);
+          if (cached) return cached;
+          const data = d.data();
+          return { ...data, id: data.id || d.id };
+        });
+        const sorted = sortHistoryRecordsDesc(records);
+        const sliced = allowIndexFallback ? sorted : sorted.slice(0, limitCount);
+        const hasMore = allowIndexFallback
+          ? snapshot.docs.length >= limitCount
+          : sorted.length > limitCount;
+        onHistory(sliced, { hasMore, limitCount });
+      },
+      (error) => {
+        if (disposed) return;
+        const code = String(error?.code || '').toLowerCase();
+        if (allowIndexFallback && code === 'failed-precondition') {
+          activeUnsub();
+          attachListener(fallbackQuery, false);
+          return;
+        }
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          if (onError) onError(wrapped);
+        }
+      }
+    );
+  };
+
+  attachListener(orderedQuery, true);
+
+  return () => {
+    disposed = true;
+    activeUnsub();
+  };
+}
+
+export async function fetchSavedHistoryForDate(groupId, dateStr) {
+  const cleanId = sanitizeId(groupId, '');
+  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '').trim())
+    ? String(dateStr).trim()
+    : '';
+  if (!cleanId || !cleanDate) return null;
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'groups', cleanId, 'history'),
+        where('groupId', '==', cleanId),
+        where('date', '==', cleanDate),
+        limit(5)
+      )
+    );
+    if (snap.empty) return null;
+    const records = snap.docs.map((d) => {
+      const data = d.data();
+      return { ...data, id: data.id || d.id };
+    });
+    return sortHistoryRecordsDesc(records)[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+function isPermissionDeniedErr(err) {
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return code.includes('permission-denied') || msg.includes('insufficient permissions');
+}
+
+export function subscribeGroupDailyState(groupId, dateStr, onDailyState, onError) {
+  const cleanId = sanitizeId(groupId, '');
+  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '').trim())
+    ? String(dateStr).trim()
+    : '';
+  if (!cleanId || !cleanDate) {
+    onDailyState(null);
+    return () => {};
+  }
+  const path = `groups/${cleanId}/dailyStates/${cleanDate}`;
+  const ref = doc(db, 'groups', cleanId, 'dailyStates', cleanDate);
+  let lastSig = '';
+
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        if (lastSig !== '__MISSING__') {
+          lastSig = '__MISSING__';
+          onDailyState(null);
+        }
+        return;
+      }
+      const data = snap.data() || {};
+      const sig = buildGroupSnapshotSignature(data);
+      if (sig && sig === lastSig) {
+        return;
+      }
+      lastSig = sig;
+      onDailyState({
+        id: data.id || snap.id,
+        groupId: data.groupId || cleanId,
+        date: data.date || cleanDate,
+        campaigns: sanitizeCampaigns(data.campaigns),
+        matrix: data.matrix && typeof data.matrix === 'object' ? data.matrix : {},
+        completions: sanitizeSingleDateCompletions(data.completions),
+        hasExplicitCompletions: Boolean(data.completions && typeof data.completions === 'object'),
+        updatedAtMs: data.updatedAt?.toMillis?.() || 0,
       });
-      onHistory(sortHistoryRecordsDesc(records));
     },
     (error) => {
+      if (isPermissionDeniedErr(error)) {
+        if (lastSig !== '__MISSING__') {
+          lastSig = '__MISSING__';
+          onDailyState(null);
+        }
+        return;
+      }
       try {
-        handleFirestoreError(error, OperationType.LIST, path);
+        handleFirestoreError(error, OperationType.GET, path);
       } catch (wrapped) {
         if (onError) onError(wrapped);
       }
     }
+  );
+}
+
+async function toggleLegacyGroupCompletionInFirestore(
+  cleanId,
+  cleanDate,
+  offerId,
+  memberId,
+  isCompleted
+) {
+  await enqueueGroupWrite(cleanId, () =>
+    withFirestoreRetry(async () => {
+      await runTransaction(db, async (tx) => {
+        const groupRef = doc(db, 'groups', cleanId);
+        const snap = await tx.get(groupRef);
+        if (!snap.exists()) return;
+        const current = sanitizeCompletions(snap.data().completions);
+        const nextDateMap = toggleCompletionInDateMap(
+          current[cleanDate],
+          offerId,
+          memberId,
+          isCompleted
+        );
+        if (Object.keys(nextDateMap).length > 0) {
+          current[cleanDate] = nextDateMap;
+        } else {
+          delete current[cleanDate];
+        }
+        tx.update(groupRef, {
+          completions: sanitizeCompletions(current),
+          updatedAt: serverTimestamp(),
+        });
+      });
+    })
   );
 }
 
@@ -326,45 +497,87 @@ export async function toggleCapCompletionInFirestore(
   isCompleted
 ) {
   const cleanId = sanitizeId(groupId, 'group');
-  const path = `groups/${cleanId}`;
   const cleanDate = sanitizeDateString(dateStr);
+  const path = `groups/${cleanId}/dailyStates/${cleanDate}`;
   try {
-    await enqueueGroupWrite(cleanId, () =>
+    await enqueueGroupWrite(`${cleanId}:daily:${cleanDate}`, () =>
       withFirestoreRetry(async () => {
         await runTransaction(db, async (tx) => {
+          const dailyRef = doc(db, 'groups', cleanId, 'dailyStates', cleanDate);
+          const dsSnap = await tx.get(dailyRef);
+
+          if (dsSnap.exists()) {
+            const dsData = dsSnap.data() || {};
+            const nextCompletions = toggleCompletionInDateMap(
+              dsData.completions,
+              offerId,
+              memberId,
+              isCompleted
+            );
+            tx.update(dailyRef, {
+              completions: nextCompletions,
+              updatedAt: serverTimestamp(),
+            });
+            return;
+          }
+
           const groupRef = doc(db, 'groups', cleanId);
-          const snap = await tx.get(groupRef);
-          if (!snap.exists()) return;
-          const current = sanitizeCompletions(snap.data().completions);
-          const nextDateMap = { ...(current[cleanDate] || {}) };
-          const nextOfferMap = { ...(nextDateMap[offerId] || {}) };
+          const groupSnap = await tx.get(groupRef);
+          if (!groupSnap.exists()) return;
+          const gData = groupSnap.data() || {};
+          const todayStr = sanitizeDateString();
+          const draft = gData.dailyDrafts?.[cleanDate];
+          const seedCampaigns = Array.isArray(draft?.campaigns)
+            ? draft.campaigns
+            : cleanDate === todayStr && Array.isArray(gData.campaigns)
+            ? gData.campaigns
+            : [];
+          const seedMatrix =
+            draft?.matrix && typeof draft.matrix === 'object'
+              ? draft.matrix
+              : cleanDate === todayStr && gData.matrix && typeof gData.matrix === 'object'
+              ? gData.matrix
+              : {};
+          const seedCompletions = gData.completions?.[cleanDate] || {};
+          const nextCompletions = toggleCompletionInDateMap(
+            seedCompletions,
+            offerId,
+            memberId,
+            isCompleted
+          );
 
-          if (isCompleted) {
-            nextOfferMap[memberId] = true;
-          } else {
-            delete nextOfferMap[memberId];
-          }
-
-          if (Object.keys(nextOfferMap).length > 0) {
-            nextDateMap[offerId] = nextOfferMap;
-          } else {
-            delete nextDateMap[offerId];
-          }
-
-          if (Object.keys(nextDateMap).length > 0) {
-            current[cleanDate] = nextDateMap;
-          } else {
-            delete current[cleanDate];
-          }
-
-          tx.update(groupRef, {
-            completions: sanitizeCompletions(current),
-            updatedAt: serverTimestamp(),
-          });
+          tx.set(
+            dailyRef,
+            buildDailyStatePayloadWithTimestamp(
+              cleanId,
+              cleanDate,
+              {
+                campaigns: seedCampaigns,
+                matrix: seedMatrix,
+                completions: nextCompletions,
+              },
+              serverTimestamp()
+            )
+          );
         });
       })
     );
   } catch (error) {
+    if (isPermissionDeniedErr(error)) {
+      try {
+        await toggleLegacyGroupCompletionInFirestore(
+          cleanId,
+          cleanDate,
+          offerId,
+          memberId,
+          isCompleted
+        );
+        return;
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.UPDATE, `groups/${cleanId}`);
+        return;
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }

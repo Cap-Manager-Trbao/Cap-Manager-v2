@@ -429,6 +429,52 @@
         "createdAt"
       ]
     },
+    "DailyState": {
+      "title": "DailyState",
+      "description": "Per-date isolated CAP distribution draft and real-time completion check-offs for a group.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Date document ID YYYY-MM-DD",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "groupId": {
+          "type": "string",
+          "description": "Parent group ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "description": "CAP distribution date YYYY-MM-DD",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "campaigns": {
+          "type": "array",
+          "description": "Per-date active offers (max 200)"
+        },
+        "matrix": {
+          "type": "object",
+          "description": "Per-date offerId -> memberId -> allocated CAP count"
+        },
+        "completions": {
+          "type": "object",
+          "description": "Per-date offerId -> memberId -> boolean real-time completion flags"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp"
+        }
+      },
+      "required": ["id", "groupId", "date", "campaigns", "matrix", "completions", "updatedAt"]
+    },
     "ConnectionTest": {
       "title": "ConnectionTest",
       "description": "Health check document for Firestore startup connectivity check.",
@@ -448,6 +494,10 @@
     "/groups/{groupId}/history/{historyId}": {
       "schema": { "$ref": "#/entities/HistoryRecord" },
       "description": "Per-group daily CAP distribution history snapshots."
+    },
+    "/groups/{groupId}/dailyStates/{dateStr}": {
+      "schema": { "$ref": "#/entities/DailyState" },
+      "description": "Per-group, per-date isolated CAP draft matrix and real-time completion state."
     },
     "/groups/{groupId}/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },

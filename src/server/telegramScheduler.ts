@@ -450,11 +450,31 @@ export function createTelegramScheduler({
 
         const sentTimeLabel = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} VN`;
         let cachedSavedRecord: Record<string, any> | null | undefined;
+        let cachedDailyCompletions: Record<string, any> | null = null;
         const loadEffectiveRecord = async () => {
           if (cachedSavedRecord === undefined) {
             cachedSavedRecord = await fetchGroupSavedDistributionForDate(groupId, dateStr);
           }
           return getEffectiveRecordForDate(groupData, cachedSavedRecord ?? null);
+        };
+        const loadCompletionsForDate = async (): Promise<Record<string, any>> => {
+          if (cachedDailyCompletions !== null) return cachedDailyCompletions;
+          const fallback: Record<string, any> = (groupData.completions || {})[dateStr] || {};
+          try {
+            const dsSnap = await getDoc(doc(db, 'groups', groupId, 'dailyStates', dateStr));
+            if (dsSnap.exists()) {
+              const dsData = dsSnap.data() as Record<string, any>;
+              const dsCompletions = dsData?.completions;
+              if (dsCompletions && typeof dsCompletions === 'object' && !Array.isArray(dsCompletions)) {
+                cachedDailyCompletions = dsCompletions as Record<string, any>;
+                return cachedDailyCompletions;
+              }
+            }
+          } catch {
+            // fallback to parent group completions
+          }
+          cachedDailyCompletions = fallback;
+          return fallback;
         };
 
         if (due.runCutoffNudge) {
@@ -480,6 +500,7 @@ export function createTelegramScheduler({
             if (Date.now() >= (schedulerFailureCooldown.get(cooldownKey) || 0)) {
               const eff = await loadEffectiveRecord();
               if (eff.hasSavedRecord && eff.matrix) {
+                const completionsForDate = await loadCompletionsForDate();
                 const nudgeText = formatTelegramCutoffNudgeMessage({
                   groupId,
                   groupName,
@@ -487,7 +508,7 @@ export function createTelegramScheduler({
                   members: eff.members,
                   campaigns: eff.campaigns,
                   matrix: eff.matrix,
-                  completionsForDate: (groupData.completions || {})[dateStr] || {},
+                  completionsForDate,
                   appLink: buildDashboardShareLink(groupBaseUrl, groupId, dateStr),
                 });
                 const claimedLabel = nudgeText ? sentTimeLabel : `${sentTimeLabel} (đã xong 100%)`;
@@ -561,13 +582,14 @@ export function createTelegramScheduler({
             if (Date.now() >= (schedulerFailureCooldown.get(cooldownKey) || 0)) {
               const eff = await loadEffectiveRecord();
               if (eff.hasSavedRecord && eff.matrix) {
+                const completionsForDate = await loadCompletionsForDate();
                 const summaryText = formatTelegramDailySummaryMessage({
                   groupName,
                   dateStr,
                   members: eff.members,
                   campaigns: eff.campaigns,
                   matrix: eff.matrix,
-                  completionsForDate: (groupData.completions || {})[dateStr] || {},
+                  completionsForDate,
                 });
                 if (summaryText) {
                   const { claimed, alreadyClaimed } = await claimScheduledJobInFirestore(

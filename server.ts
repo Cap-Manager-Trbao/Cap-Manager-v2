@@ -46,6 +46,10 @@ import {
   sanitizeUsername,
 } from './src/utils/groupSanitizers.js';
 import {
+  buildDailyStatePayloadWithTimestamp,
+  extractChangedDraftDates,
+} from './src/utils/dailyStateHelpers.js';
+import {
   applyBatchShiftScheduleToMembers,
   assertGroupOneLeaderSession,
   assertLeaderSessionForGroup,
@@ -418,6 +422,11 @@ async function writeAuditLogEntry({
 async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
   app.use(createResponseGzipMiddleware(1024));
   app.use(express.json({ limit: '8mb' }));
 
@@ -1351,7 +1360,7 @@ async function startServer(): Promise<void> {
         telegramSettingsChanged: false,
       };
 
-      await runTransaction(db, async (tx) => {
+      const txResult = await runTransaction(db, async (tx) => {
         const latestSnap = await tx.get(groupRef);
         if (!latestSnap.exists()) {
           throw new Error('NOT_FOUND');
@@ -1410,7 +1419,61 @@ async function startServer(): Promise<void> {
             };
           }
         }
+        return {
+          changedDraftDates: options.preserveLatestWorkspace
+            ? []
+            : extractChangedDraftDates(latestData.dailyDrafts, mergedPayload.dailyDrafts),
+          mergedDailyDrafts: mergedPayload.dailyDrafts || {},
+          mergedCompletions: mergedPayload.completions || {},
+          latestCompletions: latestData.completions || {},
+        };
       });
+
+      if (txResult.changedDraftDates.length > 0) {
+        try {
+          await runTransaction(db, async (dsTx) => {
+            const dsRefs = txResult.changedDraftDates.map((d) =>
+              doc(db, 'groups', targetGroupId, 'dailyStates', d)
+            );
+            const dsSnaps = await Promise.all(dsRefs.map((ref) => dsTx.get(ref)));
+            const preserveCompletions = options.preserveLatestCompletions !== false;
+            for (let idx = 0; idx < txResult.changedDraftDates.length; idx++) {
+              const dateStr = txResult.changedDraftDates[idx];
+              const draftEntry = txResult.mergedDailyDrafts[dateStr];
+              if (!draftEntry || !Array.isArray(draftEntry.campaigns)) continue;
+              const existingDsData = dsSnaps[idx]?.exists()
+                ? (dsSnaps[idx].data() as Record<string, any>)
+                : null;
+              const completionsForDate = preserveCompletions
+                ? {
+                    ...(txResult.latestCompletions[dateStr] || {}),
+                    ...(existingDsData?.completions || {}),
+                  }
+                : txResult.mergedCompletions[dateStr] || existingDsData?.completions || {};
+              dsTx.set(
+                dsRefs[idx],
+                buildDailyStatePayloadWithTimestamp(
+                  targetGroupId,
+                  dateStr,
+                  {
+                    campaigns: draftEntry.campaigns,
+                    matrix: draftEntry.matrix,
+                    completions: completionsForDate,
+                  },
+                  serverTimestamp()
+                )
+              );
+            }
+          });
+        } catch (dsErr) {
+          if (!isFirestorePermissionDeniedError(dsErr)) {
+            console.warn(
+              '[API /api/leader/groups PATCH] Non-fatal dailyStates sync error:',
+              dsErr
+            );
+          }
+        }
+      }
 
       const committedAtMs = Date.now();
       if (clientTabId) {
@@ -1570,6 +1633,31 @@ async function startServer(): Promise<void> {
           histBatch.delete(ref);
         }
         await histBatch.commit();
+      }
+
+      try {
+        const dailyStatesSnap = await getDocs(
+          query(
+            collection(db, 'groups', targetGroupId, 'dailyStates'),
+            where('groupId', '==', targetGroupId)
+          )
+        );
+        const dailyStateRefs = dailyStatesSnap.docs.map((d) => d.ref);
+        for (let i = 0; i < dailyStateRefs.length; i += BATCH_LIMIT) {
+          const dsBatch = writeBatch(db);
+          for (const ref of dailyStateRefs.slice(i, i + BATCH_LIMIT)) {
+            dsBatch.delete(ref);
+          }
+          await dsBatch.commit();
+        }
+      } catch (dsErr) {
+        if (!isFirestorePermissionDeniedError(dsErr)) {
+          throw dsErr;
+        }
+        console.warn(
+          '[API /api/leader/groups DELETE] Skipped restricted dailyStates cleanup for group:',
+          targetGroupId
+        );
       }
 
       try {

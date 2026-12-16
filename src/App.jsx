@@ -96,6 +96,8 @@ import {
   updateGroupOnServer,
 } from './utils/telegramClient.js';
 import { useUndoHistory } from './hooks/useUndoHistory.ts';
+import { useDailyStatesAndHistory } from './hooks/useDailyStatesAndHistory.js';
+import { mergeGroupWithDailyStates } from './utils/dailyStateHelpers.js';
 import { isValidTelegramBotToken } from './utils/telegramBotConfig.js';
 import {
   chooseAuthStorageTarget,
@@ -105,11 +107,8 @@ import {
 import { testConnection } from './firebase.js';
 import {
   seedInitialGroupsIfEmpty,
-  subscribeGroupHistory,
   subscribeGroups,
   toggleCapCompletionInFirestore,
-  updateMemberDateShiftsInFirestore,
-  updateMemberMultiDateShiftsInFirestore,
 } from './utils/firestoreService.js';
 import LayoutShell from './components/LayoutShell.jsx';
 import DashboardView from './components/DashboardView.jsx';
@@ -217,7 +216,6 @@ export default function App() {
   const groupsRef = useRef([]);
   const [groupsLoaded, setGroupsLoaded] = useState(false);
   const [syncError, setSyncError] = useState(null);
-  const [history, setHistory] = useState([]);
   const [telegramStatus, setTelegramStatus] = useState({
     checked: false,
     configured: false,
@@ -547,10 +545,30 @@ export default function App() {
     };
   }, []);
 
-  const activeGroup = useMemo(() => {
+  const rawActiveGroup = useMemo(() => {
     if (groups.length === 0) return null;
     return groups.find((g) => g.id === activeGroupId) || groups[0];
   }, [groups, activeGroupId]);
+
+  const {
+    history,
+    historyLimit,
+    hasMoreHistory,
+    onLoadMoreHistory,
+    activeDailyStatesByDate,
+    applyOptimisticDailyCompletion,
+    rollbackOptimisticDailyCompletion,
+  } = useDailyStatesAndHistory({
+    activeGroupId: rawActiveGroup?.id || '',
+    dashboardDate,
+    distributionDate,
+    onSyncError: setSyncError,
+  });
+
+  const activeGroup = useMemo(
+    () => mergeGroupWithDailyStates(rawActiveGroup, activeDailyStatesByDate),
+    [rawActiveGroup, activeDailyStatesByDate]
+  );
 
   // Keep activeGroupId valid when groups sync from Firestore
   useEffect(() => {
@@ -571,22 +589,6 @@ export default function App() {
       setAuthSession(null);
     }
   }, [groupsLoaded, groups, authSession]);
-
-  // Subscribe to history subcollection of activeGroup
-  useEffect(() => {
-    if (!activeGroup?.id) {
-      setHistory([]);
-      return () => {};
-    }
-    const unsubHistory = subscribeGroupHistory(
-      activeGroup.id,
-      (records) => setHistory(records),
-      (err) => setSyncError(err)
-    );
-    return () => {
-      unsubHistory();
-    };
-  }, [activeGroup?.id]);
 
   const canEditActiveGroup = Boolean(
     authSession && activeGroup && authSession.groupId === activeGroup.id
@@ -2274,6 +2276,7 @@ export default function App() {
       const targetDate = dateOverride || dashboardDateRef.current || getTodayDateString();
       const prevCompletions = currentGroup.completions || {};
 
+      applyOptimisticDailyCompletion(targetId, targetDate, offerId, memberId, nextDone);
       commitGroupsState((prev) =>
         prev.map((g) => {
           if (g.id !== targetId) return g;
@@ -2303,6 +2306,7 @@ export default function App() {
       try {
         await toggleCapCompletionInFirestore(targetId, targetDate, offerId, memberId, nextDone);
       } catch (err) {
+        rollbackOptimisticDailyCompletion(targetId, targetDate, prevCompletions);
         commitGroupsState((prev) =>
           prev.map((g) => (g.id === targetId ? { ...g, completions: prevCompletions } : g))
         );
@@ -2313,7 +2317,15 @@ export default function App() {
         endPendingCount(pendingCompletionEditsRef, targetId);
       }
     },
-    [messageApi]
+    [
+      applyOptimisticDailyCompletion,
+      beginPendingCount,
+      commitGroupsState,
+      endPendingCount,
+      formatSyncErrorMessage,
+      messageApi,
+      rollbackOptimisticDailyCompletion,
+    ]
   );
 
   // Distribution
@@ -3001,19 +3013,21 @@ export default function App() {
       );
 
       try {
+        let batchRes = null;
         await enqueueGroupAction(targetGroupId, async () => {
-          if (entries.length === 1) {
-            await updateMemberDateShiftsInFirestore(
-              targetGroupId,
-              memberId,
-              entries[0][0],
-              entries[0][1]
-            );
-          } else {
-            await updateMemberMultiDateShiftsInFirestore(targetGroupId, memberId, filteredMap);
-          }
-          return true;
+          batchRes = await batchUpdateShiftsOnServer(targetGroupId, { [memberId]: filteredMap });
+          return Boolean(batchRes?.ok);
         });
+        if (!batchRes?.ok) {
+          commitGroupsState((prev) =>
+            prev.map((g) => (g.id === targetGroupId ? { ...g, members: previousMembers } : g))
+          );
+          if (batchRes?.status === 401) {
+            promptLeaderReauthOn401(activeGroupRef.current);
+          } else {
+            messageApi.error(batchRes?.error || 'Không thể lưu thay đổi ca làm lên máy chủ.');
+          }
+        }
       } catch (err) {
         commitGroupsState((prev) =>
           prev.map((g) => (g.id === targetGroupId ? { ...g, members: previousMembers } : g))
@@ -3023,7 +3037,14 @@ export default function App() {
         );
       }
     },
-    [commitGroupsState, enqueueGroupAction, formatSyncErrorMessage, messageApi, requireLeaderPermission]
+    [
+      commitGroupsState,
+      enqueueGroupAction,
+      formatSyncErrorMessage,
+      messageApi,
+      promptLeaderReauthOn401,
+      requireLeaderPermission,
+    ]
   );
 
   const handleUpdateMemberDateShifts = useCallback(
@@ -3966,6 +3987,9 @@ export default function App() {
               groupName={activeGroup?.name || 'Nhóm'}
               activeGroupId={activeGroup?.id || ''}
               history={history}
+              hasMoreHistory={hasMoreHistory}
+              historyLimit={historyLimit}
+              onLoadMoreHistory={onLoadMoreHistory}
               onDeleteHistory={handleDeleteHistory}
               onNotify={notify}
             />
