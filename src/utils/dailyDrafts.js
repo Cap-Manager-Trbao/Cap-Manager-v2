@@ -20,14 +20,19 @@ function cleanOfferId(raw, fallbackIdx = 0) {
 
 export function sanitizeDailyOfferItem(raw, idx = 0) {
   const folderGroup = sanitizeFolderGroupName(raw?.folderGroup);
+  const cleanCapHour = String(raw?.capHour ?? '').trim().slice(0, 20) || '10h';
+  const rawOpenHour = String(raw?.openHour ?? '').trim();
+  const cleanOpenHour =
+    (rawOpenHour || getOfferOpenHour({ ...raw, capHour: cleanCapHour })).trim().slice(0, 20) ||
+    'Cả ngày';
   return {
     id: cleanOfferId(raw?.id, idx),
     code: String(raw?.code || `OF-${idx + 1}`).trim().slice(0, 50) || `OF-${idx + 1}`,
     name: String(raw?.name || `Offer ${idx + 1}`).trim().slice(0, 200) || `Offer ${idx + 1}`,
     totalCap: Math.max(0, Math.min(10000, Math.round(Number(raw?.totalCap) || 0))),
     pointsPerCap: Math.max(0, Math.min(100000, Math.round(Number(raw?.pointsPerCap) || 0))),
-    openHour: String(raw?.openHour || getOfferOpenHour(raw)).trim().slice(0, 20),
-    capHour: String(raw?.capHour || '10h').trim().slice(0, 20),
+    openHour: cleanOpenHour,
+    capHour: cleanCapHour,
     timeWindow: String(raw?.timeWindow || 'Cả ngày').trim().slice(0, 80),
     note: String(raw?.note || '').trim().slice(0, 300),
     condition: String(raw?.condition || 'Tất cả thành viên').trim().slice(0, 150),
@@ -206,14 +211,16 @@ export function buildQuickDailyOfferList(masterCatalog = [], dateCampaigns = [])
     const activeOnDate = dateMap.get(catOffer.id);
     const checked = Boolean(activeOnDate);
     const effective = activeOnDate || catOffer;
+    const catCapHour = String(catOffer.capHour || '').trim() || '10h';
+    const catOpenHour = String(catOffer.openHour || '').trim() || getOfferOpenHour(catOffer);
     rows.push({
       id: catOffer.id,
       code: effective.code,
       name: effective.name,
       totalCap: Number(effective.totalCap) || 0,
       pointsPerCap: Number(effective.pointsPerCap) || 0,
-      capHour: effective.capHour || '10h',
-      openHour: effective.openHour || getOfferOpenHour(effective),
+      capHour: String(effective.capHour || '').trim() || '10h',
+      openHour: String(effective.openHour || '').trim() || getOfferOpenHour(effective),
       eligibilityType: effective.eligibilityType || 'all',
       eligibleMemberIds: Array.isArray(effective.eligibleMemberIds) ? effective.eligibleMemberIds : [],
       timeWindow: effective.timeWindow || 'Cả ngày',
@@ -224,20 +231,25 @@ export function buildQuickDailyOfferList(masterCatalog = [], dateCampaigns = [])
       inCatalog: true,
       catalogHidden: Boolean(catOffer.hidden),
       catalogTotalCap: Number(catOffer.totalCap) || 0,
+      catalogPointsPerCap: Number(catOffer.pointsPerCap) || 0,
+      catalogCapHour: catCapHour,
+      catalogOpenHour: catOpenHour,
       offer: effective,
     });
   }
 
   for (const dateOffer of sortOffersByPointsDesc(dateCampaigns || [])) {
     if (catalogIds.has(dateOffer.id)) continue;
+    const effCapHour = String(dateOffer.capHour || '').trim() || '10h';
+    const effOpenHour = String(dateOffer.openHour || '').trim() || getOfferOpenHour(dateOffer);
     rows.push({
       id: dateOffer.id,
       code: dateOffer.code,
       name: dateOffer.name,
       totalCap: Number(dateOffer.totalCap) || 0,
       pointsPerCap: Number(dateOffer.pointsPerCap) || 0,
-      capHour: dateOffer.capHour || '10h',
-      openHour: dateOffer.openHour || getOfferOpenHour(dateOffer),
+      capHour: effCapHour,
+      openHour: effOpenHour,
       eligibilityType: dateOffer.eligibilityType || 'all',
       eligibleMemberIds: Array.isArray(dateOffer.eligibleMemberIds) ? dateOffer.eligibleMemberIds : [],
       timeWindow: dateOffer.timeWindow || 'Cả ngày',
@@ -248,6 +260,9 @@ export function buildQuickDailyOfferList(masterCatalog = [], dateCampaigns = [])
       inCatalog: false,
       catalogHidden: false,
       catalogTotalCap: Number(dateOffer.totalCap) || 0,
+      catalogPointsPerCap: Number(dateOffer.pointsPerCap) || 0,
+      catalogCapHour: effCapHour,
+      catalogOpenHour: effOpenHour,
       offer: dateOffer,
     });
   }
@@ -276,13 +291,22 @@ export function applyQuickDailyOfferSelection({
     const base = dateMap.get(item.id) || catalogMap.get(item.id) || item.offer;
     if (!base) continue;
 
+    const cleanCapHour =
+      item.capHour !== undefined && String(item.capHour).trim() !== ''
+        ? String(item.capHour).trim()
+        : base.capHour;
+    const cleanOpenHour =
+      item.openHour !== undefined && String(item.openHour).trim() !== ''
+        ? String(item.openHour).trim()
+        : base.openHour;
+
     const merged = sanitizeDailyOfferItem(
       {
         ...base,
         totalCap: item.totalCap !== undefined ? item.totalCap : base.totalCap,
         pointsPerCap: item.pointsPerCap !== undefined ? item.pointsPerCap : base.pointsPerCap,
-        capHour: item.capHour !== undefined ? item.capHour : base.capHour,
-        openHour: item.openHour !== undefined ? item.openHour : base.openHour,
+        capHour: cleanCapHour,
+        openHour: cleanOpenHour,
         hidden: false,
       },
       idx
@@ -302,7 +326,7 @@ export function applyQuickDailyOfferSelection({
 /**
  * Sync selected offers from the daily picker back into Master Catalog (`group.campaigns`):
  * - Any checked offer is forced visible (`hidden: false` / "bật hiện")
- * - Its `totalCap` updates to match the edited CAP for that offer
+ * - Its `totalCap`, `pointsPerCap`, `capHour`, and `openHour` update to match the edited values
  * - Unchecked offers and offers not in the catalog are left untouched
  */
 export function syncCatalogFromDailySelection(catalogCampaigns = [], selectionItems = []) {
@@ -322,10 +346,26 @@ export function syncCatalogFromDailySelection(catalogCampaigns = [], selectionIt
       picked.totalCap !== undefined
         ? Math.max(0, Math.min(10000, Math.round(Number(picked.totalCap) || 0)))
         : Math.max(0, Math.min(10000, Math.round(Number(catOffer.totalCap) || 0)));
+    const cleanPoints =
+      picked.pointsPerCap !== undefined
+        ? Math.max(0, Math.min(100000, Math.round(Number(picked.pointsPerCap) || 0)))
+        : Math.max(0, Math.min(100000, Math.round(Number(catOffer.pointsPerCap) || 0)));
+    const rawPickedCapHour =
+      picked.capHour !== undefined ? String(picked.capHour).trim().slice(0, 20) : '';
+    const cleanCapHour = rawPickedCapHour || String(catOffer.capHour || '').trim().slice(0, 20) || '10h';
+    const rawPickedOpenHour =
+      picked.openHour !== undefined ? String(picked.openHour).trim().slice(0, 20) : '';
+    const cleanOpenHour =
+      rawPickedOpenHour ||
+      String(catOffer.openHour || '').trim().slice(0, 20) ||
+      getOfferOpenHour({ ...catOffer, capHour: cleanCapHour });
     return {
       ...catOffer,
       hidden: false,
       totalCap: cleanCap,
+      pointsPerCap: cleanPoints,
+      capHour: cleanCapHour,
+      openHour: cleanOpenHour,
     };
   });
 

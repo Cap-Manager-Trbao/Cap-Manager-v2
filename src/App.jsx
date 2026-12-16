@@ -2696,7 +2696,7 @@ export default function App() {
       }));
     });
     messageApi.success(
-      `Đã cập nhật ${nextOffers.length} offer cho ngày ${formatIsoToDdMmYyyy(targetDate)}, đồng thời bật hiện và đồng bộ Số cap sang Quản lý offer.`
+      `Đã cập nhật ${nextOffers.length} offer cho ngày ${formatIsoToDdMmYyyy(targetDate)}, đồng thời bật hiện và đồng bộ thông tin sang Quản lý offer.`
     );
     void syncPromise;
     return true;

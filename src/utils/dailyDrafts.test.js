@@ -238,17 +238,38 @@ test('sanitizeDailyDraftsMap bounds dates to 14 most recent valid YYYY-MM-DD ent
   assert.equal(clean['2026-11-01'], undefined);
 });
 
-test('syncCatalogFromDailySelection unhides checked offers and syncs totalCap back to Master Catalog', () => {
+test('syncCatalogFromDailySelection unhides checked offers and syncs totalCap, pointsPerCap, capHour, openHour back to Master Catalog', () => {
   const masterCatalog = [
-    { ...RED, hidden: false, totalCap: 10 },
-    { ...GREEN, hidden: true, totalCap: 8 },
-    { ...BLUE, hidden: false, totalCap: 6 },
+    { ...RED, hidden: false, totalCap: 10, pointsPerCap: 40, capHour: '10h', openHour: '10h' },
+    { ...GREEN, hidden: true, totalCap: 8, pointsPerCap: 30, capHour: '23h', openHour: '20h' },
+    { ...BLUE, hidden: false, totalCap: 6, pointsPerCap: 25, capHour: '10h', openHour: '10h' },
   ];
   const selectionItems = [
-    { id: RED.id, checked: false, totalCap: 99 }, // unchecked: catalog stays untouched
-    { id: GREEN.id, checked: true, totalCap: 14 }, // hidden -> visible + cap updated to 14
-    { id: BLUE.id, checked: true, totalCap: 9 }, // cap updated to 9
-    { id: 'off-date-only', checked: true, totalCap: 3 }, // date-only offer ignored safely
+    {
+      id: RED.id,
+      checked: false,
+      totalCap: 99,
+      pointsPerCap: 999,
+      capHour: '23h',
+      openHour: '20h',
+    }, // unchecked: catalog stays untouched
+    {
+      id: GREEN.id,
+      checked: true,
+      totalCap: 14,
+      pointsPerCap: 55,
+      capHour: '21h30',
+      openHour: 'Cả ngày',
+    }, // hidden -> visible + cap/points/hours synced + moves to top by pointsPerCap
+    {
+      id: BLUE.id,
+      checked: true,
+      totalCap: 9,
+      pointsPerCap: 35,
+      capHour: '23h',
+      openHour: '20h',
+    },
+    { id: 'off-date-only', checked: true, totalCap: 3, pointsPerCap: 10 }, // date-only offer ignored safely
   ];
 
   const nextCatalog = syncCatalogFromDailySelection(masterCatalog, selectionItems);
@@ -257,12 +278,71 @@ test('syncCatalogFromDailySelection unhides checked offers and syncs totalCap ba
   const blue = nextCatalog.find((o) => o.id === BLUE.id);
 
   assert.equal(nextCatalog.length, 3);
+  assert.deepEqual(
+    nextCatalog.map((o) => o.id),
+    [GREEN.id, RED.id, BLUE.id]
+  );
   assert.equal(red.hidden, false);
   assert.equal(red.totalCap, 10);
+  assert.equal(red.pointsPerCap, 40);
+  assert.equal(red.capHour, '10h');
+  assert.equal(red.openHour, '10h');
+
   assert.equal(green.hidden, false);
   assert.equal(green.totalCap, 14);
+  assert.equal(green.pointsPerCap, 55);
+  assert.equal(green.capHour, '21h30');
+  assert.equal(green.openHour, 'Cả ngày');
+
   assert.equal(blue.hidden, false);
   assert.equal(blue.totalCap, 9);
+  assert.equal(blue.pointsPerCap, 35);
+  assert.equal(blue.capHour, '23h');
+  assert.equal(blue.openHour, '20h');
+});
+
+test('applyQuickDailyOfferSelection syncs edited pointsPerCap, capHour, openHour, and totalCap for the selected date', () => {
+  const masterCatalog = [RED, GREEN, BLUE];
+  const list = buildQuickDailyOfferList(masterCatalog, [RED, BLUE]);
+  assert.equal(list[0].catalogPointsPerCap, 40);
+  assert.equal(list[0].catalogCapHour, '10h');
+  assert.equal(list[0].catalogOpenHour, '10h');
+
+  const selectionItems = list.map((item) => {
+    if (item.id === BLUE.id) {
+      return {
+        ...item,
+        checked: true,
+        totalCap: 12,
+        pointsPerCap: 60,
+        capHour: '23h',
+        openHour: '20h',
+      };
+    }
+    return item;
+  });
+
+  const next = applyQuickDailyOfferSelection({
+    catalogCampaigns: masterCatalog,
+    currentDateCampaigns: [RED, BLUE],
+    currentDateMatrix: {
+      'off-red': { m1: 5, m2: 5 },
+      'off-blue': { m1: 3, m2: 3 },
+    },
+    members: MEMBERS,
+    selectionItems,
+  });
+
+  // BLUE should now sort ahead of RED because pointsPerCap updated from 25 -> 60
+  assert.deepEqual(
+    next.campaigns.map((c) => c.code),
+    ['BLU', 'RED']
+  );
+  const blueDate = next.campaigns.find((c) => c.id === BLUE.id);
+  assert.equal(blueDate.totalCap, 12);
+  assert.equal(blueDate.pointsPerCap, 60);
+  assert.equal(blueDate.capHour, '23h');
+  assert.equal(blueDate.openHour, '20h');
 });
 
 test('updateDailyDraftSingleDate updates target date without cloning sibling dates and enforces 14-day cap', () => {
