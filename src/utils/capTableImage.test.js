@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  chooseOptimalRenderPlan,
   chooseSafeImageScale,
   computeCapTableImageLayout,
   extractBase64FromImageDataUrl,
@@ -176,5 +177,44 @@ test('computeCapTableImageLayout moves resting and inactive members to the right
   assert.deepEqual(layout.memberTotals, [2, 2, 0, 0]);
   assert.deepEqual(layout.rows[0].values, [2, 2, 0, 0]);
 });
+
+test('chooseOptimalRenderPlan uses PNG for small tables and single-pass high-DPI JPEG for dense multi-offer tables', () => {
+  const smallPlan = chooseOptimalRenderPlan({
+    offerCount: 5,
+    canvasWidth: 960,
+    canvasHeight: 450,
+  });
+  assert.equal(smallPlan.mimeType, 'image/png');
+  assert.equal(smallPlan.scale, 2);
+  assert.equal(smallPlan.fastPath, 'png_compact');
+
+  const mediumDensePlan = chooseOptimalRenderPlan({
+    offerCount: 16,
+    canvasWidth: 1120,
+    canvasHeight: 900,
+  });
+  assert.equal(mediumDensePlan.mimeType, 'image/jpeg');
+  assert.equal(mediumDensePlan.scale, 1.5);
+  assert.equal(mediumDensePlan.quality, 0.9);
+  assert.equal(mediumDensePlan.fastPath, 'jpeg_dense');
+
+  const veryDensePlan = chooseOptimalRenderPlan({
+    offerCount: 32,
+    canvasWidth: 1200,
+    canvasHeight: 1550,
+  });
+  assert.equal(veryDensePlan.mimeType, 'image/jpeg');
+  assert.equal(veryDensePlan.scale, 1.35);
+  assert.equal(veryDensePlan.fastPath, 'jpeg_dense');
+
+  const explicitPng = chooseOptimalRenderPlan(
+    { offerCount: 30, canvasWidth: 1200, canvasHeight: 1500 },
+    { mimeType: 'image/png', scale: 1 }
+  );
+  assert.equal(explicitPng.mimeType, 'image/png');
+  assert.equal(explicitPng.scale, 1);
+  assert.equal(explicitPng.fastPath, 'explicit_png');
+});
+
 
 

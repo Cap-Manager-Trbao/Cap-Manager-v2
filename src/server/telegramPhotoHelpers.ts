@@ -12,23 +12,16 @@ export interface ParsedTelegramImageError {
 
 const MAX_TELEGRAM_IMAGE_BYTES = 5 * 1024 * 1024;
 
-export function parseTelegramImagePayload(
-  rawImageBase64: string
+export function parseTelegramImageBuffer(
+  buffer: Buffer
 ): ParsedTelegramImage | ParsedTelegramImageError {
-  const cleanBase64 = String(rawImageBase64 || '')
-    .trim()
-    .replace(/^data:image\/(?:png|jpeg|jpg);base64,/i, '')
-    .replace(/\s+/g, '');
-
-  if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     return {
       ok: false,
       error: 'Dữ liệu ảnh bảng chia cap không hợp lệ.',
     };
   }
-
-  const buffer = Buffer.from(cleanBase64, 'base64');
-  if (buffer.length === 0 || buffer.length > MAX_TELEGRAM_IMAGE_BYTES) {
+  if (buffer.length > MAX_TELEGRAM_IMAGE_BYTES) {
     return {
       ok: false,
       error: 'Ảnh bảng chia cap vượt quá giới hạn 5 MB.',
@@ -68,6 +61,51 @@ export function parseTelegramImagePayload(
     ok: false,
     error: 'Ảnh bảng chia cap sai định dạng PNG hoặc JPEG.',
   };
+}
+
+export function parseTelegramImagePayload(
+  rawImagePayload: string | Buffer
+): ParsedTelegramImage | ParsedTelegramImageError {
+  if (Buffer.isBuffer(rawImagePayload)) {
+    return parseTelegramImageBuffer(rawImagePayload);
+  }
+
+  const cleanBase64 = String(rawImagePayload || '')
+    .trim()
+    .replace(/^data:image\/(?:png|jpeg|jpg);base64,/i, '')
+    .replace(/\s+/g, '');
+
+  if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+    return {
+      ok: false,
+      error: 'Dữ liệu ảnh bảng chia cap không hợp lệ.',
+    };
+  }
+
+  return parseTelegramImageBuffer(Buffer.from(cleanBase64, 'base64'));
+}
+
+const MAX_PHOTO_META_HEADER_CHARS = 16_384;
+
+export function decodeTelegramPhotoMetaHeader(
+  rawHeader: unknown
+): Record<string, unknown> | null {
+  const firstValue = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  const clean = typeof firstValue === 'string' ? firstValue.trim() : '';
+  if (!clean || clean.length > MAX_PHOTO_META_HEADER_CHARS || !/^[A-Za-z0-9+/=_-]+$/.test(clean)) {
+    return null;
+  }
+  try {
+    const normalized = clean.replace(/-/g, '+').replace(/_/g, '/');
+    const jsonText = Buffer.from(normalized, 'base64').toString('utf8');
+    const parsed = JSON.parse(jsonText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
 }
 
 export interface TelegramPhotoFailureInfo {

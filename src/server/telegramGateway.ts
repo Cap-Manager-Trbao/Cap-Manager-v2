@@ -37,6 +37,13 @@ interface BotHealthEntry {
 }
 
 const BOT_HEALTH_CACHE_TTL_MS = 60_000;
+const CUSTOM_BOT_CACHE_TTL_MS = 60_000;
+const telegramHttpsAgent = new https.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 30_000,
+  maxSockets: 16,
+  family: 4,
+});
 export const MISSING_TOKEN_ERROR =
   'Nhóm chưa có Bot Token Telegram. Hãy dán Bot Token riêng của nhóm trong mục Cài đặt / Nhóm & Leader, hoặc cấu hình TELEGRAM_BOT_TOKEN trên máy chủ.';
 
@@ -228,7 +235,7 @@ export async function sendTelegramMessage(
 
 export async function sendTelegramPhoto(
   chatId: string,
-  imageBase64: string,
+  imagePayload: string | Buffer,
   caption: string,
   botToken?: string,
   replyMarkup?: unknown
@@ -258,7 +265,7 @@ export async function sendTelegramPhoto(
     };
   }
 
-  const parsedImage = parseTelegramImagePayload(imageBase64);
+  const parsedImage = parseTelegramImagePayload(imagePayload);
   if (!parsedImage.ok) {
     return { ok: false, configured: true, error: parsedImage.error };
   }
@@ -294,11 +301,10 @@ export async function sendTelegramPhoto(
           path: `${parsedUrl.pathname}${parsedUrl.search}`,
           method: 'POST',
           family: 4,
-          agent: false,
+          agent: telegramHttpsAgent,
           headers: {
             'Content-Type': contentType,
             'Content-Length': String(body.length),
-            Connection: 'close',
           },
         },
         (res) => {
@@ -568,16 +574,48 @@ export async function sendTelegramPhoto(
   }
 }
 
+interface CustomBotRecordResult {
+  token: string;
+  decryptError: boolean;
+  botUsername: string;
+  tokenMasked: string;
+  encrypted: boolean;
+}
+
 export function createTelegramGateway(db: Firestore) {
   const botHealthCache = new Map<string, BotHealthEntry>();
+  const customBotCache = new Map<
+    string,
+    { fetchedAtMs: number; record: CustomBotRecordResult | null }
+  >();
 
-  async function fetchGroupCustomBotRecord(groupId: string) {
+  function invalidateGroupBotCache(groupId?: string) {
+    if (groupId) {
+      customBotCache.delete(String(groupId).trim());
+    } else {
+      customBotCache.clear();
+    }
+  }
+
+  async function fetchGroupCustomBotRecord(groupId: string): Promise<CustomBotRecordResult | null> {
     const cleanId = String(groupId || '').trim();
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return null;
+    const nowMs = Date.now();
+    const cached = customBotCache.get(cleanId);
+    if (cached && nowMs - cached.fetchedAtMs < CUSTOM_BOT_CACHE_TTL_MS) {
+      return cached.record;
+    }
     try {
       const botDocRef = doc(db, 'groupTelegramBots', cleanId);
       const snap = await getDoc(botDocRef);
-      if (!snap.exists()) return null;
+      if (!snap.exists()) {
+        if (customBotCache.size >= 64) {
+          const oldestKey = customBotCache.keys().next().value;
+          if (oldestKey) customBotCache.delete(oldestKey);
+        }
+        customBotCache.set(cleanId, { fetchedAtMs: nowMs, record: null });
+        return null;
+      }
       const data = snap.data() as {
         botToken?: string;
         botUsername?: string;
@@ -604,13 +642,19 @@ export function createTelegramGateway(db: Firestore) {
           // ignore non-fatal background key-rotation re-encryption error
         }
       }
-      return {
+      const record: CustomBotRecordResult = {
         token: decoded.token,
         decryptError: decoded.decryptError,
         botUsername: String(data.botUsername || ''),
         tokenMasked: String(data.tokenMasked || ''),
         encrypted: Boolean(data.encrypted),
       };
+      if (customBotCache.size >= 64) {
+        const oldestKey = customBotCache.keys().next().value;
+        if (oldestKey) customBotCache.delete(oldestKey);
+      }
+      customBotCache.set(cleanId, { fetchedAtMs: nowMs, record });
+      return record;
     } catch {
       return null;
     }
@@ -728,6 +772,7 @@ export function createTelegramGateway(db: Firestore) {
   return {
     getGlobalTelegramBotToken,
     fetchGroupCustomBotRecord,
+    invalidateGroupBotCache,
     resolveGroupTelegramConfig,
     verifyTelegramBotTokenWithTelegram,
     checkGroupTelegramBotHealth,

@@ -68,6 +68,8 @@ import {
 } from './utils/telegramMessages.js';
 import {
   renderCapTableCompactFallbackBase64,
+  renderCapTableCompactFallbackBlob,
+  renderCapTableImageBlob,
   renderCapTablePngBase64,
 } from './utils/capTableImage.js';
 import {
@@ -1710,6 +1712,7 @@ export default function App() {
       isForceResend = false,
       membersList = null,
       campaignsList = null,
+      preRenderedImagePromise = null,
     }) => {
       const fallbackGroup = activeGroupRef.current;
       const resolvedMembers = Array.isArray(membersList)
@@ -1833,24 +1836,31 @@ export default function App() {
         stats: nextStats,
       };
 
-      let imageBase64 = null;
+      let imagePayload = null;
       try {
-        imageBase64 = renderCapTablePngBase64(imageRenderParams);
-        if (!imageBase64) {
-          imageBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
+        imagePayload = preRenderedImagePromise
+          ? await preRenderedImagePromise
+          : await renderCapTableImageBlob(imageRenderParams);
+        if (!imagePayload) {
+          imagePayload =
+            (await renderCapTableCompactFallbackBlob(imageRenderParams)) ||
+            renderCapTablePngBase64(imageRenderParams) ||
+            renderCapTableCompactFallbackBase64(imageRenderParams);
         }
       } catch (renderErr) {
-        console.warn('[CAP Image] renderCapTablePngBase64 failed:', renderErr);
+        console.warn('[CAP Image] renderCapTableImageBlob failed:', renderErr);
         try {
-          imageBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
+          imagePayload =
+            (await renderCapTableCompactFallbackBlob(imageRenderParams)) ||
+            renderCapTableCompactFallbackBase64(imageRenderParams);
         } catch {
-          imageBase64 = null;
+          imagePayload = null;
         }
       }
 
       const meta = { distributionDate: targetDate, matrixHash };
 
-      if (imageBase64) {
+      if (imagePayload) {
         const caption = formatTelegramPhotoCaption({
           groupId: targetGroup.id,
           groupName: targetGroup.name,
@@ -1879,7 +1889,7 @@ export default function App() {
 
         let tgRes = await sendTelegramPhoto(
           targetGroup.id,
-          imageBase64,
+          imagePayload,
           caption,
           replyMarkup,
           meta
@@ -1887,20 +1897,22 @@ export default function App() {
         if (!tgRes.ok && tgRes.status !== 401 && !tgRes.fatalPermission && defaultCaption && defaultCaption !== caption) {
           tgRes = await sendTelegramPhoto(
             targetGroup.id,
-            imageBase64,
+            imagePayload,
             defaultCaption,
             replyMarkup,
             meta
           );
         }
         if (!tgRes.ok && tgRes.status !== 401 && !tgRes.fatalPermission) {
-          let compactBase64 = null;
+          let compactPayload = null;
           try {
-            compactBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
+            compactPayload =
+              (await renderCapTableCompactFallbackBlob(imageRenderParams)) ||
+              renderCapTableCompactFallbackBase64(imageRenderParams);
           } catch {
-            compactBase64 = null;
+            compactPayload = null;
           }
-          const retryPayload = compactBase64 || imageBase64;
+          const retryPayload = compactPayload || imagePayload;
           if (retryPayload) {
             console.warn(
               '[Telegram sendPhoto] Primary upload failed, retrying with compact image:',
@@ -1937,17 +1949,19 @@ export default function App() {
           return true;
         }
         if (tgRes.status === 401) {
-          let compactBase64 = null;
+          let compactPayload = null;
           try {
-            compactBase64 = renderCapTableCompactFallbackBase64(imageRenderParams);
+            compactPayload =
+              (await renderCapTableCompactFallbackBlob(imageRenderParams)) ||
+              renderCapTableCompactFallbackBase64(imageRenderParams);
           } catch {
-            compactBase64 = null;
+            compactPayload = null;
           }
           requestTelegramReauth({
             type: 'photo',
             groupId: targetGroup.id,
-            imageBase64,
-            compactImageBase64: compactBase64,
+            imageBase64: imagePayload,
+            compactImageBase64: compactPayload,
             caption,
             fallbackCaption: defaultCaption,
             fallbackMessage: fallbackTextMessage,
@@ -2029,7 +2043,9 @@ export default function App() {
       options = {}
     ) => {
       if (!requireLeaderPermission()) return false;
-      await flushPendingCellEdits();
+      if (!options?.skipFlushPending) {
+        await flushPendingCellEdits();
+      }
 
       const currentActiveId = activeGroupRef.current?.id;
       const latestGroup =
@@ -2085,8 +2101,31 @@ export default function App() {
         },
       };
 
+      // Pre-render the cap table image asynchronously while saving history + syncing draft in parallel
+      const canPreRenderTelegramImage =
+        shouldSendTelegram &&
+        Boolean(latestGroup.settings?.telegramEnabled) &&
+        isValidTelegramChatId(String(latestGroup.settings?.telegramChatId || '').trim());
+      const preRenderedImagePromise = canPreRenderTelegramImage
+        ? renderCapTableImageBlob({
+            groupName: latestGroup.name,
+            dateStr: targetDate,
+            members: latestMembers,
+            campaigns: latestCampaigns,
+            matrix: snapStats.matrix,
+            stats: snapStats,
+          }).catch(() => null)
+        : null;
+
       try {
-        const histRes = await saveHistoryRecordOnServer(latestGroup.id, record, overwriteHistoryId);
+        const [histRes, draftSynced] = await Promise.all([
+          saveHistoryRecordOnServer(latestGroup.id, record, overwriteHistoryId),
+          updateActiveGroup(
+            (g) => applyDateDraftUpdate(g, targetDate, latestCampaigns, snapStats.matrix),
+            '',
+            { preserveLatestMembers: true }
+          ),
+        ]);
         if (!histRes.ok) {
           if (histRes.status === 401) {
             promptLeaderReauthOn401(latestGroup);
@@ -2095,11 +2134,6 @@ export default function App() {
           }
           return false;
         }
-        const draftSynced = await updateActiveGroup(
-          (g) => applyDateDraftUpdate(g, targetDate, latestCampaigns, snapStats.matrix),
-          '',
-          { preserveLatestMembers: true }
-        );
         if (!draftSynced) {
           return false;
         }
@@ -2128,6 +2162,7 @@ export default function App() {
               isForceResend: false,
               membersList: latestMembers,
               campaignsList: latestCampaigns,
+              preRenderedImagePromise,
             });
           } finally {
             if (managePublishLoading) {
@@ -2171,7 +2206,7 @@ export default function App() {
           null,
           existingForDate?.id || null,
           `Đã lưu bảng chia cap ngày ${formatIsoToDdMmYyyy(targetDate)} vào lịch sử và hiển thị bên Dashboard.`,
-          { sendTelegram: true }
+          { sendTelegram: true, skipFlushPending: true }
         );
       } finally {
         publishingRef.current = false;

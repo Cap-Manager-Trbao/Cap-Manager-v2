@@ -90,6 +90,7 @@ import {
   MISSING_TOKEN_ERROR,
   type BotHealthStatus,
 } from './src/server/telegramGateway.ts';
+import { decodeTelegramPhotoMetaHeader } from './src/server/telegramPhotoHelpers.ts';
 import { createTelegramScheduler } from './src/server/telegramScheduler.ts';
 
 function resolveCliPortAndHost(): { port: number; host: string } {
@@ -154,6 +155,7 @@ function getAppBaseUrl(req?: Request, groupSettings?: Record<string, unknown>): 
 
 const {
   getGlobalTelegramBotToken,
+  invalidateGroupBotCache,
   resolveGroupTelegramConfig,
   verifyTelegramBotTokenWithTelegram,
   checkGroupTelegramBotHealth,
@@ -747,6 +749,7 @@ async function startServer(): Promise<void> {
         encrypted: stored.encrypted,
         updatedAt: serverTimestamp(),
       });
+      invalidateGroupBotCache(groupId);
       clearBotHealthCache();
       invalidateTelegramStatusCache();
       const schedulerState = await getGroupSchedulerState(groupId);
@@ -818,6 +821,7 @@ async function startServer(): Promise<void> {
 
     try {
       await deleteDoc(doc(db, 'groupTelegramBots', groupId));
+      invalidateGroupBotCache(groupId);
       clearBotHealthCache();
       invalidateTelegramStatusCache();
       const [fallbackStatus, schedulerState] = await Promise.all([
@@ -973,13 +977,19 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const groupDoc = await fetchSharedGroupDoc(groupId);
+    const [groupDoc, initialBotCfg] = await Promise.all([
+      fetchSharedGroupDoc(groupId),
+      resolveGroupTelegramConfig(groupId, groupId),
+    ]);
     if (!groupDoc) {
       res.status(404).json({ ok: false, configured: false, error: 'Không tìm thấy nhóm.' });
       return;
     }
 
-    const botCfg = await resolveGroupTelegramConfig(groupId, groupDoc.name || groupId);
+    const botCfg =
+      !initialBotCfg.configured && groupDoc.name && groupDoc.name !== groupId
+        ? await resolveGroupTelegramConfig(groupId, groupDoc.name)
+        : initialBotCfg;
     const settings = (groupDoc.settings || {}) as Record<string, unknown>;
     const chatId = String(settings.telegramChatId || '').trim();
     if (!settings.telegramEnabled || !isValidTelegramChatId(chatId)) {
@@ -995,100 +1005,116 @@ async function startServer(): Promise<void> {
     const matrixHash = String(req.body?.matrixHash || '').trim();
     const result = await sendTelegramMessage(chatId, messageText, botCfg.token, replyMarkup);
     if (result.ok && /^\d{4}-\d{2}-\d{2}$/.test(distributionDate) && matrixHash) {
-      await upsertGroupSchedulerState(groupId, {
+      void upsertGroupSchedulerState(groupId, {
         lastDistributionSentDate: distributionDate,
         lastDistributionMatrixHash: matrixHash.slice(0, 128),
         lastDistributionSentAt: new Date().toISOString().slice(0, 40),
-      });
+      }).catch(() => {});
     }
     res.status(result.ok || !result.configured ? 200 : 400).json(result);
   });
 
-  app.post('/api/telegram/send-photo', async (req: Request, res: Response) => {
-    const session = await getAuthenticatedSession(req);
-    const groupId = String(req.body?.groupId || '').trim();
-    const imageBase64 = String(req.body?.imageBase64 || '');
-    const caption = String(req.body?.caption || '').trim();
-    const replyMarkup = req.body?.replyMarkup;
+  app.post(
+    '/api/telegram/send-photo',
+    express.raw({ type: ['image/png', 'image/jpeg'], limit: '6mb' }),
+    async (req: Request, res: Response) => {
+      const session = await getAuthenticatedSession(req);
+      const isBinaryUpload = Buffer.isBuffer(req.body);
+      const parsedMeta = isBinaryUpload
+        ? decodeTelegramPhotoMetaHeader(req.headers['x-telegram-photo-meta']) || {}
+        : (req.body as Record<string, unknown>) || {};
+      const groupId = String(parsedMeta.groupId || '').trim();
+      const imagePayload: string | Buffer = isBinaryUpload
+        ? req.body
+        : String(parsedMeta.imageBase64 || '');
+      const caption = String(parsedMeta.caption || '').trim();
+      const replyMarkup = parsedMeta.replyMarkup;
 
-    if (!session) {
-      res.status(401).json({
-        ok: false,
-        configured: Boolean(getGlobalTelegramBotToken()),
-        error: 'Phiên xác thực Telegram chưa kích hoạt. Vui lòng đăng nhập lại Leader.',
-      });
-      return;
-    }
+      if (!session) {
+        res.status(401).json({
+          ok: false,
+          configured: Boolean(getGlobalTelegramBotToken()),
+          error: 'Phiên xác thực Telegram chưa kích hoạt. Vui lòng đăng nhập lại Leader.',
+        });
+        return;
+      }
 
-    if (!groupId || session.groupId !== groupId) {
-      res.status(403).json({
-        ok: false,
-        configured: Boolean(getGlobalTelegramBotToken()),
-        error: 'Chỉ Leader của nhóm này mới được gửi ảnh bảng cap Telegram.',
-      });
-      return;
-    }
+      if (!groupId || session.groupId !== groupId) {
+        res.status(403).json({
+          ok: false,
+          configured: Boolean(getGlobalTelegramBotToken()),
+          error: 'Chỉ Leader của nhóm này mới được gửi ảnh bảng cap Telegram.',
+        });
+        return;
+      }
 
-    if (!checkRateLimit(`tg-photo:${groupId}`, 15, 60_000)) {
-      res.status(429).json({
-        ok: false,
-        configured: Boolean(getGlobalTelegramBotToken()),
-        error: 'Gửi ảnh thông báo quá nhanh. Vui lòng đợi một lát.',
-      });
-      return;
-    }
+      if (!checkRateLimit(`tg-photo:${groupId}`, 15, 60_000)) {
+        res.status(429).json({
+          ok: false,
+          configured: Boolean(getGlobalTelegramBotToken()),
+          error: 'Gửi ảnh thông báo quá nhanh. Vui lòng đợi một lát.',
+        });
+        return;
+      }
 
-    const groupDoc = await fetchSharedGroupDoc(groupId);
-    if (!groupDoc) {
-      res.status(404).json({ ok: false, configured: false, error: 'Không tìm thấy nhóm.' });
-      return;
-    }
+      const [groupDoc, initialBotCfg] = await Promise.all([
+        fetchSharedGroupDoc(groupId),
+        resolveGroupTelegramConfig(groupId, groupId),
+      ]);
+      if (!groupDoc) {
+        res.status(404).json({ ok: false, configured: false, error: 'Không tìm thấy nhóm.' });
+        return;
+      }
 
-    const botCfg = await resolveGroupTelegramConfig(groupId, groupDoc.name || groupId);
-    const settings = (groupDoc.settings || {}) as Record<string, unknown>;
-    const chatId = String(settings.telegramChatId || '').trim();
-    if (!settings.telegramEnabled || !isValidTelegramChatId(chatId)) {
-      res.status(400).json({
-        ok: false,
-        configured: botCfg.configured,
-        error: 'Nhóm này chưa bật hoặc chưa lưu Telegram Group Chat ID hợp lệ.',
-      });
-      return;
-    }
+      const botCfg =
+        !initialBotCfg.configured && groupDoc.name && groupDoc.name !== groupId
+          ? await resolveGroupTelegramConfig(groupId, groupDoc.name)
+          : initialBotCfg;
+      const settings = (groupDoc.settings || {}) as Record<string, unknown>;
+      const chatId = String(settings.telegramChatId || '').trim();
+      if (!settings.telegramEnabled || !isValidTelegramChatId(chatId)) {
+        res.status(400).json({
+          ok: false,
+          configured: botCfg.configured,
+          error: 'Nhóm này chưa bật hoặc chưa lưu Telegram Group Chat ID hợp lệ.',
+        });
+        return;
+      }
 
-    const distributionDate = String(req.body?.distributionDate || '').trim();
-    const matrixHash = String(req.body?.matrixHash || '').trim();
-    const result = await sendTelegramPhoto(chatId, imageBase64, caption, botCfg.token, replyMarkup);
-    if (result.ok && /^\d{4}-\d{2}-\d{2}$/.test(distributionDate) && matrixHash) {
-      await upsertGroupSchedulerState(groupId, {
-        lastDistributionSentDate: distributionDate,
-        lastDistributionMatrixHash: matrixHash.slice(0, 128),
-        lastDistributionSentAt: new Date().toISOString().slice(0, 40),
-      });
+      const distributionDate = String(parsedMeta.distributionDate || '').trim();
+      const matrixHash = String(parsedMeta.matrixHash || '').trim();
+      const result = await sendTelegramPhoto(chatId, imagePayload, caption, botCfg.token, replyMarkup);
+      if (result.ok && /^\d{4}-\d{2}-\d{2}$/.test(distributionDate) && matrixHash) {
+        void upsertGroupSchedulerState(groupId, {
+          lastDistributionSentDate: distributionDate,
+          lastDistributionMatrixHash: matrixHash.slice(0, 128),
+          lastDistributionSentAt: new Date().toISOString().slice(0, 40),
+        }).catch(() => {});
+      }
+      if (result.ok) {
+        void writeAuditLogEntry({
+          groupId,
+          actorUsername: session.username,
+          actorDisplayName: session.displayName,
+          action: 'telegram_send',
+          summary: distributionDate
+            ? `Gửi ảnh bảng chia cap ngày ${distributionDate} lên Telegram`
+            : 'Gửi ảnh bảng chia cap lên Telegram',
+          targetDate: /^\d{4}-\d{2}-\d{2}$/.test(distributionDate) ? distributionDate : '',
+        });
+      } else {
+        void writeAuditLogEntry({
+          groupId,
+          actorUsername: session.username,
+          actorDisplayName: session.displayName,
+          action: 'telegram_send_failed',
+          summary: `Gửi ảnh Telegram thất bại: ${String(result.error || 'Lỗi không xác định').slice(0, 150)}`,
+          targetDate: /^\d{4}-\d{2}-\d{2}$/.test(distributionDate) ? distributionDate : '',
+        });
+      }
+      res.status(result.ok || !result.configured ? 200 : 400).json(result);
     }
-    if (result.ok) {
-      void writeAuditLogEntry({
-        groupId,
-        actorUsername: session.username,
-        actorDisplayName: session.displayName,
-        action: 'telegram_send',
-        summary: distributionDate
-          ? `Gửi ảnh bảng chia cap ngày ${distributionDate} lên Telegram`
-          : 'Gửi ảnh bảng chia cap lên Telegram',
-        targetDate: /^\d{4}-\d{2}-\d{2}$/.test(distributionDate) ? distributionDate : '',
-      });
-    } else {
-      void writeAuditLogEntry({
-        groupId,
-        actorUsername: session.username,
-        actorDisplayName: session.displayName,
-        action: 'telegram_send_failed',
-        summary: `Gửi ảnh Telegram thất bại: ${String(result.error || 'Lỗi không xác định').slice(0, 150)}`,
-        targetDate: /^\d{4}-\d{2}-\d{2}$/.test(distributionDate) ? distributionDate : '',
-      });
-    }
-    res.status(result.ok || !result.configured ? 200 : 400).json(result);
-  });
+  );
 
   app.post('/api/sheets/fetch-public', async (req: Request, res: Response) => {
     const session = await getAuthenticatedSession(req);

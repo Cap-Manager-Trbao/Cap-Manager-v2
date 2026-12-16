@@ -260,6 +260,56 @@ export function chooseSafeImageScale(canvasWidth, canvasHeight, preferredScale =
 }
 
 /**
+ * Pick the fastest crisp render plan for the table dimensions:
+ * - Compact tables (<= 10 offers & <= 1.8M px): crisp lossless 2x PNG
+ * - Dense / multi-offer tables (> 10 offers or > 1.8M px): single-pass high-DPI JPEG (0.90)
+ *   to avoid multiple synchronous PNG redraws and keep uploads small & fast.
+ */
+export function chooseOptimalRenderPlan(layout, options = {}) {
+  const preferredScale = Number.isFinite(Number(options?.scale)) ? Number(options.scale) : 2;
+  const offerCount = Math.max(0, Number(layout?.offerCount) || 0);
+  const canvasWidth = Math.max(1, Number(layout?.canvasWidth) || 720);
+  const canvasHeight = Math.max(1, Number(layout?.canvasHeight) || 260);
+  const safeScale = chooseSafeImageScale(canvasWidth, canvasHeight, preferredScale);
+
+  const explicitMime =
+    options?.mimeType === 'image/jpeg'
+      ? 'image/jpeg'
+      : options?.mimeType === 'image/png'
+        ? 'image/png'
+        : null;
+  const explicitQuality = Number.isFinite(Number(options?.quality)) ? Number(options.quality) : null;
+
+  if (explicitMime) {
+    return {
+      mimeType: explicitMime,
+      scale: safeScale,
+      quality: explicitQuality ?? (explicitMime === 'image/jpeg' ? 0.9 : 0.92),
+      fastPath: explicitMime === 'image/jpeg' ? 'explicit_jpeg' : 'explicit_png',
+    };
+  }
+
+  const scaledPixels = Math.round(canvasWidth * safeScale) * Math.round(canvasHeight * safeScale);
+  if (offerCount <= 10 && scaledPixels <= 1_800_000) {
+    return {
+      mimeType: 'image/png',
+      scale: safeScale,
+      quality: 0.92,
+      fastPath: 'png_compact',
+    };
+  }
+
+  const targetScale =
+    offerCount > 24 ? Math.min(safeScale, 1.35) : Math.min(safeScale, 1.5);
+  return {
+    mimeType: 'image/jpeg',
+    scale: targetScale,
+    quality: explicitQuality ?? 0.9,
+    fastPath: 'jpeg_dense',
+  };
+}
+
+/**
  * Safely extract base64 image bytes from Canvas toDataURL output.
  * Rejects empty Canvas failures like "data:," or malformed strings.
  */
@@ -339,10 +389,10 @@ function drawCapTableOnCanvas(layout, scale) {
   ctx.fillText('cap', colXs[2] + layout.totalColWidth / 2, tableTop + layout.tableHeaderHeight / 2);
   ctx.fillText('Điểm/cap', colXs[3] + layout.pointsColWidth / 2, tableTop + layout.tableHeaderHeight / 2);
 
+  const shiftFontSize = layout.memberColWidth >= 96 ? 10 : 9.5;
   layout.memberHeaders.forEach((mh, idx) => {
     const cx = colXs[4 + idx] + layout.memberColWidth / 2;
     const maxTextW = layout.memberColWidth - 8;
-    const shiftFontSize = layout.memberColWidth >= 96 ? 10 : 9.5;
     ctx.fillStyle = '#0F172A';
     ctx.font = `700 12px ${fontFamily}`;
     const label = mh.isNew ? `${mh.name} (Mới)` : mh.name;
@@ -386,73 +436,79 @@ function drawCapTableOnCanvas(layout, scale) {
     }
   });
 
-  // Offer rows
-  layout.rows.forEach((row, rIdx) => {
+  // Pass 1 for rows: row backgrounds & non-zero cell highlights
+  for (let rIdx = 0; rIdx < layout.rows.length; rIdx++) {
+    const row = layout.rows[rIdx];
     const rowY = tableTop + layout.tableHeaderHeight + rIdx * layout.rowHeight;
-    ctx.fillStyle = rIdx % 2 === 1 ? '#F8FAFC' : '#FFFFFF';
-    ctx.fillRect(padX, rowY, tableWidth, layout.rowHeight);
-
-    // Subtle highlight on cells with CAP > 0
-    row.values.forEach((qty, mIdx) => {
-      if (qty > 0) {
-        ctx.fillStyle = '#EFF6FF';
+    if (rIdx % 2 === 1) {
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillRect(padX, rowY, tableWidth, layout.rowHeight);
+    }
+    ctx.fillStyle = '#EFF6FF';
+    for (let mIdx = 0; mIdx < row.values.length; mIdx++) {
+      if (row.values[mIdx] > 0) {
         ctx.fillRect(colXs[4 + mIdx] + 1, rowY + 1, layout.memberColWidth - 2, layout.rowHeight - 2);
       }
-    });
+    }
+  }
 
-    // Horizontal divider
+  // Pass 2 for rows: batch all horizontal row dividers in one stroke
+  if (layout.rows.length > 0) {
     ctx.strokeStyle = '#E2E8F0';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(padX, rowY);
-    ctx.lineTo(padX + tableWidth, rowY);
+    for (let rIdx = 0; rIdx < layout.rows.length; rIdx++) {
+      const rowY = tableTop + layout.tableHeaderHeight + rIdx * layout.rowHeight;
+      ctx.moveTo(padX, rowY);
+      ctx.lineTo(padX + tableWidth, rowY);
+    }
     ctx.stroke();
+  }
+
+  // Pass 3 for rows: cell text
+  ctx.textBaseline = 'middle';
+  const offerTextMaxW = layout.offerColWidth - 20;
+  for (let rIdx = 0; rIdx < layout.rows.length; rIdx++) {
+    const row = layout.rows[rIdx];
+    const rowMidY = tableTop + layout.tableHeaderHeight + rIdx * layout.rowHeight + layout.rowHeight / 2;
 
     // Offer Name
-    ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     ctx.fillStyle = '#0F172A';
     ctx.font = `600 12px ${fontFamily}`;
-    ctx.fillText(
-      fitTextWithEllipsis(ctx, row.name, layout.offerColWidth - 20),
-      colXs[0] + 12,
-      rowY + layout.rowHeight / 2
-    );
+    ctx.fillText(fitTextWithEllipsis(ctx, row.name, offerTextMaxW), colXs[0] + 12, rowMidY);
 
     // Hour
     ctx.textAlign = 'center';
     ctx.fillStyle = '#475569';
     ctx.font = `500 12px ${fontFamily}`;
-    ctx.fillText(row.capHour, colXs[1] + layout.hourColWidth / 2, rowY + layout.rowHeight / 2);
+    ctx.fillText(row.capHour, colXs[1] + layout.hourColWidth / 2, rowMidY);
 
     // Row Total CAP
     ctx.fillStyle = '#0F172A';
     ctx.font = `700 12.5px ${fontFamily}`;
-    ctx.fillText(String(row.rowTotal), colXs[2] + layout.totalColWidth / 2, rowY + layout.rowHeight / 2);
+    ctx.fillText(String(row.rowTotal), colXs[2] + layout.totalColWidth / 2, rowMidY);
 
     // Points per CAP
     ctx.fillStyle = '#334155';
     ctx.font = `600 11.5px ${fontFamily}`;
-    ctx.fillText(
-      `${row.pointsPerCap} point`,
-      colXs[3] + layout.pointsColWidth / 2,
-      rowY + layout.rowHeight / 2
-    );
+    ctx.fillText(`${row.pointsPerCap} point`, colXs[3] + layout.pointsColWidth / 2, rowMidY);
 
     // Member cells
-    row.values.forEach((qty, mIdx) => {
+    for (let mIdx = 0; mIdx < row.values.length; mIdx++) {
+      const qty = row.values[mIdx];
       const cx = colXs[4 + mIdx] + layout.memberColWidth / 2;
       if (qty > 0) {
         ctx.fillStyle = '#1D4ED8';
         ctx.font = `700 14px ${fontFamily}`;
-        ctx.fillText(String(qty), cx, rowY + layout.rowHeight / 2);
+        ctx.fillText(String(qty), cx, rowMidY);
       } else {
         ctx.fillStyle = '#CBD5E1';
         ctx.font = `400 12px ${fontFamily}`;
-        ctx.fillText('–', cx, rowY + layout.rowHeight / 2);
+        ctx.fillText('–', cx, rowMidY);
       }
-    });
-  });
+    }
+  }
 
   // Summary row 1 (TỔNG CAP)
   const summaryY = tableTop + layout.tableHeaderHeight + rowsHeight;
@@ -545,16 +601,16 @@ function drawCapTableOnCanvas(layout, scale) {
     );
   });
 
-  // Vertical column dividers (note: skip divider between CAP and Điểm/CAP on the TỔNG ĐIỂM row)
+  // Vertical column dividers batched in one path (skip divider between CAP and Điểm/CAP on TỔNG ĐIỂM row)
   ctx.strokeStyle = '#E2E8F0';
   ctx.lineWidth = 1;
+  ctx.beginPath();
   for (let i = 1; i < colXs.length - 1; i++) {
     const dividerBottom = i === 3 ? pointsSummaryY : tableTop + tableBodyHeight;
-    ctx.beginPath();
     ctx.moveTo(colXs[i], tableTop);
     ctx.lineTo(colXs[i], dividerBottom);
-    ctx.stroke();
   }
+  ctx.stroke();
 
   ctx.restore();
 
@@ -578,68 +634,149 @@ function drawCapTableOnCanvas(layout, scale) {
   return canvas;
 }
 
+function downscaleCanvas(sourceCanvas, targetWidth, targetHeight) {
+  const scaled = document.createElement('canvas');
+  scaled.width = Math.max(1, Math.round(targetWidth));
+  scaled.height = Math.max(1, Math.round(targetHeight));
+  const ctx = scaled.getContext('2d');
+  if (!ctx) return null;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(sourceCanvas, 0, 0, scaled.width, scaled.height);
+  return scaled;
+}
+
+function canvasToBlobAsync(canvas, mimeType, quality) {
+  return new Promise((resolve) => {
+    try {
+      if (typeof canvas?.toBlob === 'function') {
+        canvas.toBlob(
+          (blob) => resolve(blob || null),
+          mimeType,
+          mimeType === 'image/jpeg' ? quality : undefined
+        );
+        return;
+      }
+      const dataUrl =
+        mimeType === 'image/jpeg'
+          ? canvas.toDataURL('image/jpeg', quality)
+          : canvas.toDataURL('image/png');
+      const b64 = extractBase64FromImageDataUrl(dataUrl);
+      if (!b64) {
+        resolve(null);
+        return;
+      }
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      resolve(new Blob([bytes], { type: mimeType }));
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Render the CAP & Points distribution table asynchronously as a binary Blob (PNG for compact
+ * tables, fast high-DPI JPEG for dense/many-offer tables). Avoids base64 +33% payload overhead.
+ */
+export async function renderCapTableImageBlob(params, options = {}) {
+  if (typeof document === 'undefined') return null;
+
+  const maxBytes =
+    Number.isFinite(Number(options?.maxBytes)) && Number(options.maxBytes) > 0
+      ? Number(options.maxBytes)
+      : 380_000;
+
+  const layout = computeCapTableImageLayout(params);
+  const plan = chooseOptimalRenderPlan(layout, options);
+  const primaryCanvas = drawCapTableOnCanvas(layout, plan.scale);
+  if (!primaryCanvas) return null;
+
+  let blob = await canvasToBlobAsync(primaryCanvas, plan.mimeType, plan.quality);
+  if (blob && blob.size <= maxBytes) {
+    return blob;
+  }
+
+  // Fallback: downscale already-drawn canvas (no redundant table redraw) and encode compact JPEG
+  const fallbackScale = Math.min(plan.scale, 1);
+  const downCanvas =
+    fallbackScale < plan.scale
+      ? downscaleCanvas(
+          primaryCanvas,
+          layout.canvasWidth * fallbackScale,
+          layout.canvasHeight * fallbackScale
+        ) || primaryCanvas
+      : primaryCanvas;
+
+  const jpegMedium = await canvasToBlobAsync(downCanvas, 'image/jpeg', 0.84);
+  if (jpegMedium && jpegMedium.size <= maxBytes) {
+    return jpegMedium;
+  }
+  const jpegLight = await canvasToBlobAsync(downCanvas, 'image/jpeg', 0.72);
+  return jpegLight || jpegMedium || blob || null;
+}
+
 /**
  * Render the CAP & Points distribution table onto a scaled HTML5 Canvas and return a clean base64 image payload.
- * Automatically steps down scale or falls back to compact JPEG if canvas limits or payload budgets are exceeded.
+ * Uses optimal single-pass PNG/JPEG strategy and canvas downscaling fallback instead of multi-pass full redraws.
  */
 export function renderCapTablePngBase64(params, options = {}) {
   if (typeof document === 'undefined') return null;
 
-  const preferredScale = Number.isFinite(Number(options?.scale)) ? Number(options.scale) : 2;
-  const preferredMime = options?.mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-  const quality = Number.isFinite(Number(options?.quality)) ? Number(options.quality) : 0.9;
   const maxBase64Length =
     Number.isFinite(Number(options?.maxBase64Length)) && Number(options.maxBase64Length) > 0
       ? Number(options.maxBase64Length)
       : 480_000;
 
   const layout = computeCapTableImageLayout(params);
-  const safeScale = chooseSafeImageScale(layout.canvasWidth, layout.canvasHeight, preferredScale);
+  const plan = chooseOptimalRenderPlan(layout, options);
+  const primaryCanvas = drawCapTableOnCanvas(layout, plan.scale);
+  if (!primaryCanvas) return null;
 
-  const tryEncode = (scaleVal, mime, q) => {
+  const encodeCanvas = (targetCanvas, mime, q) => {
     try {
-      const canvas = drawCapTableOnCanvas(layout, scaleVal);
-      if (!canvas) return null;
       const dataUrl =
         mime === 'image/jpeg'
-          ? canvas.toDataURL('image/jpeg', q)
-          : canvas.toDataURL('image/png');
+          ? targetCanvas.toDataURL('image/jpeg', q)
+          : targetCanvas.toDataURL('image/png');
       return extractBase64FromImageDataUrl(dataUrl);
     } catch {
       return null;
     }
   };
 
-  let b64 = tryEncode(safeScale, preferredMime, quality);
+  let b64 = encodeCanvas(primaryCanvas, plan.mimeType, plan.quality);
   if (b64 && b64.length <= maxBase64Length) {
     return b64;
   }
 
-  // Fallback 1: step down PNG scale (1.5x -> 1x) when 2x PNG exceeds upload budget
-  if (preferredMime === 'image/png') {
-    for (const stepScale of [1.5, 1]) {
-      if (safeScale > stepScale) {
-        const steppedPng = tryEncode(stepScale, 'image/png', quality);
-        if (steppedPng && steppedPng.length <= maxBase64Length) {
-          return steppedPng;
-        }
-        if (!b64) b64 = steppedPng;
-      }
-    }
-  }
+  // Fallback: downscale existing canvas once and encode compact JPEG
+  const fallbackScale = Math.min(plan.scale, 1);
+  const downCanvas =
+    fallbackScale < plan.scale
+      ? downscaleCanvas(
+          primaryCanvas,
+          layout.canvasWidth * fallbackScale,
+          layout.canvasHeight * fallbackScale
+        ) || primaryCanvas
+      : primaryCanvas;
 
-  // Fallback 2: Crisp JPEG compression (much smaller payload than PNG for dense schedules)
-  const jpegScale = Math.min(safeScale, 1.5);
-  const jpegHigh = tryEncode(jpegScale, 'image/jpeg', 0.88);
-  if (jpegHigh && jpegHigh.length <= maxBase64Length) {
-    return jpegHigh;
-  }
-  const jpegMedium = tryEncode(Math.min(safeScale, 1), 'image/jpeg', 0.82);
+  const jpegMedium = encodeCanvas(downCanvas, 'image/jpeg', 0.84);
   if (jpegMedium && jpegMedium.length <= maxBase64Length) {
     return jpegMedium;
   }
-  const jpegLight = tryEncode(Math.min(safeScale, 0.85), 'image/jpeg', 0.72);
-  return jpegLight || jpegMedium || jpegHigh || b64 || null;
+  const jpegLight = encodeCanvas(downCanvas, 'image/jpeg', 0.72);
+  return jpegLight || jpegMedium || b64 || null;
+}
+
+export function renderCapTableCompactFallbackBlob(params) {
+  return renderCapTableImageBlob(params, {
+    scale: 1,
+    mimeType: 'image/jpeg',
+    quality: 0.78,
+    maxBytes: 180_000,
+  });
 }
 
 /**
@@ -649,7 +786,7 @@ export function renderCapTableCompactFallbackBase64(params) {
   return renderCapTablePngBase64(params, {
     scale: 1,
     mimeType: 'image/jpeg',
-    quality: 0.8,
+    quality: 0.78,
     maxBase64Length: 220_000,
   });
 }

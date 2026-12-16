@@ -315,29 +315,80 @@ export async function sendTelegramNotification(groupId, message, replyMarkup = n
   }
 }
 
+function encodeUtf8Base64(text) {
+  const bytes = new TextEncoder().encode(String(text || ''));
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    if (typeof FileReader === 'undefined') {
+      reject(new Error('FileReader unavailable'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('Blob read failed'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export async function sendTelegramPhoto(
   groupId,
-  imageBase64,
+  imagePayload,
   caption = '',
   replyMarkup = null,
   meta = {}
 ) {
   try {
-    const payload = {
+    const metaPayload = {
       groupId,
-      imageBase64,
       caption,
       ...(replyMarkup ? { replyMarkup } : {}),
       ...(meta?.distributionDate ? { distributionDate: meta.distributionDate } : {}),
       ...(meta?.matrixHash ? { matrixHash: meta.matrixHash } : {}),
     };
+
+    const isBlobPayload = typeof Blob !== 'undefined' && imagePayload instanceof Blob;
+    let requestHeaders;
+    let requestBody;
+
+    if (isBlobPayload) {
+      const encodedMeta = encodeUtf8Base64(JSON.stringify(metaPayload));
+      if (encodedMeta.length <= 12_000) {
+        requestHeaders = buildHeaders({
+          'Content-Type': imagePayload.type === 'image/jpeg' ? 'image/jpeg' : 'image/png',
+          'X-Telegram-Photo-Meta': encodedMeta,
+        });
+        requestBody = imagePayload;
+      } else {
+        const dataUrl = await blobToDataUrl(imagePayload);
+        requestHeaders = buildHeaders();
+        requestBody = JSON.stringify({
+          ...metaPayload,
+          imageBase64: dataUrl,
+        });
+      }
+    } else {
+      requestHeaders = buildHeaders();
+      requestBody = JSON.stringify({
+        ...metaPayload,
+        imageBase64: imagePayload,
+      });
+    }
+
     const res = await fetchWithColdStartRetry(
       '/api/telegram/send-photo',
       {
         method: 'POST',
         credentials: 'same-origin',
-        headers: buildHeaders(),
-        body: JSON.stringify(payload),
+        headers: requestHeaders,
+        body: requestBody,
       },
       1,
       32_000
