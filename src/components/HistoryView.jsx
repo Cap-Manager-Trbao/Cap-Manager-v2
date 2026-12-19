@@ -287,7 +287,7 @@ function HistoryView({
         render: (name) => <span className="text-xs">{name}</span>,
       },
       {
-        title: 'cap',
+        title: 'Cap',
         dataIndex: 'totalCap',
         key: 'totalCap',
         align: 'right',
