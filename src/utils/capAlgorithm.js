@@ -79,22 +79,43 @@ export function computeRolloverPointOffsets(historyRecords, members, currentDist
     return { sourceDate: null, sourceRecordId: null, offsetsByMemberId: {} };
   }
 
+  const prevMembers =
+    Array.isArray(latest.members) && latest.members.length > 0 ? latest.members : members;
+  const prevMemberById = new Map(prevMembers.filter(Boolean).map((m) => [m.id, m]));
   const prevStats = computeDistributionStats(
     latest.matrix,
     latest.campaigns,
-    Array.isArray(latest.members) && latest.members.length > 0 ? latest.members : members,
+    prevMembers,
     latest.date
   );
 
-  const baselineStats = prevStats.memberStats.filter(
-    (s) => s.active !== false && !s.isNew && s.totalCap > 0
-  );
-  if (baselineStats.length < 2) {
-    return { sourceDate: latest.date, sourceRecordId: latest.id || null, offsetsByMemberId: {} };
+  // Compare yesterday's points only among active non-new peers in the SAME yesterday shift tier
+  const getYesterdayTierKey = (mem) => {
+    const info = getMemberShiftTierInfo(mem, latest.date, latest.campaigns);
+    if (info.tier === 'single_cycle') {
+      return `${info.tier}:${info.twoDayTotalShifts}:${info.workableCategoriesCount}`;
+    }
+    return info.tier;
+  };
+
+  const baselineByTier = new Map();
+  const tierKeyByMemberId = new Map();
+  for (const s of prevStats.memberStats) {
+    if (s.active === false || s.isNew || s.totalCap <= 0) continue;
+    const prevMem = prevMemberById.get(s.memberId);
+    if (!prevMem) continue;
+    const tierKey = getYesterdayTierKey(prevMem);
+    tierKeyByMemberId.set(s.memberId, tierKey);
+    if (!baselineByTier.has(tierKey)) baselineByTier.set(tierKey, []);
+    baselineByTier.get(tierKey).push(s);
   }
 
-  const avgPrevPts =
-    baselineStats.reduce((sum, s) => sum + s.totalPoints, 0) / baselineStats.length;
+  const tierAvgByKey = new Map();
+  for (const [tierKey, list] of baselineByTier.entries()) {
+    if (list.length < 2) continue;
+    const avg = list.reduce((sum, s) => sum + s.totalPoints, 0) / list.length;
+    tierAvgByKey.set(tierKey, avg);
+  }
 
   const offsetsByMemberId = {};
   for (const mem of members) {
@@ -103,11 +124,13 @@ export function computeRolloverPointOffsets(historyRecords, members, currentDist
       continue;
     }
     const prevM = prevStats.memberTotalsMap[mem.id];
-    if (!prevM || prevM.totalCap <= 0) {
+    const tierKey = tierKeyByMemberId.get(mem.id);
+    const tierAvgPts = tierKey !== undefined ? tierAvgByKey.get(tierKey) : undefined;
+    if (!prevM || prevM.totalCap <= 0 || tierAvgPts === undefined) {
       offsetsByMemberId[mem.id] = 0;
       continue;
     }
-    const rawDelta = Math.round((prevM.totalPoints - avgPrevPts) * 0.45);
+    const rawDelta = Math.round((prevM.totalPoints - tierAvgPts) * 0.45);
     offsetsByMemberId[mem.id] = Math.max(-16, Math.min(16, rawDelta));
   }
 
@@ -1353,6 +1376,11 @@ function prepareFastModel(
     return cTotalCap[b] - cTotalCap[a];
   });
 
+  let rolloverActiveCount = 0;
+  for (let m = 0; m < M; m++) {
+    if (mRolloverDelta[m] !== 0) rolloverActiveCount++;
+  }
+
   // Reusable scratch buffer for effective points in evalFast (single-threaded JS)
   const effPtsScratch = new Float64Array(M);
 
@@ -1360,15 +1388,25 @@ function prepareFastModel(
     const pointUnit = 25;
     let capDeviationCost = 0;
     let pointDeviationCost = 0;
+    let rolloverTieBreak = 0;
 
     for (let m = 0; m < M; m++) {
       const cap = mCap[m];
       const pts = mPts[m];
-      effPtsScratch[m] = pts + mRolloverDelta[m];
+      // Tier 1: balance today's RAW points equally first; rollover never distorts raw spread/tier checks
+      effPtsScratch[m] = pts;
       const normCapDiff = (cap - mTargetCap[m]) / mCapDenom[m];
       const normPtsDiff = (pts - mTargetPts[m]) / pointUnit;
       capDeviationCost += normCapDiff * normCapDiff * mCapDirMult[m];
       pointDeviationCost += normPtsDiff * normPtsDiff * mPtsDirMult[m];
+      if (rolloverActiveCount > 0 && mRolloverDelta[m] !== 0) {
+        // Tier 2: bounded tie-breaker using natural slack (positive delta = higher yesterday -> lower side today)
+        rolloverTieBreak +=
+          Math.tanh((pts - mTargetPts[m]) / 10) * (mRolloverDelta[m] / 16);
+      }
+    }
+    if (rolloverActiveCount > 0) {
+      rolloverTieBreak = (rolloverTieBreak / rolloverActiveCount) * 0.08;
     }
 
     let capSumAll = 0;
@@ -1598,7 +1636,8 @@ function prepareFastModel(
       pointWeightFactor * (pointDeviationCost * 1.3 + spreadCost) +
       concSum +
       shiftSum +
-      roleOrderPenalty
+      roleOrderPenalty +
+      rolloverTieBreak
     );
   };
 
@@ -2210,9 +2249,7 @@ function polishTopCandidateDeep(candidate, model) {
 
     // 2D: 2-pair intermediate bridge swap (high -> mid -> low) to close residual >10pt gaps
     if (!improved && C >= 2 && bridgeEligibleIdx.length >= 3) {
-      const sortedBridge = [...bridgeEligibleIdx].sort(
-        (a, b) => mPts[b] + mRolloverDelta[b] - (mPts[a] + mRolloverDelta[a])
-      );
+      const sortedBridge = [...bridgeEligibleIdx].sort((a, b) => mPts[b] - mPts[a]);
       const highList = sortedBridge.slice(0, Math.min(2, sortedBridge.length));
       const lowList = sortedBridge.slice(Math.max(0, sortedBridge.length - 2));
       let evalBudget = 100;
@@ -2220,8 +2257,8 @@ function polishTopCandidateDeep(candidate, model) {
       outerBridge: for (const highM of highList) {
         for (const lowM of lowList) {
           if (highM === lowM) continue;
-          const effHigh = mPts[highM] + mRolloverDelta[highM];
-          const effLow = mPts[lowM] + mRolloverDelta[lowM];
+          const effHigh = mPts[highM];
+          const effLow = mPts[lowM];
           if (effHigh - effLow <= 5) continue;
 
           for (const mid of bridgeEligibleIdx) {
@@ -2471,14 +2508,9 @@ export function autoDistributeCaps(
   const hasTierSplit =
     safeConfig.useShiftMatching && (tierSet.size > 1 || hasSingleShiftSpread);
 
-  const hasNonZeroRollover =
-    safeConfig.useRolloverFairness &&
-    participatingMembers.some((m) => (Number(rolloverOffsets[m.id]) || 0) !== 0);
-
   const hasAiMemberOverrides = Object.keys(memberDirectivesById).length > 0;
   const skipLeaderPriority =
     !hasAiMemberOverrides &&
-    !hasNonZeroRollover &&
     canDividePointsEqually(campaigns, participatingMembers, activeMembers, {
       distributionDate: targetDate,
       useShiftMatching: safeConfig.useShiftMatching,
@@ -2522,11 +2554,10 @@ export function autoDistributeCaps(
   for (const mem of participatingMembers) {
     const capShare = capWeights[mem.id] / capWeightSum;
     const ptsShare = pointWeights[mem.id] / pointWeightSum;
-    const rolloverDelta = safeConfig.useRolloverFairness ? Number(rolloverOffsets[mem.id]) || 0 : 0;
     targetsByMemberId[mem.id] = {
       weight: capWeights[mem.id],
       targetCap: totalCapAll * capShare,
-      targetPoints: Math.max(0, totalPointsAll * ptsShare - rolloverDelta),
+      targetPoints: totalPointsAll * ptsShare,
       avgCap,
       avgPoints,
     };

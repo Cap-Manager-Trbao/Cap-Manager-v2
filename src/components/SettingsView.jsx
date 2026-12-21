@@ -1966,7 +1966,7 @@ function SettingsView({
           <div className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4">
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-slate-800 dark:text-slate-200">Bù lệch điểm ngày trước</div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Ưu tiên bù nhẹ cho thành viên bị hụt điểm ở lần lưu lịch sử gần nhất</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">Cân bằng điểm hôm nay trước, sau đó dùng độ lệch tự nhiên vài point để bù cho thành viên cùng ca bị ít điểm hôm trước</div>
             </div>
             <Switch
               disabled={!canEdit}

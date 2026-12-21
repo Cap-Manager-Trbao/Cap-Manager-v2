@@ -405,56 +405,113 @@ test('autoDistributeCaps preserves lockedCells and rejects over-locked offers', 
   assert.match(overLocked.error, /vượt quá Tổng cap/);
 });
 
-test('computeRolloverPointOffsets compensates previous day point deficit when useRolloverFairness is enabled', () => {
+test('computeRolloverPointOffsets compares same shift tier yesterday, keeps even splits intact, and uses natural slack to compensate', () => {
   const prevDate = '2026-11-19';
   const curDate = '2026-11-20';
   const nextDate = '2026-11-21';
 
   const peers = [
-    { id: 'p1', name: 'A', isLeader: false, isNew: false, active: true, shiftSchedule: { [curDate]: ['ca1', 'ca2', 'ca3'], [nextDate]: ['ca1', 'ca2', 'ca3'] } },
-    { id: 'p2', name: 'B', isLeader: false, isNew: false, active: true, shiftSchedule: { [curDate]: ['ca1', 'ca2', 'ca3'], [nextDate]: ['ca1', 'ca2', 'ca3'] } },
+    {
+      id: 'p1',
+      name: 'A',
+      isLeader: false,
+      isNew: false,
+      active: true,
+      shiftSchedule: {
+        [prevDate]: ['ca1', 'ca2', 'ca3'],
+        [curDate]: ['ca1', 'ca2', 'ca3'],
+        [nextDate]: ['ca1', 'ca2', 'ca3'],
+      },
+    },
+    {
+      id: 'p2',
+      name: 'B',
+      isLeader: false,
+      isNew: false,
+      active: true,
+      shiftSchedule: {
+        [prevDate]: ['ca1', 'ca2', 'ca3'],
+        [curDate]: ['ca1', 'ca2', 'ca3'],
+        [nextDate]: ['ca1', 'ca2', 'ca3'],
+      },
+    },
   ];
+  const singleShiftPrev = {
+    id: 'p3',
+    name: 'C',
+    isLeader: false,
+    isNew: false,
+    active: true,
+    shiftSchedule: {
+      [prevDate]: ['ca1'],
+      [curDate]: ['ca1'],
+      [nextDate]: ['ca1'],
+    },
+  };
 
   const prevCampaigns = [
     { id: 'c1', code: '100', name: 'High', totalCap: 2, pointsPerCap: 40, capHour: '10h' },
     { id: 'c2', code: '200', name: 'Low', totalCap: 2, pointsPerCap: 20, capHour: '23h' },
+    { id: 'c0', code: '050', name: 'Single', totalCap: 1, pointsPerCap: 20, capHour: '10h' },
   ];
 
   const history = [
     {
       id: 'h1',
       date: prevDate,
-      members: peers,
+      members: [...peers, singleShiftPrev],
       campaigns: prevCampaigns,
       matrix: {
-        c1: { p1: 2, p2: 0 }, // p1 had 80 pts
-        c2: { p1: 0, p2: 2 }, // p2 had 40 pts -> avg 60, p1=+20, p2=-20
+        c1: { p1: 2, p2: 0, p3: 0 }, // p1 had 80 pts (full_3)
+        c2: { p1: 0, p2: 2, p3: 0 }, // p2 had 40 pts (full_3) -> tier avg 60, p1=+20, p2=-20
+        c0: { p1: 0, p2: 0, p3: 1 }, // p3 had 20 pts (single_cycle alone -> offset must be 0)
       },
     },
   ];
 
-  const rollover = computeRolloverPointOffsets(history, peers, curDate);
+  const rollover = computeRolloverPointOffsets(history, [...peers, singleShiftPrev], curDate);
   assert.equal(rollover.sourceDate, prevDate);
   assert.equal(rollover.offsetsByMemberId.p1, 9);
   assert.equal(rollover.offsetsByMemberId.p2, -9);
+  assert.equal(rollover.offsetsByMemberId.p3, 0);
 
-  const curCampaigns = [
+  // Case 1: Perfectly divisible day (2x35 + 2x20 = 110 -> 55/55) MUST stay 0pt spread
+  const evenCampaigns = [
     { id: 'c3', code: '300', name: 'High', totalCap: 2, pointsPerCap: 35, capHour: '10h' },
     { id: 'c4', code: '400', name: 'Low', totalCap: 2, pointsPerCap: 20, capHour: '23h' },
   ];
-  const res = autoDistributeCaps(
+  const evenRes = autoDistributeCaps(
     peers,
-    curCampaigns,
+    evenCampaigns,
     { ...DEFAULT_SETTINGS, useRolloverFairness: true, leaderPriority: 'low' },
     11,
     curDate,
     { rolloverOffsets: rollover.offsetsByMemberId }
   );
-  assert.equal(res.ok, true);
-  assert.ok(
-    res.stats.memberTotalsMap.p2.totalPoints > res.stats.memberTotalsMap.p1.totalPoints,
-    'Member who trailed yesterday should receive more points today when rollover is enabled'
+  assert.equal(evenRes.ok, true);
+  assert.equal(evenRes.stats.pointSpread, 0);
+  assert.equal(evenRes.stats.memberTotalsMap.p1.totalPoints, 55);
+  assert.equal(evenRes.stats.memberTotalsMap.p2.totalPoints, 55);
+
+  // Case 2: Day with natural 5pt slack (1x35 + 1x30 + 2x20 = 105 -> 55/50) keeps 5pt spread
+  // and awards the higher side (55) to p2 who trailed yesterday
+  const slackCampaigns = [
+    { id: 'c5', code: '500', name: 'A', totalCap: 1, pointsPerCap: 35, capHour: '10h' },
+    { id: 'c6', code: '600', name: 'B', totalCap: 1, pointsPerCap: 30, capHour: '10h' },
+    { id: 'c7', code: '700', name: 'C', totalCap: 2, pointsPerCap: 20, capHour: '10h' },
+  ];
+  const slackRes = autoDistributeCaps(
+    peers,
+    slackCampaigns,
+    { ...DEFAULT_SETTINGS, useRolloverFairness: true, leaderPriority: 'low' },
+    11,
+    curDate,
+    { rolloverOffsets: rollover.offsetsByMemberId }
   );
+  assert.equal(slackRes.ok, true);
+  assert.equal(slackRes.stats.pointSpread, 5);
+  assert.equal(slackRes.stats.memberTotalsMap.p2.totalPoints, 55);
+  assert.equal(slackRes.stats.memberTotalsMap.p1.totalPoints, 50);
 });
 
 test('parseQuickPastedOffers parses Google Sheets tab rows and matches existing codes', () => {
