@@ -25,6 +25,7 @@ import {
   ChevronUp,
   MessageSquareText,
   Search,
+  Lock,
 } from 'lucide-react';
 import {
   DEFAULT_PUBLIC_APP_URL,
@@ -1694,7 +1695,7 @@ function SettingsView({
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 font-tabular truncate mt-0.5">
                     {publicShareBaseUrl || DEFAULT_PUBLIC_APP_URL}
-                    {!isGroupOne ? ' · Chỉ xem (chỉ Nhóm 1 được sửa/thao tác)' : ''}
+                    {!isGroupOne ? ' · Chỉ xem · Chỉ Leader Nhóm 1 được sửa/thao tác' : ''}
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-[#2563EB] dark:text-blue-400 shrink-0">
@@ -1712,21 +1713,24 @@ function SettingsView({
               </button>
 
               {(showAdvancedInfra || (canEditPublicAppUrl && (!isPublicUrlValid || isPublicUrlDirty))) && (
-                <div className="px-4 sm:px-5 pb-4 pt-2 flex flex-col gap-3.5 bg-slate-50/50 dark:bg-slate-800/30 border-t border-slate-100 dark:border-slate-800">
+                <div className="px-4 sm:px-5 pb-4 pt-3 flex flex-col gap-3.5 bg-slate-50/50 dark:bg-slate-800/30 border-t border-slate-100 dark:border-slate-800">
+                  {!isGroupOne && (
+                    <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-xs font-medium text-amber-800 dark:text-amber-300">
+                      <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Chỉ xem · Chỉ Leader Nhóm 1 được sửa/thao tác</span>
+                    </div>
+                  )}
+
                   <div className="flex flex-col gap-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <label htmlFor="settings-public-app-url" className="text-xs font-medium text-slate-700 dark:text-slate-300">
                         Link web công khai gắn vào tin nhắn Telegram (tránh lỗi 403)
                       </label>
-                      {!isGroupOne && (
-                        <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
-                          Chỉ xem · Chỉ Leader Nhóm 1 được sửa/thao tác
-                        </span>
-                      )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                       <Input
                         id="settings-public-app-url"
+                        size="middle"
                         disabled={!canEditPublicAppUrl}
                         readOnly={!canEditPublicAppUrl}
                         value={publicUrlDraft}
@@ -1736,11 +1740,11 @@ function SettingsView({
                         }}
                         placeholder={DEFAULT_PUBLIC_APP_URL}
                         status={canEditPublicAppUrl && trimmedPublicUrl && !sanitizedPublicUrl ? 'error' : ''}
-                        className="w-full sm:flex-1 font-tabular"
+                        className="w-full sm:flex-1 min-w-0 font-mono text-xs"
                       />
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-[148px_208px] items-center gap-2 shrink-0">
                         <Button
-                          size="small"
+                          size="middle"
                           icon={<Save className="w-3.5 h-3.5" />}
                           disabled={
                             !canEditPublicAppUrl ||
@@ -1748,39 +1752,49 @@ function SettingsView({
                             !isPublicUrlDirty
                           }
                           onClick={() => handleSavePublicUrl()}
+                          className="w-full"
                         >
                           Lưu link
                         </Button>
-                        {onSyncPublicAppUrl && (
+                        {onSyncPublicAppUrl ? (
                           <Button
-                            size="small"
+                            size="middle"
                             type="primary"
                             ghost
                             icon={<RefreshCw className="w-3.5 h-3.5" />}
                             loading={canEditPublicAppUrl ? syncingPublicUrl : false}
                             disabled={!canEditPublicAppUrl || Boolean(trimmedPublicUrl && !sanitizedPublicUrl)}
                             onClick={() => handleSyncPublicUrlAllGroups()}
+                            className="w-full"
                           >
                             {groupsCount > 1
                               ? `Đồng bộ tất cả (${groupsCount} nhóm)`
                               : 'Đồng bộ tất cả nhóm'}
                           </Button>
-                        )}
-                        {canEditPublicAppUrl && savedPublicUrl !== DEFAULT_PUBLIC_APP_URL && (
-                          <Button size="small" onClick={() => handleSavePublicUrl(DEFAULT_PUBLIC_APP_URL)}>
-                            Về mặc định
-                          </Button>
-                        )}
-                        {canEditPublicAppUrl && canUseCurrentOrigin && currentOrigin !== savedPublicUrl && (
-                          <Button size="small" onClick={() => handleSavePublicUrl(currentOrigin)}>
-                            Dùng link đang mở
-                          </Button>
+                        ) : (
+                          <span className="hidden sm:block" aria-hidden="true" />
                         )}
                       </div>
                     </div>
+                    {canEditPublicAppUrl &&
+                      (savedPublicUrl !== DEFAULT_PUBLIC_APP_URL ||
+                        (canUseCurrentOrigin && currentOrigin !== savedPublicUrl)) && (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          {savedPublicUrl !== DEFAULT_PUBLIC_APP_URL && (
+                            <Button size="small" onClick={() => handleSavePublicUrl(DEFAULT_PUBLIC_APP_URL)}>
+                              Về mặc định
+                            </Button>
+                          )}
+                          {canUseCurrentOrigin && currentOrigin !== savedPublicUrl && (
+                            <Button size="small" onClick={() => handleSavePublicUrl(currentOrigin)}>
+                              Dùng link đang mở
+                            </Button>
+                          )}
+                        </div>
+                      )}
                   </div>
 
-                  <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+                  <div className="flex flex-col gap-1.5 pt-3 border-t border-slate-200/70 dark:border-slate-700/70">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                         Link Cron chống ngủ server (Render Free)
@@ -1789,41 +1803,43 @@ function SettingsView({
                         {telegramStatus.cronSecretConfigured ? 'Đang bật CRON_SECRET' : 'Chưa đặt CRON_SECRET'}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                       <Input
+                        size="middle"
                         readOnly
                         disabled={!canManageCron}
                         aria-label="Đường dẫn Cron giữ thức máy chủ"
                         value={cronEndpointUrl}
-                        className="w-full sm:flex-1 font-mono text-xs"
+                        className="w-full sm:flex-1 min-w-0 font-mono text-xs"
                       />
-                      <Button
-                        size="small"
-                        icon={<Copy className="w-3.5 h-3.5" />}
-                        disabled={!canManageCron}
-                        onClick={handleCopyCronUrl}
-                      >
-                        Copy link Cron
-                      </Button>
-                      {onRunCronCheck && (
+                      <div className="grid grid-cols-1 sm:grid-cols-[148px_208px] items-center gap-2 shrink-0">
                         <Button
-                          size="small"
-                          type="primary"
-                          ghost
-                          icon={<RefreshCw className="w-3.5 h-3.5" />}
-                          loading={canManageCron ? runningCronCheck : false}
+                          size="middle"
+                          icon={<Copy className="w-3.5 h-3.5" />}
                           disabled={!canManageCron}
-                          onClick={handleManualCronCheck}
+                          onClick={handleCopyCronUrl}
+                          className="w-full"
                         >
-                          Quét lịch ngay
+                          Copy link Cron
                         </Button>
-                      )}
+                        {onRunCronCheck ? (
+                          <Button
+                            size="middle"
+                            type="primary"
+                            ghost
+                            icon={<RefreshCw className="w-3.5 h-3.5" />}
+                            loading={canManageCron ? runningCronCheck : false}
+                            disabled={!canManageCron}
+                            onClick={handleManualCronCheck}
+                            className="w-full"
+                          >
+                            Quét lịch ngay
+                          </Button>
+                        ) : (
+                          <span className="hidden sm:block" aria-hidden="true" />
+                        )}
+                      </div>
                     </div>
-                    {!isGroupOne && (
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Chế độ chỉ xem: mọi nhóm đều có thể xem cấu hình này nhưng chỉ Leader Nhóm 1 mới được chỉnh sửa hoặc thao tác.
-                      </span>
-                    )}
                   </div>
                 </div>
               )}
