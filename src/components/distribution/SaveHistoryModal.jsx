@@ -17,23 +17,51 @@ function SaveHistoryModalBody({
   matrix,
   campaigns,
   onSaveHistory,
+  onLookupHistoryForDate,
   savingHistory,
   setSavingHistory,
 }) {
   const [saveDate, setSaveDate] = useState(targetDate);
   const [saveNote, setSaveNote] = useState('');
   const [sendTelegramOnSave, setSendTelegramOnSave] = useState(Boolean(settings?.telegramEnabled));
+  const [checkingDate, setCheckingDate] = useState(false);
+  const [lookedUpByDate, setLookedUpByDate] = useState({});
 
-  useEffect(() => {
-    setSaveDate(targetDate);
-    setSaveNote('');
-    setSendTelegramOnSave(Boolean(settings?.telegramEnabled));
-  }, [targetDate, settings?.telegramEnabled]);
-
-  const existingSameDay = useMemo(
+  const loadedSameDay = useMemo(
     () => history.find((h) => h.date === saveDate) || null,
     [history, saveDate]
   );
+
+  useEffect(() => {
+    if (!saveDate || loadedSameDay || !onLookupHistoryForDate) {
+      setCheckingDate(false);
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(lookedUpByDate, saveDate)) {
+      setCheckingDate(false);
+      return;
+    }
+    let active = true;
+    setCheckingDate(true);
+    Promise.resolve(onLookupHistoryForDate(saveDate))
+      .then((found) => {
+        if (!active) return;
+        setLookedUpByDate((prev) => ({ ...prev, [saveDate]: found || null }));
+      })
+      .catch(() => {
+        if (!active) return;
+        setLookedUpByDate((prev) => ({ ...prev, [saveDate]: null }));
+      })
+      .finally(() => {
+        if (!active) return;
+        setCheckingDate(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [saveDate, loadedSameDay, onLookupHistoryForDate, lookedUpByDate]);
+
+  const existingSameDay = loadedSameDay || lookedUpByDate[saveDate] || null;
 
   const handleConfirmSave = async (overwriteHistoryId = null) => {
     if (!saveDate || savingHistory) return;
@@ -76,6 +104,12 @@ function SaveHistoryModalBody({
           className="w-full font-tabular"
         />
       </div>
+
+      {checkingDate && !existingSameDay && (
+        <div className="text-xs text-slate-500 dark:text-slate-400">
+          Đang kiểm tra lịch sử ngày {formatIsoToDdMmYyyy(saveDate)}...
+        </div>
+      )}
 
       {existingSameDay && (
         <Alert
@@ -150,6 +184,7 @@ function SaveHistoryModalBody({
           <Button
             type="primary"
             loading={savingHistory}
+            disabled={checkingDate}
             onClick={() => handleConfirmSave(null)}
           >
             Lưu kết quả

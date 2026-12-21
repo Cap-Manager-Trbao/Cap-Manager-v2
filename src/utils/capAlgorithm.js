@@ -716,7 +716,7 @@ export function canDividePointsEqually(
   options = {}
 ) {
   if (!Array.isArray(participatingMembers) || participatingMembers.length === 0) return false;
-  if (!Array.isArray(activeMembers) || participatingMembers.length === 0) {
+  if (!Array.isArray(activeMembers) || activeMembers.length === 0) {
     return false;
   }
 

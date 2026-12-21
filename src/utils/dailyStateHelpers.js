@@ -1,5 +1,5 @@
 import { sortOffersByPointsDesc } from './capAlgorithm.js';
-import { sanitizeDailyOfferItem } from './dailyDrafts.js';
+import { sanitizeDailyOfferItem, sanitizeLockedCells } from './dailyDrafts.js';
 import {
   sanitizeDateString,
   sanitizeId,
@@ -113,21 +113,38 @@ export function mergeGroupWithDailyStates(groupObj, dailyStatesByDate) {
     const ds = statesMap[dateStr];
     if (!ds || typeof ds !== 'object') continue;
 
-    if (Array.isArray(ds.campaigns) && ds.campaigns.length > 0) {
+    const dsUpdatedMs = Number(ds.updatedAtMs) || 0;
+    const existingDraft = groupObj.dailyDrafts?.[dateStr];
+    const hasNonEmptyCampaigns = Array.isArray(ds.campaigns) && ds.campaigns.length > 0;
+    const hasExplicitEmptyDraft =
+      Array.isArray(ds.campaigns) &&
+      ds.campaigns.length === 0 &&
+      (ds.hasExplicitEmptyDraft === true ||
+        (Boolean(existingDraft) &&
+          dsUpdatedMs > 0 &&
+          Object.keys(ds.completions || {}).length === 0 &&
+          Object.keys(ds.matrix || {}).length === 0));
+
+    if (hasNonEmptyCampaigns || hasExplicitEmptyDraft) {
       if (!nextDrafts) nextDrafts = { ...(groupObj.dailyDrafts || {}) };
-      const existingDraft = nextDrafts[dateStr];
-      const existingUpdatedMs = existingDraft?.updatedAt
-        ? Date.parse(existingDraft.updatedAt) || 0
+      const currentDraft = nextDrafts[dateStr];
+      const existingUpdatedMs = currentDraft?.updatedAt
+        ? Date.parse(currentDraft.updatedAt) || 0
         : 0;
-      const dsUpdatedMs = Number(ds.updatedAtMs) || 0;
-      if (!existingDraft || dsUpdatedMs === 0 || dsUpdatedMs >= existingUpdatedMs) {
+      const shouldReplace =
+        !currentDraft ||
+        dsUpdatedMs === 0 ||
+        (hasExplicitEmptyDraft ? dsUpdatedMs > existingUpdatedMs : dsUpdatedMs >= existingUpdatedMs);
+      if (shouldReplace) {
+        const preservedLocks = sanitizeLockedCells(currentDraft?.lockedCells);
         nextDrafts[dateStr] = {
           campaigns: ds.campaigns,
-          matrix: ds.matrix || {},
+          matrix: hasExplicitEmptyDraft ? {} : ds.matrix || {},
+          ...(Object.keys(preservedLocks).length > 0 ? { lockedCells: preservedLocks } : {}),
           updatedAt:
             dsUpdatedMs > 0
               ? new Date(dsUpdatedMs).toISOString()
-              : existingDraft?.updatedAt || new Date().toISOString(),
+              : currentDraft?.updatedAt || new Date().toISOString(),
         };
       }
     }
@@ -195,9 +212,11 @@ export function buildCompactDailyDraftsSnapshot(rawDrafts, members = [], maxInli
         );
       }
     }
+    const cleanLocks = sanitizeLockedCells(entry.lockedCells);
     out[dateStr] = {
       campaigns: cleanCampaigns,
       matrix: cleanMatrix,
+      ...(Object.keys(cleanLocks).length > 0 ? { lockedCells: cleanLocks } : {}),
       ...(typeof entry.updatedAt === 'string' && entry.updatedAt.trim()
         ? { updatedAt: entry.updatedAt.trim().slice(0, 40) }
         : {}),

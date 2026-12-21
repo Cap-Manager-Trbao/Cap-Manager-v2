@@ -208,11 +208,36 @@ export function useDailyStatesAndHistory({
     });
   }, []);
 
+  const lookupHistoryForDate = useCallback(
+    async (dateStr) => {
+      if (!activeGroupId || !ISO_DATE_RE.test(String(dateStr || ''))) return null;
+      const inRaw = rawHistory.find((r) => r?.date === dateStr);
+      if (inRaw) return inRaw;
+      const inFallback = fallbackHistoryByGroup[activeGroupId]?.[dateStr];
+      if (inFallback) return inFallback;
+      const cacheKey = `${activeGroupId}:${dateStr}`;
+      fetchedDateKeysRef.current.add(cacheKey);
+      const record = await fetchSavedHistoryForDate(activeGroupId, dateStr);
+      if (record) {
+        setFallbackHistoryByGroup((prev) => ({
+          ...prev,
+          [activeGroupId]: {
+            ...(prev[activeGroupId] || EMPTY_OBJ),
+            [dateStr]: record,
+          },
+        }));
+      }
+      return record || null;
+    },
+    [activeGroupId, rawHistory, fallbackHistoryByGroup]
+  );
+
   return {
     history,
     historyLimit,
     hasMoreHistory,
     onLoadMoreHistory: handleLoadMoreHistory,
+    lookupHistoryForDate,
     activeDailyStatesByDate,
     applyOptimisticDailyCompletion,
     rollbackOptimisticDailyCompletion,

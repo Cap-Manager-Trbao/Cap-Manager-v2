@@ -47,6 +47,25 @@ export function sanitizeDailyOfferItem(raw, idx = 0) {
   };
 }
 
+export function sanitizeLockedCells(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const clean = {};
+  for (const campId of Object.keys(raw).slice(0, 200)) {
+    const row = raw[campId];
+    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+    const cleanRow = {};
+    for (const memId of Object.keys(row).slice(0, 100)) {
+      if (row[memId] === true) {
+        cleanRow[memId] = true;
+      }
+    }
+    if (Object.keys(cleanRow).length > 0) {
+      clean[campId] = cleanRow;
+    }
+  }
+  return clean;
+}
+
 export function sanitizeDailyDraftEntry(entry, members = []) {
   if (!entry || typeof entry !== 'object' || !Array.isArray(entry.campaigns)) {
     return null;
@@ -58,6 +77,7 @@ export function sanitizeDailyDraftEntry(entry, members = []) {
     }))
   );
   const cleanMatrix = normalizeMatrix(entry.matrix, cleanCampaigns, members);
+  const cleanLockedCells = sanitizeLockedCells(entry.lockedCells);
   const updatedAt =
     typeof entry.updatedAt === 'string' && entry.updatedAt.trim()
       ? entry.updatedAt.trim().slice(0, 40)
@@ -65,6 +85,7 @@ export function sanitizeDailyDraftEntry(entry, members = []) {
   return {
     campaigns: cleanCampaigns,
     matrix: cleanMatrix,
+    ...(Object.keys(cleanLockedCells).length > 0 ? { lockedCells: cleanLockedCells } : {}),
     ...(updatedAt ? { updatedAt } : {}),
   };
 }
@@ -90,23 +111,30 @@ export function sanitizeDailyDraftsMap(raw, members = []) {
  * Fast O(1)-key draft update for rapid interactive cell edits when `campaigns` and `matrix`
  * are already normalized for `targetDate`. Preserves existing sibling dates without re-sanitizing
  * every historical draft entry on every single click, while enforcing `MAX_DAILY_DRAFTS`.
+ * Pass `lockedCells` explicitly to update pinned cells, or leave `undefined` to preserve existing locks.
  */
 export function updateDailyDraftSingleDate(
   existingDrafts,
   targetDate,
   campaigns,
   matrix,
-  updatedAt = new Date().toISOString()
+  updatedAt = new Date().toISOString(),
+  lockedCells = undefined
 ) {
   const base = existingDrafts && typeof existingDrafts === 'object' ? existingDrafts : {};
-  const nextEntry = {
-    campaigns: Array.isArray(campaigns) ? campaigns : [],
-    matrix: matrix && typeof matrix === 'object' ? matrix : {},
-    updatedAt,
-  };
   if (!targetDate || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
     return base;
   }
+  const effectiveLocks =
+    lockedCells !== undefined
+      ? sanitizeLockedCells(lockedCells)
+      : sanitizeLockedCells(base[targetDate]?.lockedCells);
+  const nextEntry = {
+    campaigns: Array.isArray(campaigns) ? campaigns : [],
+    matrix: matrix && typeof matrix === 'object' ? matrix : {},
+    ...(Object.keys(effectiveLocks).length > 0 ? { lockedCells: effectiveLocks } : {}),
+    updatedAt,
+  };
 
   const next = { ...base, [targetDate]: nextEntry };
   const keys = Object.keys(next);

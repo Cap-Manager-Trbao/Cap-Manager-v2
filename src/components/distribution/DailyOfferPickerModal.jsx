@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from 'react';
 import { Button, Checkbox, Input, Modal, Table } from 'antd';
 import { RefreshCw, Search } from 'lucide-react';
 import CapMatrixCellInput from '../CapMatrixCellInput.jsx';
@@ -56,20 +56,10 @@ function DailyOfferPickerModalBody({
   const [dailyOfferSearch, setDailyOfferSearch] = useState('');
   const deferredSearch = useDeferredValue(dailyOfferSearch);
 
-  useEffect(() => {
-    const catalog = masterCampaigns.length > 0 ? masterCampaigns : campaigns;
-    const nextList = buildQuickDailyOfferList(catalog, campaigns);
-    dailyOfferItemsRef.current = nextList;
-    setDailyOfferItems(nextList);
-    setDailyOfferSearch('');
-  }, [masterCampaigns, campaigns]);
-
   const updateDailyOfferItems = useCallback((updater) => {
-    setDailyOfferItems((prev) => {
-      const next = updater(prev);
-      dailyOfferItemsRef.current = next;
-      return next;
-    });
+    const next = typeof updater === 'function' ? updater(dailyOfferItemsRef.current) : updater;
+    dailyOfferItemsRef.current = next;
+    setDailyOfferItems(next);
   }, []);
 
   const updateRowField = useCallback(
@@ -133,6 +123,9 @@ function DailyOfferPickerModalBody({
 
   const handleApplyDailyOfferModal = async () => {
     if (!onApplyDailyOffers || dailyOfferSaving) return;
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     setDailyOfferSaving(true);
     try {
       const latestItems = dailyOfferItemsRef.current;

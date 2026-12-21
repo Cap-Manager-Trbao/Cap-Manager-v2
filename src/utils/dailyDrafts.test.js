@@ -5,6 +5,7 @@ import {
   buildQuickDailyOfferList,
   resolveDateDistributionState,
   sanitizeDailyDraftsMap,
+  sanitizeLockedCells,
   syncCatalogFromDailySelection,
   syncDateDraftFromCatalog,
   updateDailyDraftSingleDate,
@@ -377,4 +378,50 @@ test('updateDailyDraftSingleDate updates target date without cloning sibling dat
   assert.equal(rolling['2026-11-29'], undefined);
   assert.equal(rolling['2026-12-01'], undefined);
   assert.equal(rolling['2026-12-15'].matrix['off-red'].m1, 15);
+});
+
+test('sanitizeLockedCells and updateDailyDraftSingleDate preserve, sanitize, and clear lockedCells cleanly', () => {
+  assert.deepEqual(
+    sanitizeLockedCells({
+      'off-red': { m1: true, m2: false, m3: 'yes' },
+      'off-empty': { m1: false },
+      bad: null,
+    }),
+    { 'off-red': { m1: true } }
+  );
+
+  const initial = updateDailyDraftSingleDate(
+    {},
+    '2026-12-20',
+    [RED],
+    { 'off-red': { m1: 3, m2: 2 } },
+    '2026-12-20T08:00:00.000Z',
+    { 'off-red': { m1: true, m2: false } }
+  );
+  assert.deepEqual(initial['2026-12-20'].lockedCells, { 'off-red': { m1: true } });
+
+  // Omitting lockedCells preserves existing locks
+  const afterMatrixEdit = updateDailyDraftSingleDate(
+    initial,
+    '2026-12-20',
+    [RED],
+    { 'off-red': { m1: 4, m2: 1 } },
+    '2026-12-20T08:05:00.000Z'
+  );
+  assert.deepEqual(afterMatrixEdit['2026-12-20'].lockedCells, { 'off-red': { m1: true } });
+
+  // sanitizeDailyDraftsMap keeps valid lockedCells
+  const sanitized = sanitizeDailyDraftsMap(afterMatrixEdit, MEMBERS);
+  assert.deepEqual(sanitized['2026-12-20'].lockedCells, { 'off-red': { m1: true } });
+
+  // Passing explicit empty object clears lockedCells
+  const unlocked = updateDailyDraftSingleDate(
+    afterMatrixEdit,
+    '2026-12-20',
+    [RED],
+    { 'off-red': { m1: 4, m2: 1 } },
+    '2026-12-20T08:10:00.000Z',
+    {}
+  );
+  assert.equal(unlocked['2026-12-20'].lockedCells, undefined);
 });

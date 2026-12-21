@@ -89,3 +89,44 @@ test('toggleCompletionInDateMap toggles boolean values and cleans empty keys', (
     'off-1': { m1: true },
   });
 });
+
+test('mergeGroupWithDailyStates clears older inline draft on newer explicit empty draft but ignores completion-only empty campaigns', () => {
+  const baseGroup = {
+    id: 'group-1',
+    dailyDrafts: {
+      '2026-12-16': {
+        campaigns: [{ id: 'old-offer', name: 'Old' }],
+        matrix: { 'old-offer': { m1: 2 } },
+        lockedCells: { 'old-offer': { m1: true } },
+        updatedAt: '2026-12-16T08:00:00.000Z',
+      },
+    },
+  };
+
+  // Completion-only empty campaigns doc MUST NOT wipe existing offers
+  const withCompletionOnly = mergeGroupWithDailyStates(baseGroup, {
+    '2026-12-16': {
+      date: '2026-12-16',
+      campaigns: [],
+      matrix: {},
+      completions: { 'old-offer': { m1: true } },
+      hasExplicitCompletions: true,
+      updatedAtMs: Date.parse('2026-12-16T09:00:00.000Z'),
+    },
+  });
+  assert.equal(withCompletionOnly.dailyDrafts['2026-12-16'].campaigns.length, 1);
+  assert.equal(withCompletionOnly.dailyDrafts['2026-12-16'].campaigns[0].id, 'old-offer');
+
+  // Newer explicit empty draft (no completions, empty matrix) DOES clear older inline offers
+  const withExplicitEmpty = mergeGroupWithDailyStates(baseGroup, {
+    '2026-12-16': {
+      date: '2026-12-16',
+      campaigns: [],
+      matrix: {},
+      completions: {},
+      updatedAtMs: Date.parse('2026-12-16T10:00:00.000Z'),
+    },
+  });
+  assert.deepEqual(withExplicitEmpty.dailyDrafts['2026-12-16'].campaigns, []);
+  assert.deepEqual(withExplicitEmpty.dailyDrafts['2026-12-16'].matrix, {});
+});

@@ -306,6 +306,7 @@ function DistributionView({
   telegramSentAtForCurrentDate = '',
   onResendTelegram,
   onSaveHistory,
+  onLookupHistoryForDate,
   onExportExcel,
   lockedCells = {},
   onToggleLockCell,
@@ -1415,7 +1416,7 @@ function DistributionView({
               scroll={{ x: Math.max(990, 600 + orderedMembers.length * 112) }}
               locale={{
                 emptyText:
-                  'Chưa có offer nào được chọn cho ngày này. Bấm "Chọn offer ngày này" hoặc bật offer bên Quản lý offer.',
+                  'Chưa có offer nào được chọn cho ngày này. Bấm "Chọn offer ngày" hoặc bật offer bên Quản lý offer.',
               }}
               summary={renderTableSummary}
             />
@@ -1435,6 +1436,7 @@ function DistributionView({
         matrix={matrix}
         campaigns={campaigns}
         onSaveHistory={onSaveHistory}
+        onLookupHistoryForDate={onLookupHistoryForDate}
       />
 
       <DailyOfferPickerModal

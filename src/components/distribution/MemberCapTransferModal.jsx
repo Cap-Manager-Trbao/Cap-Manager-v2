@@ -7,6 +7,26 @@ import { transferOrSwapMemberCaps } from '../../utils/capAlgorithm.js';
 const isClosedModalPropsEqual = (prev, next) =>
   !prev.open && !next.open && prev.onClose === next.onClose;
 
+function pickInitialMemberPair(orderedMembers, stats, memberShiftMap) {
+  const list = orderedMembers || [];
+  const defaultFirst =
+    list.find((m) => (stats?.memberTotalsMap?.[m.id]?.totalCap || 0) > 0)?.id ||
+    list[0]?.id ||
+    null;
+  const zeroCapWorking = list.find((m) => {
+    if (m.id === defaultFirst || m.active === false) return false;
+    const cap = stats?.memberTotalsMap?.[m.id]?.totalCap || 0;
+    const avail = memberShiftMap?.get(m.id)?.isAvailableForCycle;
+    return cap === 0 && avail;
+  });
+  const defaultSecond =
+    zeroCapWorking?.id ||
+    list.find((m) => m.id !== defaultFirst && m.active !== false)?.id ||
+    list.find((m) => m.id !== defaultFirst)?.id ||
+    null;
+  return { defaultFirst, defaultSecond };
+}
+
 function MemberCapTransferModalBody({
   onClose,
   orderedMembers,
@@ -19,8 +39,12 @@ function MemberCapTransferModalBody({
   submitting,
   setSubmitting,
 }) {
-  const [firstMemberId, setFirstMemberId] = useState(null);
-  const [secondMemberId, setSecondMemberId] = useState(null);
+  const [firstMemberId, setFirstMemberId] = useState(
+    () => pickInitialMemberPair(orderedMembers, stats, memberShiftMap).defaultFirst
+  );
+  const [secondMemberId, setSecondMemberId] = useState(
+    () => pickInitialMemberPair(orderedMembers, stats, memberShiftMap).defaultSecond
+  );
 
   const memberById = useMemo(
     () => new Map((orderedMembers || []).map((m) => [m.id, m])),
@@ -29,24 +53,23 @@ function MemberCapTransferModalBody({
 
   useEffect(() => {
     const list = orderedMembers || [];
-    const defaultFirst =
-      list.find((m) => (stats?.memberTotalsMap?.[m.id]?.totalCap || 0) > 0)?.id ||
-      list[0]?.id ||
-      null;
-    const zeroCapWorking = list.find((m) => {
-      if (m.id === defaultFirst || m.active === false) return false;
-      const cap = stats?.memberTotalsMap?.[m.id]?.totalCap || 0;
-      const avail = memberShiftMap?.get(m.id)?.isAvailableForCycle;
-      return cap === 0 && avail;
-    });
-    const defaultSecond =
-      zeroCapWorking?.id ||
-      list.find((m) => m.id !== defaultFirst && m.active !== false)?.id ||
-      list.find((m) => m.id !== defaultFirst)?.id ||
-      null;
-    setFirstMemberId(defaultFirst);
-    setSecondMemberId(defaultSecond);
-  }, [orderedMembers, stats, memberShiftMap]);
+    const validIds = new Set(list.map((m) => m.id));
+    const hasFirst = Boolean(firstMemberId && validIds.has(firstMemberId));
+    const hasSecond = Boolean(secondMemberId && validIds.has(secondMemberId));
+    if (hasFirst && hasSecond && firstMemberId !== secondMemberId) {
+      return;
+    }
+    const { defaultFirst, defaultSecond } = pickInitialMemberPair(list, stats, memberShiftMap);
+    const nextFirst = hasFirst ? firstMemberId : defaultFirst;
+    const nextSecond =
+      hasSecond && secondMemberId !== nextFirst
+        ? secondMemberId
+        : list.find((m) => m.id !== nextFirst && m.active !== false)?.id ||
+          list.find((m) => m.id !== nextFirst)?.id ||
+          defaultSecond;
+    if (nextFirst !== firstMemberId) setFirstMemberId(nextFirst);
+    if (nextSecond !== secondMemberId) setSecondMemberId(nextSecond);
+  }, [orderedMembers, stats, memberShiftMap, firstMemberId, secondMemberId]);
 
   const memberOptions = useMemo(
     () =>
