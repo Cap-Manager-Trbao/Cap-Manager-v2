@@ -121,6 +121,7 @@ const CampaignsView = lazy(() => import('./components/CampaignsView.jsx'));
 const MembersView = lazy(() => import('./components/MembersView.jsx'));
 const GroupsView = lazy(() => import('./components/GroupsView.jsx'));
 const HistoryView = lazy(() => import('./components/HistoryView.jsx'));
+const NotificationsView = lazy(() => import('./components/NotificationsView.jsx'));
 const SettingsView = lazy(() => import('./components/SettingsView.jsx'));
 
 function getAntdTheme(isDark) {
@@ -632,7 +633,7 @@ export default function App() {
   }, [canEditActiveGroup, activeTab]);
 
   useEffect(() => {
-    if (activeTab === 'settings' && activeGroup?.id) {
+    if ((activeTab === 'settings' || activeTab === 'notifications') && activeGroup?.id) {
       void refreshTelegramStatus(activeGroup.id, { checkHealth: canEditActiveGroup });
     }
   }, [activeTab, activeGroup?.id, canEditActiveGroup]);
@@ -4165,21 +4166,33 @@ export default function App() {
             />
           )}
 
+          {safeTab === 'notifications' && canEditActiveGroup && (
+            <NotificationsView
+              activeGroup={activeGroup}
+              canEdit={canEditActiveGroup}
+              settings={settings}
+              telegramStatus={settingsTelegramStatus}
+              telegramSessionActive={telegramSessionActive}
+              onUpdateSettings={handleUpdateSettings}
+              onSaveTelegramBotToken={handleSaveGroupTelegramBotToken}
+              onDeleteTelegramBotToken={handleDeleteGroupTelegramBotToken}
+              onTestTelegram={handleTestTelegram}
+              onReauthenticateTelegram={handleOpenLoginForActiveGroup}
+              onOpenLogin={handleOpenLoginForActiveGroup}
+              onNotify={notify}
+            />
+          )}
+
           {safeTab === 'settings' && canEditActiveGroup && (
             <SettingsView
               activeGroup={activeGroup}
               canEdit={canEditActiveGroup}
-              telegramSessionActive={telegramSessionActive}
               onOpenLogin={handleOpenLoginForActiveGroup}
-              onReauthenticateTelegram={handleOpenLoginForActiveGroup}
               settings={settings}
               telegramStatus={settingsTelegramStatus}
               onUpdateSettings={handleUpdateSettings}
               onSyncPublicAppUrl={handleSyncPublicAppUrl}
               groupsCount={groups.length}
-              onSaveTelegramBotToken={handleSaveGroupTelegramBotToken}
-              onDeleteTelegramBotToken={handleDeleteGroupTelegramBotToken}
-              onTestTelegram={handleTestTelegram}
               onRunCronCheck={handleRunCronCheck}
               onResetDefaults={handleResetDefaults}
               onExportBackupJson={handleExportBackupJson}

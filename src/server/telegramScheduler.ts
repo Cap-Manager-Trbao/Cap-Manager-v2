@@ -11,16 +11,31 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import {
+  buildReleaseCustomScheduleClaimState,
   buildReleaseSchedulerClaimState,
+  evaluateCustomScheduleClaim,
   evaluateSchedulerClaim,
+  findDueCustomSchedulesForGroup,
   findDueScheduledJobsForGroup,
+  markCustomScheduleCompletedInMemory,
   markScheduledJobCompletedInMemory,
+  parseCustomScheduleStates,
   pruneSchedulerMemoryForDate,
+  type CustomScheduleItem,
+  type CustomScheduleRunState,
   type PersistedSchedulerState,
   type SchedulerMemoryRecord,
 } from './schedulerHelpers.ts';
 import { normalizeMatrix, sortOffersByPointsDesc } from '../utils/capAlgorithm.js';
 import { getSavedDistributionForDate } from '../utils/dashboardSchedule.js';
+import {
+  SCHEDULE_CATCHUP_WINDOW_MINUTES,
+  findMatchingOffersForSchedule,
+  formatOfferMembersTagHtml,
+  renderCustomNotificationMessage,
+  shouldRunCustomNotificationSchedule,
+  summarizeMatrixTotals,
+} from '../utils/notificationSchedules.js';
 import {
   formatTelegramCutoffNudgeMessage,
   formatTelegramDailySummaryMessage,
@@ -59,6 +74,7 @@ export interface GroupSchedulerStateData {
   lastDistributionSentDate: string;
   lastDistributionMatrixHash: string;
   lastDistributionSentAt: string;
+  customScheduleStates: Record<string, CustomScheduleRunState>;
 }
 
 export interface GroupTelegramStatusEntry {
@@ -86,6 +102,7 @@ const DEFAULT_SCHEDULER_STATE = (groupId: string): GroupSchedulerStateData => ({
   lastDistributionSentDate: '',
   lastDistributionMatrixHash: '',
   lastDistributionSentAt: '',
+  customScheduleStates: {},
 });
 
 export function parseSchedulerStateDoc(
@@ -114,6 +131,7 @@ export function parseSchedulerStateDoc(
     lastDistributionSentDate: typeof raw.lastDistributionSentDate === 'string' ? raw.lastDistributionSentDate : '',
     lastDistributionMatrixHash: typeof raw.lastDistributionMatrixHash === 'string' ? raw.lastDistributionMatrixHash : '',
     lastDistributionSentAt: typeof raw.lastDistributionSentAt === 'string' ? raw.lastDistributionSentAt : '',
+    customScheduleStates: parseCustomScheduleStates(raw.customScheduleStates),
   };
 }
 
@@ -250,6 +268,7 @@ export function createTelegramScheduler({
           lastDistributionSentDate: (patch.lastDistributionSentDate ?? current.lastDistributionSentDate).slice(0, 10),
           lastDistributionMatrixHash: (patch.lastDistributionMatrixHash ?? current.lastDistributionMatrixHash).slice(0, 128),
           lastDistributionSentAt: (patch.lastDistributionSentAt ?? current.lastDistributionSentAt).slice(0, 40),
+          customScheduleStates: patch.customScheduleStates ?? current.customScheduleStates,
           updatedAt: serverTimestamp(),
         };
         tx.set(stateRef, merged);
@@ -354,6 +373,111 @@ export function createTelegramScheduler({
     }
   }
 
+  async function claimCustomScheduleInFirestore(
+    groupId: string,
+    schedule: CustomScheduleItem,
+    params: {
+      curHour: number;
+      curMinute: number;
+      dateStr: string;
+      catchUpMinutes?: number;
+      claimedSentAtLabel: string;
+    }
+  ): Promise<{ claimed: boolean; alreadyClaimed: boolean }> {
+    const cleanId = String(groupId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) {
+      return { claimed: false, alreadyClaimed: false };
+    }
+    try {
+      const stateRef = doc(db, 'groupSchedulerState', cleanId);
+      const claimed = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(stateRef);
+        const current = (
+          snap.exists()
+            ? parseSchedulerStateDoc(cleanId, snap.data() as Record<string, unknown>)
+            : DEFAULT_SCHEDULER_STATE(cleanId)
+        ) as PersistedSchedulerState;
+
+        const plan = evaluateCustomScheduleClaim({
+          currentState: current,
+          schedule,
+          curHour: params.curHour,
+          curMinute: params.curMinute,
+          dateStr: params.dateStr,
+          catchUpMinutes: params.catchUpMinutes ?? SCHEDULE_CATCHUP_WINDOW_MINUTES,
+          claimedSentAtLabel: params.claimedSentAtLabel,
+        });
+
+        if (!plan.shouldClaim) return false;
+        tx.set(stateRef, {
+          ...plan.nextState,
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      });
+      if (claimed) invalidateTelegramStatusCache();
+      return { claimed, alreadyClaimed: !claimed };
+    } catch (err) {
+      console.warn(`[Telegram Scheduler] Không giữ được khóa gửi lịch tùy chỉnh ${schedule.id} (${cleanId}):`, err);
+      return { claimed: false, alreadyClaimed: false };
+    }
+  }
+
+  async function releaseCustomScheduleClaimInFirestore(
+    groupId: string,
+    scheduleId: string,
+    dateStr: string,
+    targetHHMM: string,
+    claimedSentAtLabel: string
+  ): Promise<void> {
+    const cleanId = String(groupId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return;
+    try {
+      const stateRef = doc(db, 'groupSchedulerState', cleanId);
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(stateRef);
+        if (!snap.exists()) return;
+        const current = parseSchedulerStateDoc(
+          cleanId,
+          snap.data() as Record<string, unknown>
+        ) as PersistedSchedulerState;
+        const plan = buildReleaseCustomScheduleClaimState(
+          current,
+          scheduleId,
+          dateStr,
+          targetHHMM,
+          claimedSentAtLabel
+        );
+        if (!plan.shouldRelease) return;
+        tx.set(stateRef, {
+          ...plan.nextState,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      invalidateTelegramStatusCache();
+    } catch (err) {
+      console.warn(`[Telegram Scheduler] Không hoàn trả được khóa gửi lịch tùy chỉnh ${scheduleId} (${cleanId}):`, err);
+    }
+  }
+
+  async function loadEffectiveGroupDayContext(group: SharedGroupDoc, dateStr: string) {
+    const savedRecord = await fetchGroupSavedDistributionForDate(group.id, dateStr);
+    const eff = getEffectiveRecordForDate(group, savedRecord ?? null);
+    let completionsForDate: Record<string, any> = (group.completions || {})[dateStr] || {};
+    try {
+      const dsSnap = await getDoc(doc(db, 'groups', group.id, 'dailyStates', dateStr));
+      if (dsSnap.exists()) {
+        const dsCompletions = (dsSnap.data() as Record<string, any>)?.completions;
+        if (dsCompletions && typeof dsCompletions === 'object' && !Array.isArray(dsCompletions)) {
+          completionsForDate = dsCompletions as Record<string, any>;
+        }
+      }
+    } catch {
+      // fallback to parent group completions
+    }
+    return { ...eff, completionsForDate };
+  }
+
   async function getCachedGroupStatuses(): Promise<Record<string, GroupTelegramStatusEntry>> {
     const nowMs = Date.now();
     if (telegramStatusCache && nowMs - telegramStatusCache.fetchedAtMs < TELEGRAM_STATUS_CACHE_TTL_MS) {
@@ -424,6 +548,195 @@ export function createTelegramScheduler({
         }
 
         checkedGroups += 1;
+
+        const hasCustomScheduleArray = Array.isArray(settings.notificationSchedules);
+        if (hasCustomScheduleArray) {
+          const dueCustom = findDueCustomSchedulesForGroup({
+            groupId,
+            settings,
+            curHour: hour,
+            curMinute: minute,
+            dateStr,
+            catchUpMinutes: SCHEDULE_CATCHUP_WINDOW_MINUTES,
+            memorySentMap: schedulerMemorySentMap,
+          });
+          if (dueCustom.length === 0) {
+            continue;
+          }
+
+          const [schedState, botCfg] = await Promise.all([
+            getGroupSchedulerState(groupId),
+            resolveGroupTelegramConfig(groupId, groupName),
+          ]);
+          if (!botCfg.token) {
+            continue;
+          }
+
+          const sentTimeLabel = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} VN`;
+          let cachedDayCtx: Awaited<ReturnType<typeof loadEffectiveGroupDayContext>> | null = null;
+          const getDayCtx = async () => {
+            if (!cachedDayCtx) {
+              cachedDayCtx = await loadEffectiveGroupDayContext(groupData, dateStr);
+            }
+            return cachedDayCtx;
+          };
+
+          for (const schedule of dueCustom) {
+            const prev = schedState.customScheduleStates?.[schedule.id];
+            const shouldSend = shouldRunCustomNotificationSchedule(schedule, {
+              dateStr,
+              curHour: hour,
+              curMinute: minute,
+              lastSentDate: prev?.lastSentDate || '',
+              lastSentTargetTime: prev?.lastSentTargetTime || '',
+              catchUpMinutes: SCHEDULE_CATCHUP_WINDOW_MINUTES,
+            });
+            if (!shouldSend) {
+              markCustomScheduleCompletedInMemory(
+                schedulerMemorySentMap,
+                groupId,
+                schedule.id,
+                dateStr,
+                schedule.time
+              );
+              continue;
+            }
+
+            const cooldownKey = `custom:${groupId}:${schedule.id}:${dateStr}:${schedule.time}`;
+            if (Date.now() < (schedulerFailureCooldown.get(cooldownKey) || 0)) {
+              continue;
+            }
+
+            let messageText = '';
+            let skippedAllDone = false;
+            const dayCtx = await getDayCtx();
+            const offerMatchResult = findMatchingOffersForSchedule(
+              dayCtx.campaigns,
+              dayCtx.members,
+              dayCtx.matrix,
+              dayCtx.completionsForDate,
+              schedule.offerMatch
+            );
+
+            if (offerMatchResult.hasFilter) {
+              if (!dayCtx.hasSavedRecord || !dayCtx.matrix || !offerMatchResult.hasMatch) {
+                // Offer is not present on today's saved cap table -> skip quietly without claiming
+                // so it can still fire if the leader adds the offer within the catch-up window.
+                continue;
+              }
+            }
+
+            if (schedule.kind === 'cutoff_nudge') {
+              if (!dayCtx.hasSavedRecord || !dayCtx.matrix) {
+                continue;
+              }
+              messageText = formatTelegramCutoffNudgeMessage({
+                groupId,
+                groupName,
+                dateStr,
+                members: dayCtx.members,
+                campaigns: offerMatchResult.hasFilter
+                  ? offerMatchResult.matchedOffers
+                  : dayCtx.campaigns,
+                matrix: dayCtx.matrix,
+                completionsForDate: dayCtx.completionsForDate,
+                appLink: buildDashboardShareLink(groupBaseUrl, groupId, dateStr),
+              });
+              if (!messageText) skippedAllDone = true;
+            } else if (schedule.kind === 'daily_summary') {
+              if (!dayCtx.hasSavedRecord || !dayCtx.matrix) {
+                continue;
+              }
+              messageText = formatTelegramDailySummaryMessage({
+                groupName,
+                dateStr,
+                members: dayCtx.members,
+                campaigns: dayCtx.campaigns,
+                matrix: dayCtx.matrix,
+                completionsForDate: dayCtx.completionsForDate,
+              });
+            } else {
+              if (
+                offerMatchResult.hasFilter &&
+                schedule.message.includes('{members}') &&
+                offerMatchResult.unfinishedMembers.length === 0
+              ) {
+                skippedAllDone = true;
+              } else {
+                const totals = summarizeMatrixTotals(dayCtx.campaigns, dayCtx.members, dayCtx.matrix);
+                const memberEntries =
+                  offerMatchResult.unfinishedMembers.length > 0
+                    ? offerMatchResult.unfinishedMembers
+                    : offerMatchResult.assignedMembers;
+                messageText = renderCustomNotificationMessage(schedule, {
+                  groupName,
+                  dateStr,
+                  totalCap: totals.totalCap,
+                  totalPoints: totals.totalPoints,
+                  offerLabel: offerMatchResult.offerLabel,
+                  offerCap: offerMatchResult.totalCap,
+                  membersHtml: offerMatchResult.hasFilter
+                    ? formatOfferMembersTagHtml(memberEntries)
+                    : '',
+                  appLink: buildDashboardShareLink(groupBaseUrl, groupId, dateStr),
+                });
+              }
+            }
+
+            if (!messageText && !skippedAllDone) {
+              continue;
+            }
+
+            const claimedLabel = skippedAllDone ? `${sentTimeLabel} (đã xong 100%)` : sentTimeLabel;
+            const { claimed, alreadyClaimed } = await claimCustomScheduleInFirestore(
+              groupId,
+              schedule,
+              {
+                curHour: hour,
+                curMinute: minute,
+                dateStr,
+                catchUpMinutes: SCHEDULE_CATCHUP_WINDOW_MINUTES,
+                claimedSentAtLabel: claimedLabel,
+              }
+            );
+            if (alreadyClaimed || (claimed && skippedAllDone)) {
+              markCustomScheduleCompletedInMemory(
+                schedulerMemorySentMap,
+                groupId,
+                schedule.id,
+                dateStr,
+                schedule.time
+              );
+              continue;
+            }
+            if (!claimed || !messageText) continue;
+
+            const sendRes = await sendTelegramMessage(chatId, messageText, botCfg.token);
+            if (sendRes.ok) {
+              triggeredCount += 1;
+              markCustomScheduleCompletedInMemory(
+                schedulerMemorySentMap,
+                groupId,
+                schedule.id,
+                dateStr,
+                schedule.time
+              );
+              console.info(
+                `[Telegram Scheduler] Đã gửi lịch "${schedule.name}" (${schedule.id}, hẹn ${schedule.time}) cho ${groupId}.`
+              );
+            } else {
+              await releaseCustomScheduleClaimInFirestore(
+                groupId,
+                schedule.id,
+                dateStr,
+                schedule.time,
+                claimedLabel
+              );
+              schedulerFailureCooldown.set(cooldownKey, Date.now() + 5 * 60_000);
+            }
+          }
+          continue;
+        }
 
         const due = findDueScheduledJobsForGroup({
           groupId,
@@ -663,6 +976,7 @@ export function createTelegramScheduler({
 
   return {
     fetchSharedGroupDoc,
+    loadEffectiveGroupDayContext,
     getGroupSchedulerState,
     upsertGroupSchedulerState,
     getCachedGroupStatuses,

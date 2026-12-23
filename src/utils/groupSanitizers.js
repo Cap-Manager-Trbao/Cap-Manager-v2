@@ -12,6 +12,7 @@ import {
   sanitizeTelegramTemplates,
 } from './telegramMessages.js';
 import { sanitizeDailyDraftsMap } from './dailyDrafts.js';
+import { sanitizeNotificationSchedules } from './notificationSchedules.js';
 
 const VALID_SHIFT_CODES = new Set(['ca1', 'ca2', 'ca3']);
 const MAX_SHIFT_SCHEDULE_DAYS = 150;
@@ -83,6 +84,9 @@ export function sanitizeSettings(raw) {
     telegramDailySummaryTime: sanitizeTimeHHMM(merged.telegramDailySummaryTime),
     publicAppUrl: sanitizePublicAppUrl(merged.publicAppUrl) || DEFAULT_PUBLIC_APP_URL,
     telegramTemplates: sanitizeTelegramTemplates(merged.telegramTemplates),
+    ...(Array.isArray(raw?.notificationSchedules)
+      ? { notificationSchedules: sanitizeNotificationSchedules(raw.notificationSchedules) }
+      : {}),
   };
 }
 

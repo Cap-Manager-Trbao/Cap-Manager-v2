@@ -336,6 +336,16 @@ export function buildRestoredGroupState(currentGroup, backupGroupData, restoreSe
     telegramDailySummaryTime: restoreTelegramConfig
       ? backupSettings.telegramDailySummaryTime
       : currentSettings.telegramDailySummaryTime,
+    telegramTemplates: restoreTelegramConfig
+      ? backupSettings.telegramTemplates
+      : currentSettings.telegramTemplates,
+    ...(restoreTelegramConfig
+      ? Array.isArray(backupSettings.notificationSchedules)
+        ? { notificationSchedules: backupSettings.notificationSchedules }
+        : {}
+      : Array.isArray(currentSettings.notificationSchedules)
+        ? { notificationSchedules: currentSettings.notificationSchedules }
+        : {}),
   };
 
   return {

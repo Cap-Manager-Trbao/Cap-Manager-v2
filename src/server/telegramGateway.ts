@@ -45,7 +45,7 @@ const telegramHttpsAgent = new https.Agent({
   family: 4,
 });
 export const MISSING_TOKEN_ERROR =
-  'Nhóm chưa có Bot Token Telegram. Hãy dán Bot Token riêng của nhóm trong mục Cài đặt / Nhóm & Leader, hoặc cấu hình TELEGRAM_BOT_TOKEN trên máy chủ.';
+  'Nhóm chưa có Bot Token Telegram. Hãy dán Bot Token riêng của nhóm trong mục Bot & Thông báo → Kết nối Bot, hoặc cấu hình TELEGRAM_BOT_TOKEN trên máy chủ.';
 
 export function sanitizeReplyMarkup(raw: unknown): Record<string, unknown> | undefined {
   if (!raw || typeof raw !== 'object') return undefined;

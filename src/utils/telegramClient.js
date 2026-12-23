@@ -283,6 +283,31 @@ export async function sendTelegramTestMessage(groupId, chatId, botToken = '') {
   }
 }
 
+export async function sendTelegramScheduleTest(groupId, schedule) {
+  try {
+    const res = await fetchWithColdStartRetry('/api/telegram/send-schedule-test', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: buildHeaders(),
+      body: JSON.stringify({ groupId, schedule }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(res.ok && data?.ok),
+      status: res.status,
+      configured: Boolean(data?.configured),
+      error: data?.error || '',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      configured: false,
+      error: 'Không thể kết nối tới API Telegram của máy chủ.',
+    };
+  }
+}
+
 export async function sendTelegramNotification(groupId, message, replyMarkup = null, meta = {}) {
   try {
     const payload = {

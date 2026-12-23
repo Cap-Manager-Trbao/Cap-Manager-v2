@@ -18,6 +18,7 @@ import {
   Moon,
   Clock,
   MoreHorizontal,
+  Bell,
 } from 'lucide-react';
 import { formatVietnamRealtimeClock } from '../utils/storage.js';
 import { useMediaQuery } from '../hooks/useViewport.ts';
@@ -83,6 +84,7 @@ const LEADER_MENU_ITEMS = [
   { key: 'members', label: 'Thành viên & Ca làm', icon: Users },
   { key: 'groups', label: 'Nhóm & Leader', icon: FolderKanban },
   { key: 'history', label: 'Lịch sử', icon: History },
+  { key: 'notifications', label: 'Bot & Thông báo', icon: Bell },
   { key: 'settings', label: 'Cài đặt', icon: Settings },
 ];
 
@@ -418,7 +420,7 @@ function LayoutShell({
           onClick={() => setMobileMenuOpen(true)}
           aria-label={canEditActiveGroup ? 'Mở thêm chức năng' : 'Mở menu nhóm và tài khoản'}
           className={`h-[54px] flex flex-col items-center justify-center gap-0.5 px-1 transition-colors cursor-pointer ${
-            (canEditActiveGroup && ['groups', 'history', 'settings'].includes(activeTab)) ||
+            (canEditActiveGroup && ['groups', 'history', 'notifications', 'settings'].includes(activeTab)) ||
             (!canEditActiveGroup && activeTab === 'history')
               ? 'text-[#2563EB] dark:text-blue-400 font-semibold'
               : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 font-medium'

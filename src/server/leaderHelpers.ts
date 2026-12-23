@@ -265,9 +265,11 @@ export function detectGroupTelegramSettingsDiff(
 
   const prevTemplates = JSON.stringify(prevSettings.telegramTemplates || {});
   const nextTemplates = JSON.stringify(nextSettings.telegramTemplates || {});
+  const prevSchedules = JSON.stringify(prevSettings.notificationSchedules ?? null);
+  const nextSchedules = JSON.stringify(nextSettings.notificationSchedules ?? null);
   return {
     telegramChatOrNameChanged: false,
-    telegramSettingsChanged: prevTemplates !== nextTemplates,
+    telegramSettingsChanged: prevTemplates !== nextTemplates || prevSchedules !== nextSchedules,
   };
 }
 

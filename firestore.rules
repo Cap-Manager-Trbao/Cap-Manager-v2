@@ -31,6 +31,22 @@ service cloud.firestore {
         && (!('testMessage' in t) || (t.testMessage is string && t.testMessage.size() <= 3200));
     }
 
+    function isValidNotificationSchedule(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'name', 'enabled', 'frequency', 'time', 'kind'])
+        && item.keys().hasOnly(['id', 'name', 'enabled', 'frequency', 'weekdays', 'date', 'time', 'kind', 'message', 'offerMatch'])
+        && item.id is string && item.id.size() >= 1 && item.id.size() <= 64
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 80
+        && item.enabled is bool
+        && item.frequency in ['daily', 'weekdays', 'once']
+        && (!('weekdays' in item) || (item.weekdays is list && item.weekdays.size() <= 7))
+        && (!('date' in item) || isValidDateOrEmpty(item.date))
+        && isValidTimeOrEmpty(item.time)
+        && item.kind in ['custom', 'cutoff_nudge', 'daily_summary']
+        && (!('message' in item) || (item.message is string && item.message.size() <= 1000))
+        && (!('offerMatch' in item) || (item.offerMatch is string && item.offerMatch.size() <= 120));
+    }
+
     function isValidGroupSettings(s) {
       return s is map
         && s.keys().hasAll([
@@ -60,7 +76,8 @@ service cloud.firestore {
           'telegramDailySummaryTime',
           'publicAppUrl',
           'aiButlerEnabled',
-          'telegramTemplates'
+          'telegramTemplates',
+          'notificationSchedules'
         ])
         && s.leaderPriority in ['normal', 'low', 'medium', 'high']
         && s.newMemberMode in ['less', 'normal']
@@ -79,7 +96,12 @@ service cloud.firestore {
         && (!('telegramDailySummaryTime' in s) || (s.telegramDailySummaryTime is string && s.telegramDailySummaryTime.size() <= 5))
         && (!('publicAppUrl' in s) || (s.publicAppUrl is string && s.publicAppUrl.size() <= 300))
         && (!('aiButlerEnabled' in s) || s.aiButlerEnabled is bool)
-        && (!('telegramTemplates' in s) || isValidTelegramTemplates(s.telegramTemplates));
+        && (!('telegramTemplates' in s) || isValidTelegramTemplates(s.telegramTemplates))
+        && (!('notificationSchedules' in s) || (
+          s.notificationSchedules is list
+          && s.notificationSchedules.size() <= 15
+          && (s.notificationSchedules.size() == 0 || isValidNotificationSchedule(s.notificationSchedules[0]))
+        ));
     }
 
     function isValidMemberEntry(m) {
@@ -232,6 +254,7 @@ service cloud.firestore {
           'lastDistributionSentDate',
           'lastDistributionMatrixHash',
           'lastDistributionSentAt',
+          'customScheduleStates',
           'updatedAt'
         ])
         && data.groupId is string && data.groupId == groupId && isValidId(data.groupId)
@@ -248,6 +271,7 @@ service cloud.firestore {
         && (!('lastDistributionSentDate' in data) || isValidDateOrEmpty(data.lastDistributionSentDate))
         && (!('lastDistributionMatrixHash' in data) || (data.lastDistributionMatrixHash is string && data.lastDistributionMatrixHash.size() <= 128))
         && (!('lastDistributionSentAt' in data) || (data.lastDistributionSentAt is string && data.lastDistributionSentAt.size() <= 40))
+        && (!('customScheduleStates' in data) || (data.customScheduleStates is map && data.customScheduleStates.size() <= 30))
         && data.updatedAt is timestamp;
     }
 
@@ -494,6 +518,7 @@ service cloud.firestore {
           'lastDistributionSentDate',
           'lastDistributionMatrixHash',
           'lastDistributionSentAt',
+          'customScheduleStates',
           'updatedAt'
         ])
         && exists(/databases/$(database)/documents/groups/$(groupId));

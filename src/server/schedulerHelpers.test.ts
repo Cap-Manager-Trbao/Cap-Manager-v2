@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildReleaseCustomScheduleClaimState,
   buildReleaseSchedulerClaimState,
   buildScheduledJobKey,
+  evaluateCustomScheduleClaim,
   evaluateSchedulerClaim,
+  findDueCustomSchedulesForGroup,
   findDueScheduledJobsForGroup,
+  markCustomScheduleCompletedInMemory,
   markScheduledJobCompletedInMemory,
   pruneSchedulerMemoryForDate,
+  type CustomScheduleItem,
   type PersistedSchedulerState,
   type SchedulerMemoryRecord,
 } from './schedulerHelpers.ts';
@@ -220,4 +225,90 @@ test('60-minute catch-up triggers missed schedule after server sleep without dou
   });
   assert.equal(tooLate.runCutoffNudge, false);
 });
+
+test('custom schedule helpers dedup per schedule ID, support 10-min catch-up, and prune stale dates', () => {
+  const memory = new Map<string, SchedulerMemoryRecord>();
+  const s1: CustomScheduleItem = {
+    id: 'morning-ping',
+    name: 'Nhắc sáng',
+    enabled: true,
+    frequency: 'daily',
+    weekdays: [],
+    date: '',
+    time: '09:00',
+    kind: 'custom',
+    message: 'Chào {group}',
+  };
+  const s2: CustomScheduleItem = {
+    id: 'evening-summary',
+    name: 'Tổng kết tối',
+    enabled: true,
+    frequency: 'daily',
+    weekdays: [],
+    date: '',
+    time: '09:05',
+    kind: 'daily_summary',
+    message: '',
+  };
+
+  const due = findDueCustomSchedulesForGroup({
+    groupId: 'group-1',
+    settings: { notificationSchedules: [s1, s2] },
+    curHour: 9,
+    curMinute: 6,
+    dateStr: '2026-12-22',
+    catchUpMinutes: 10,
+    memorySentMap: memory,
+  });
+  assert.deepEqual(due.map((s) => s.id), ['morning-ping', 'evening-summary']);
+
+  markCustomScheduleCompletedInMemory(memory, 'group-1', 'morning-ping', '2026-12-22', '09:00');
+
+  const afterFirstSent = findDueCustomSchedulesForGroup({
+    groupId: 'group-1',
+    settings: { notificationSchedules: [s1, s2] },
+    curHour: 9,
+    curMinute: 7,
+    dateStr: '2026-12-22',
+    catchUpMinutes: 10,
+    memorySentMap: memory,
+  });
+  assert.deepEqual(afterFirstSent.map((s) => s.id), ['evening-summary']);
+
+  const claimed = evaluateCustomScheduleClaim({
+    currentState: createEmptyPersistedState('group-1'),
+    schedule: s1,
+    curHour: 9,
+    curMinute: 6,
+    dateStr: '2026-12-22',
+    catchUpMinutes: 10,
+    claimedSentAtLabel: '09:06 VN',
+  });
+  assert.equal(claimed.shouldClaim, true);
+
+  const dupClaim = evaluateCustomScheduleClaim({
+    currentState: claimed.nextState,
+    schedule: s1,
+    curHour: 9,
+    curMinute: 7,
+    dateStr: '2026-12-22',
+    catchUpMinutes: 10,
+    claimedSentAtLabel: '09:07 VN',
+  });
+  assert.equal(dupClaim.shouldClaim, false);
+
+  const released = buildReleaseCustomScheduleClaimState(
+    claimed.nextState,
+    'morning-ping',
+    '2026-12-22',
+    '09:00',
+    '09:06 VN'
+  );
+  assert.equal(released.shouldRelease, true);
+  assert.equal(released.nextState.customScheduleStates?.['morning-ping'], undefined);
+
+  pruneSchedulerMemoryForDate(memory, '2026-12-23');
+  assert.equal(memory.has('group-1'), false);
+});
+
 

@@ -73,6 +73,17 @@ import {
   resolveAppBaseUrl,
 } from './src/utils/telegramMessages.js';
 import {
+  findMatchingOffersForSchedule,
+  formatOfferMembersTagHtml,
+  renderCustomNotificationMessage,
+  sanitizeNotificationSchedule,
+  summarizeMatrixTotals,
+} from './src/utils/notificationSchedules.js';
+import {
+  formatTelegramCutoffNudgeMessage,
+  formatTelegramDailySummaryMessage,
+} from './src/utils/telegramCommands.js';
+import {
   fetchPublicGoogleSpreadsheet,
   isValidGoogleSheetGid,
   isValidGoogleSpreadsheetId,
@@ -170,6 +181,7 @@ const {
 
 const {
   fetchSharedGroupDoc,
+  loadEffectiveGroupDayContext,
   getGroupSchedulerState,
   upsertGroupSchedulerState,
   getCachedGroupStatuses,
@@ -950,6 +962,171 @@ async function startServer(): Promise<void> {
     });
 
     const result = await sendTelegramMessage(chatId, testText, botCfg.token);
+    res.status(result.ok || !result.configured ? 200 : 400).json(result);
+  });
+
+  app.post('/api/telegram/send-schedule-test', async (req: Request, res: Response) => {
+    const session = await getAuthenticatedSession(req);
+    const groupId = String(req.body?.groupId || '').trim();
+
+    if (!session) {
+      res.status(401).json({
+        ok: false,
+        configured: Boolean(getGlobalTelegramBotToken()),
+        error: 'Phiên xác thực Telegram chưa kích hoạt hoặc đã hết hạn. Vui lòng đăng nhập lại Leader.',
+      });
+      return;
+    }
+
+    if (!groupId || session.groupId !== groupId) {
+      res.status(403).json({
+        ok: false,
+        configured: Boolean(getGlobalTelegramBotToken()),
+        error: 'Bạn cần đăng nhập quyền Leader đúng của nhóm này để gửi thử thông báo.',
+      });
+      return;
+    }
+
+    if (!checkRateLimit(`tg-sched-test:${groupId}`, 10, 60_000)) {
+      res.status(429).json({
+        ok: false,
+        configured: Boolean(getGlobalTelegramBotToken()),
+        error: 'Gửi thử quá nhanh. Vui lòng đợi vài giây.',
+      });
+      return;
+    }
+
+    const schedule = sanitizeNotificationSchedule(req.body?.schedule, 1);
+    if (!schedule) {
+      res.status(400).json({
+        ok: false,
+        configured: false,
+        error: 'Cấu hình lịch thông báo không hợp lệ.',
+      });
+      return;
+    }
+
+    const groupDoc = await fetchSharedGroupDoc(groupId);
+    if (!groupDoc) {
+      res.status(404).json({ ok: false, configured: false, error: 'Không tìm thấy nhóm.' });
+      return;
+    }
+
+    const groupSettings = (groupDoc.settings || {}) as Record<string, unknown>;
+    const chatId = String(groupSettings.telegramChatId || '').trim();
+    if (!isValidTelegramChatId(chatId)) {
+      res.status(400).json({
+        ok: false,
+        configured: false,
+        error: 'Nhóm chưa cấu hình Telegram Group Chat ID hợp lệ trong mục Bot & Thông báo → Kết nối Bot.',
+      });
+      return;
+    }
+
+    const groupName = String(groupDoc.name || groupId);
+    const botCfg = await resolveGroupTelegramConfig(groupId, groupName);
+    if (!botCfg.token) {
+      res.status(200).json({
+        ok: false,
+        configured: false,
+        error: MISSING_TOKEN_ERROR,
+      });
+      return;
+    }
+
+    const { dateStr } = getVietnamDateTimeParts(new Date());
+    const appLink = buildDashboardShareLink(getAppBaseUrl(req, groupSettings), groupId, dateStr);
+    const dayCtx = await loadEffectiveGroupDayContext(groupDoc, dateStr);
+    const offerMatchResult = findMatchingOffersForSchedule(
+      dayCtx.campaigns,
+      dayCtx.members,
+      dayCtx.matrix,
+      dayCtx.completionsForDate,
+      schedule.offerMatch
+    );
+    const safeGroupName = groupName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const safeScheduleName = String(schedule.name || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    const safeOfferQuery = String(schedule.offerMatch || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    let messageText = '';
+
+    if (schedule.kind === 'cutoff_nudge') {
+      if (!dayCtx.hasSavedRecord || !dayCtx.matrix) {
+        messageText = `⏰ <b>[GỬI THỬ] ${safeScheduleName}</b>\nNhóm <b>${safeGroupName}</b> hôm nay chưa có bảng chia cap đã lưu. Khi có bảng cap${safeOfferQuery ? ` và xuất hiện offer <b>${safeOfferQuery}</b>` : ''}, bot sẽ tự liệt kê các thành viên chưa tích hoàn thành.`;
+      } else if (offerMatchResult.hasFilter && !offerMatchResult.hasMatch) {
+        messageText = `⏰ <b>[GỬI THỬ] ${safeScheduleName}</b>\nHôm nay nhóm <b>${safeGroupName}</b> chưa có offer khớp <b>${safeOfferQuery}</b> (với cap &gt; 0), nên lịch thật sẽ tự động bỏ qua.\nKhi ngày nào có offer này, bot sẽ tự nhắc đúng người được chia cap.`;
+      } else {
+        messageText =
+          formatTelegramCutoffNudgeMessage({
+            groupId,
+            groupName,
+            dateStr,
+            members: dayCtx.members,
+            campaigns: offerMatchResult.hasFilter ? offerMatchResult.matchedOffers : dayCtx.campaigns,
+            matrix: dayCtx.matrix,
+            completionsForDate: dayCtx.completionsForDate,
+            appLink,
+          }) ||
+          `✅ <b>[GỬI THỬ]</b> Tất cả thành viên nhóm <b>${safeGroupName}</b> đã hoàn thành 100% cap${offerMatchResult.hasFilter ? ` cho offer <b>${offerMatchResult.offerLabel.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</b>` : ' hôm nay'}!`;
+      }
+    } else if (schedule.kind === 'daily_summary') {
+      if (!dayCtx.hasSavedRecord || !dayCtx.matrix) {
+        messageText = `📊 <b>[GỬI THỬ] ${safeScheduleName}</b>\nNhóm <b>${safeGroupName}</b> hôm nay chưa có bảng chia cap đã lưu. Khi có bảng cap, bot sẽ tự gửi báo cáo tiến độ & lịch ca ngày mai.`;
+      } else {
+        messageText = formatTelegramDailySummaryMessage({
+          groupName,
+          dateStr,
+          members: dayCtx.members,
+          campaigns: dayCtx.campaigns,
+          matrix: dayCtx.matrix,
+          completionsForDate: dayCtx.completionsForDate,
+        });
+      }
+    } else {
+      if (!String(schedule.message || '').trim()) {
+        res.status(400).json({
+          ok: false,
+          configured: true,
+          error: 'Vui lòng nhập nội dung tin nhắn trước khi gửi thử.',
+        });
+        return;
+      }
+      const totals = summarizeMatrixTotals(dayCtx.campaigns, dayCtx.members, dayCtx.matrix);
+      const memberEntries =
+        offerMatchResult.unfinishedMembers.length > 0
+          ? offerMatchResult.unfinishedMembers
+          : offerMatchResult.assignedMembers;
+      messageText = renderCustomNotificationMessage(schedule, {
+        groupName,
+        dateStr,
+        totalCap: totals.totalCap,
+        totalPoints: totals.totalPoints,
+        offerLabel: offerMatchResult.offerLabel,
+        offerCap: offerMatchResult.totalCap,
+        membersHtml: offerMatchResult.hasFilter
+          ? offerMatchResult.hasMatch
+            ? formatOfferMembersTagHtml(memberEntries)
+            : '<i>(mọi người được chia offer này)</i>'
+          : '',
+        appLink,
+      });
+    }
+
+    if (!messageText) {
+      res.status(400).json({
+        ok: false,
+        configured: true,
+        error: 'Chưa có nội dung để gửi thử.',
+      });
+      return;
+    }
+
+    const result = await sendTelegramMessage(chatId, messageText, botCfg.token);
     res.status(result.ok || !result.configured ? 200 : 400).json(result);
   });
 

@@ -299,3 +299,37 @@ test('buildRestoredGroupState supports selective section toggles and individual 
   assert.equal(partialMembersOnly.completions['2026-12-12']['cur-c']['cur-m'], true);
   assert.equal(partialMembersOnly.settings.capBalanceLevel, 'high');
 });
+
+test('buildRestoredGroupState preserves telegramTemplates when restoreTelegramConfig is false', () => {
+  const currentGroup = {
+    id: 'group-2',
+    members: [],
+    campaigns: [],
+    matrix: {},
+    settings: {
+      capBalanceLevel: 'high',
+      telegramChatId: '-100222',
+      telegramTemplates: { capPublish: 'Mẫu của Nhóm 2' },
+    },
+  };
+  const backupData = {
+    id: 'group-2',
+    members: [],
+    campaigns: [],
+    matrix: {},
+    settings: {
+      capBalanceLevel: 'medium',
+      telegramChatId: '-100999',
+      telegramTemplates: { capPublish: 'Mẫu backup khác' },
+    },
+  };
+
+  const restored = buildRestoredGroupState(currentGroup, backupData, {
+    restoreSettings: true,
+    restoreTelegramConfig: false,
+  });
+  assert.equal(restored.settings.capBalanceLevel, 'medium');
+  assert.equal(restored.settings.telegramChatId, '-100222');
+  assert.equal(restored.settings.telegramTemplates.capPublish, 'Mẫu của Nhóm 2');
+});
+
