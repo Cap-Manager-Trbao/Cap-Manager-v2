@@ -1726,6 +1726,18 @@ async function startServer(): Promise<void> {
         });
         return;
       }
+      if (isFirestorePermissionDeniedError(err)) {
+        const dbTarget = dbConfig?.projectId
+          ? `project ${dbConfig.projectId}${dbConfig.firestoreDatabaseId ? ` (${dbConfig.firestoreDatabaseId})` : ''}`
+          : 'Firestore';
+        console.error(`[API /api/leader/groups PATCH] Permission denied on ${dbTarget}:`, err);
+        res.status(403).json({
+          ok: false,
+          code: 'FIRESTORE_PERMISSION_DENIED',
+          error: `Firestore từ chối lưu thay đổi do firestore.rules chưa được cập nhật trên ${dbTarget}. Vui lòng dán nội dung file firestore.rules mới vào Firebase Console → Firestore → Rules và bấm Publish.`,
+        });
+        return;
+      }
       console.error('[API /api/leader/groups PATCH] Error:', err);
       res.status(500).json({ ok: false, error: 'Không thể đồng bộ thay đổi lên máy chủ.' });
     }

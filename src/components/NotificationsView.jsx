@@ -27,10 +27,10 @@ import {
   OFFER_MESSAGE_VARIABLES,
   SCHEDULE_MESSAGE_VARIABLES,
   WEEKDAY_OPTIONS,
+  buildOfferScheduleSelectOptions,
   createDefaultScheduleDraft,
   findMatchingOffersForSchedule,
   formatOfferMembersTagHtml,
-  formatOfferShortLabel,
   formatScheduleFrequencyLabel,
   formatScheduleKindLabel,
   getEffectiveNotificationSchedules,
@@ -44,7 +44,6 @@ import {
 import { formatIsoToDdMmYyyy, getTodayDateString } from '../utils/storage.js';
 import {
   TELEGRAM_TEMPLATE_KEYS,
-  extractOfferNameCode,
   getDefaultBotLabel,
   isValidTelegramChatId,
   normalizeTimeHHMM,
@@ -73,7 +72,8 @@ function decodeHtmlEntities(str) {
 }
 
 function renderInlineTelegramLine(line, lineKey) {
-  const tokenRegex = /(<b>[\s\S]*?<\/b>|<code>[\s\S]*?<\/code>|<a\s+href="[^"]*">[\s\S]*?<\/a>)/g;
+  const tokenRegex =
+    /(<b>[\s\S]*?<\/b>|<i>[\s\S]*?<\/i>|<code>[\s\S]*?<\/code>|<a\s+href="[^"]*">[\s\S]*?<\/a>)/g;
   const parts = String(line || '').split(tokenRegex);
   return parts.map((part, idx) => {
     const key = `${lineKey}-${idx}`;
@@ -82,6 +82,13 @@ function renderInlineTelegramLine(line, lineKey) {
         <strong key={key} className="font-semibold text-white">
           {decodeHtmlEntities(part.slice(3, -4))}
         </strong>
+      );
+    }
+    if (part.startsWith('<i>') && part.endsWith('</i>')) {
+      return (
+        <em key={key} className="italic text-slate-300">
+          {decodeHtmlEntities(part.slice(3, -4))}
+        </em>
       );
     }
     if (part.startsWith('<code>') && part.endsWith('</code>')) {
@@ -145,6 +152,7 @@ export default function NotificationsView({
   activeGroup,
   canEdit,
   settings,
+  history = [],
   telegramStatus = {},
   telegramSessionActive = false,
   onUpdateSettings,
@@ -262,41 +270,17 @@ export default function NotificationsView({
 
   const draftTimeParts = splitTimeHHMM(draft.time);
 
-  const offerSelectOptions = useMemo(() => {
-    const list = [];
-    const seen = new Set();
-    const campaigns = Array.isArray(activeGroup?.campaigns) ? activeGroup.campaigns : [];
-    for (const camp of campaigns) {
-      if (!camp || !camp.id || camp.hidden) continue;
-      const value = sanitizeOfferMatch(camp.code || extractOfferNameCode(camp) || camp.id);
-      if (!value || seen.has(value)) continue;
-      seen.add(value);
-      list.push({
-        value,
-        label: formatOfferShortLabel(camp),
-      });
-    }
-    const curVal = sanitizeOfferMatch(draft.offerMatch);
-    if (curVal && !seen.has(curVal)) {
-      seen.add(curVal);
-      list.unshift({
-        value: curVal,
-        label: `Từ khóa offer: "${curVal}"`,
-      });
-    }
-    const typed = sanitizeOfferMatch(offerSearchText);
-    if (typed && !seen.has(typed)) {
-      const typedNorm = normalizeOfferSearchText(typed);
-      const exactMatch = list.some((opt) => normalizeOfferSearchText(opt.value) === typedNorm);
-      if (!exactMatch) {
-        list.unshift({
-          value: typed,
-          label: `Dùng từ khóa: "${typed}"`,
-        });
-      }
-    }
-    return list;
-  }, [activeGroup?.campaigns, draft.offerMatch, offerSearchText]);
+  const offerSelectOptions = useMemo(
+    () =>
+      buildOfferScheduleSelectOptions({
+        campaigns: activeGroup?.campaigns,
+        dailyDrafts: activeGroup?.dailyDrafts,
+        history,
+        currentValue: draft.offerMatch,
+        searchText: offerSearchText,
+      }),
+    [activeGroup?.campaigns, activeGroup?.dailyDrafts, draft.offerMatch, history, offerSearchText]
+  );
 
   const draftOfferPreview = useMemo(
     () =>
@@ -1387,6 +1371,7 @@ export default function NotificationsView({
                 size="middle"
                 showSearch
                 allowClear
+                listHeight={320}
                 filterOption={(input, option) =>
                   normalizeOfferSearchText(option?.label || '').includes(normalizeOfferSearchText(input)) ||
                   normalizeOfferSearchText(option?.value || '').includes(normalizeOfferSearchText(input))

@@ -5,6 +5,7 @@ import {
   LEGACY_SUMMARY_SCHEDULE_ID,
   MAX_NOTIFICATION_SCHEDULES,
   buildLegacyMigratedSchedules,
+  buildOfferScheduleSelectOptions,
   findMatchingOffersForSchedule,
   formatOfferMembersTagHtml,
   formatScheduleFrequencyLabel,
@@ -337,5 +338,44 @@ test('findMatchingOffersForSchedule matches short numeric tokens strictly on bou
     exact.matchedOffers.map((c) => c.id),
     ['c1']
   );
+});
+
+test('buildOfferScheduleSelectOptions includes visible, hidden, dailyDrafts, and history offers deduplicated', () => {
+  const options = buildOfferScheduleSelectOptions({
+    campaigns: [
+      { id: 'c1', code: '1481', name: 'Offer Visible', hidden: false },
+      { id: 'c2', code: '1781', name: 'Found Money Guide', hidden: true },
+    ],
+    dailyDrafts: {
+      '2026-12-20': {
+        campaigns: [
+          { id: 'c1', code: '1481', name: 'Offer Visible Duplicate', hidden: false },
+          { id: 'c3', code: '1999', name: 'Draft Only Offer', hidden: true },
+        ],
+      },
+    },
+    history: [
+      {
+        date: '2026-12-10',
+        campaigns: [
+          { id: 'c4', code: '2001', name: 'History Only Offer', hidden: false },
+          { id: 'c2', code: '1781', name: 'Found Money Guide Old', hidden: false },
+        ],
+      },
+    ],
+    currentValue: 'CUSTOM99',
+    searchText: 'newcode',
+  });
+
+  assert.deepEqual(
+    options.map((o) => o.value),
+    ['newcode', 'CUSTOM99', '1481', '1781', '1999', '2001']
+  );
+  assert.equal(options[0].label, 'Dùng từ khóa: "newcode"');
+  assert.equal(options[1].label, 'Từ khóa offer: "CUSTOM99"');
+  assert.equal(options[2].label, '1481 · Offer Visible');
+  assert.equal(options[3].label, '1781 · Found Money Guide (đang ẩn)');
+  assert.equal(options[4].label, '1999 · Draft Only Offer (cũ)');
+  assert.equal(options[5].label, '2001 · History Only Offer (lịch sử)');
 });
 

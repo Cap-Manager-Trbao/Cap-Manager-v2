@@ -3755,6 +3755,7 @@ export default function App() {
         '',
         {
           preserveLatestMembers: true,
+          preserveLatestWorkspace: true,
           auditAction: 'settings_update',
           auditSummary: 'Cập nhật cấu hình nhóm',
         }
@@ -4169,6 +4170,7 @@ export default function App() {
           {safeTab === 'notifications' && canEditActiveGroup && (
             <NotificationsView
               activeGroup={activeGroup}
+              history={history}
               canEdit={canEditActiveGroup}
               settings={settings}
               telegramStatus={settingsTelegramStatus}

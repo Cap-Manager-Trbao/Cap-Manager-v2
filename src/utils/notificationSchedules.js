@@ -394,6 +394,108 @@ export function formatOfferShortLabel(camp) {
 }
 
 /**
+ * Build the complete deduplicated option list for the offer reminder selector.
+ * Includes visible offers first, then hidden offers, then any older offers from dailyDrafts/history.
+ * @param {{
+ *   campaigns?: any[],
+ *   dailyDrafts?: Record<string, any> | null,
+ *   history?: any[],
+ *   currentValue?: string,
+ *   searchText?: string,
+ * }} [params]
+ * @returns {Array<{ value: string, label: string }>}
+ */
+export function buildOfferScheduleSelectOptions({
+  campaigns = [],
+  dailyDrafts = null,
+  history = [],
+  currentValue = '',
+  searchText = '',
+} = {}) {
+  /** @type {Array<{ value: string, label: string }>} */
+  const visibleList = [];
+  /** @type {Array<{ value: string, label: string }>} */
+  const hiddenList = [];
+  /** @type {Array<{ value: string, label: string }>} */
+  const archivedList = [];
+  const seen = new Set();
+
+  const pushOffer = (camp, bucket, suffix = '') => {
+    if (!camp || typeof camp !== 'object') return;
+    const value = sanitizeOfferMatch(camp.code || extractOfferNameCode(camp) || camp.id);
+    const normKey = normalizeOfferSearchText(value);
+    if (!value || !normKey || seen.has(normKey)) return;
+    seen.add(normKey);
+    const baseLabel = formatOfferShortLabel(camp);
+    bucket.push({
+      value,
+      label: suffix ? `${baseLabel} ${suffix}` : baseLabel,
+    });
+  };
+
+  const currentCampaigns = Array.isArray(campaigns) ? campaigns : [];
+  for (const camp of currentCampaigns) {
+    if (!camp || !camp.id || camp.hidden) continue;
+    pushOffer(camp, visibleList);
+  }
+  for (const camp of currentCampaigns) {
+    if (!camp || !camp.id || !camp.hidden) continue;
+    pushOffer(camp, hiddenList, '(đang ẩn)');
+  }
+
+  if (dailyDrafts && typeof dailyDrafts === 'object') {
+    const draftDates = Object.keys(dailyDrafts).sort((a, b) => b.localeCompare(a));
+    for (const dateStr of draftDates) {
+      const entry = dailyDrafts[dateStr];
+      const draftCamps = Array.isArray(entry?.campaigns) ? entry.campaigns : [];
+      for (const camp of draftCamps) {
+        pushOffer(camp, archivedList, '(cũ)');
+      }
+    }
+  }
+
+  if (Array.isArray(history)) {
+    const sortedHistory = [...history].sort((a, b) =>
+      String(b?.date || b?.savedAt || '').localeCompare(String(a?.date || a?.savedAt || ''))
+    );
+    for (const rec of sortedHistory) {
+      const recCamps = Array.isArray(rec?.campaigns) ? rec.campaigns : [];
+      for (const camp of recCamps) {
+        pushOffer(camp, archivedList, '(lịch sử)');
+      }
+    }
+  }
+
+  const list = [...visibleList, ...hiddenList, ...archivedList];
+
+  const curVal = sanitizeOfferMatch(currentValue);
+  if (curVal) {
+    const curNorm = normalizeOfferSearchText(curVal);
+    if (!seen.has(curNorm)) {
+      seen.add(curNorm);
+      list.unshift({
+        value: curVal,
+        label: `Từ khóa offer: "${curVal}"`,
+      });
+    }
+  }
+
+  const typed = sanitizeOfferMatch(searchText);
+  if (typed) {
+    const typedNorm = normalizeOfferSearchText(typed);
+    const exactMatch = list.some((opt) => normalizeOfferSearchText(opt.value) === typedNorm);
+    if (!exactMatch) {
+      list.unshift({
+        value: typed,
+        label: `Dùng từ khóa: "${typed}"`,
+      });
+    }
+  }
+
+  return list;
+}
+
+/**
  * Find offers matching `offerMatch` that actually appear with cap > 0 in a day's matrix.
  * Also gathers assigned members and unfinished members for smart auto-tagging.
  * @param {any[]} [campaigns]
