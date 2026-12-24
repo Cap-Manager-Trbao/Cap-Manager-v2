@@ -11,6 +11,7 @@ import {
 import {
   createId,
   formatIsoToDdMmYyyy,
+  getCapDayDateString,
   getTodayDateString,
   loadFromSessionStorage,
   loadFromStorage,
@@ -208,10 +209,10 @@ export default function App() {
   const [initialDeepLink] = useState(() => getInitialDeepLinkParams());
   const [activeTab, setActiveTab] = useState(() => initialDeepLink.tab || 'dashboard');
   const [distributionDate, setDistributionDate] = useState(
-    () => initialDeepLink.date || getTodayDateString()
+    () => initialDeepLink.date || getCapDayDateString()
   );
   const [dashboardDate, setDashboardDate] = useState(
-    () => initialDeepLink.date || getTodayDateString()
+    () => initialDeepLink.date || getCapDayDateString()
   );
 
   const [groups, setGroups] = useState([]);
@@ -391,9 +392,9 @@ export default function App() {
     fetchTelegramServerStatus().then((status) => {
       if (!active) return;
       if (status.serverNowMs) {
-        const preSyncToday = getTodayDateString();
+        const preSyncToday = getCapDayDateString();
         setVietnamServerTimeOffsetMs(status.serverNowMs);
-        const syncedToday = getTodayDateString();
+        const syncedToday = getCapDayDateString();
         if (!initialDeepLink.date && syncedToday !== preSyncToday) {
           setDashboardDate((prev) => (prev === preSyncToday ? syncedToday : prev));
           setDistributionDate((prev) => (prev === preSyncToday ? syncedToday : prev));
@@ -522,20 +523,20 @@ export default function App() {
       window.addEventListener('storage', handleStorageSync);
     }
 
-    let lastKnownTodayVN = getTodayDateString();
-    const midnightTimer = setInterval(() => {
-      const currentTodayVN = getTodayDateString();
-      if (currentTodayVN !== lastKnownTodayVN) {
-        const prevTodayVN = lastKnownTodayVN;
-        lastKnownTodayVN = currentTodayVN;
-        setDashboardDate((prev) => (prev === prevTodayVN ? currentTodayVN : prev));
-        setDistributionDate((prev) => (prev === prevTodayVN ? currentTodayVN : prev));
+    let lastKnownCapDayVN = getCapDayDateString();
+    const capDayRolloverTimer = setInterval(() => {
+      const currentCapDayVN = getCapDayDateString();
+      if (currentCapDayVN !== lastKnownCapDayVN) {
+        const prevCapDayVN = lastKnownCapDayVN;
+        lastKnownCapDayVN = currentCapDayVN;
+        setDashboardDate((prev) => (prev === prevCapDayVN ? currentCapDayVN : prev));
+        setDistributionDate((prev) => (prev === prevCapDayVN ? currentCapDayVN : prev));
       }
     }, 30_000);
     return () => {
       active = false;
       clearInterval(statusHeartbeatTimer);
-      clearInterval(midnightTimer);
+      clearInterval(capDayRolloverTimer);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       }
@@ -665,7 +666,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [lockedCellsByGroup]);
 
-  const currentDistributionDate = distributionDate || getTodayDateString();
+  const currentDistributionDate = distributionDate || getCapDayDateString();
   const currentLockKey = activeGroup?.id
     ? `${activeGroup.id}:${currentDistributionDate}`
     : '';
@@ -700,7 +701,7 @@ export default function App() {
     () =>
       resolveDateDistributionState({
         dateStr: currentDistributionDate,
-        todayStr: getTodayDateString(),
+        todayStr: getCapDayDateString(),
         dailyDrafts: activeGroup?.dailyDrafts || {},
         history,
         masterCampaigns: allCampaigns,
@@ -1701,7 +1702,7 @@ export default function App() {
       undefined,
       nextLockedCells
     );
-    const isToday = targetDate === getTodayDateString();
+    const isToday = targetDate === getCapDayDateString();
     return {
       ...groupObj,
       dailyDrafts: nextDailyDrafts,
@@ -2079,7 +2080,7 @@ export default function App() {
         groupsRef.current.find((g) => g.id === currentActiveId) || activeGroupRef.current;
       if (!latestGroup) return false;
       const liveHistory = historyRef.current;
-      const targetDate = dateStr || distributionDateRef.current || getTodayDateString();
+      const targetDate = dateStr || distributionDateRef.current || getCapDayDateString();
       const shouldSendTelegram = Boolean(options?.sendTelegram);
       const existingForDateBeforeSave = shouldSendTelegram
         ? getSavedDistributionForDate(liveHistory, targetDate)
@@ -2089,7 +2090,7 @@ export default function App() {
       const latestMaster = sortOffersByPointsDesc(latestGroup.campaigns || []);
       const latestDateState = resolveDateDistributionState({
         dateStr: targetDate,
-        todayStr: getTodayDateString(),
+        todayStr: getCapDayDateString(),
         dailyDrafts: latestGroup.dailyDrafts || {},
         history: liveHistory,
         masterCampaigns: latestMaster,
@@ -2229,7 +2230,7 @@ export default function App() {
       setIsPublishingDistribution(true);
       try {
         await flushPendingCellEdits();
-        const targetDate = dateStr || distributionDateRef.current || getTodayDateString();
+        const targetDate = dateStr || distributionDateRef.current || getCapDayDateString();
         const existingForDate = getSavedDistributionForDate(historyRef.current, targetDate);
 
         return await handleSaveHistory(
@@ -2260,14 +2261,14 @@ export default function App() {
         await flushPendingCellEdits();
         const liveGroup =
           groupsRef.current.find((g) => g.id === currentActive.id) || currentActive;
-        const targetDate = dateStr || distributionDateRef.current || getTodayDateString();
+        const targetDate = dateStr || distributionDateRef.current || getCapDayDateString();
         const liveHistory = historyRef.current;
         const existingForDate = getSavedDistributionForDate(liveHistory, targetDate);
         const liveMembers = liveGroup.members || [];
         const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
         const liveDateState = resolveDateDistributionState({
           dateStr: targetDate,
-          todayStr: getTodayDateString(),
+          todayStr: getCapDayDateString(),
           dailyDrafts: liveGroup.dailyDrafts || {},
           history: liveHistory,
           masterCampaigns: liveMaster,
@@ -2303,7 +2304,7 @@ export default function App() {
       const currentGroup = activeGroupRef.current;
       const targetId = currentGroup?.id;
       if (!targetId) return;
-      const targetDate = dateOverride || dashboardDateRef.current || getTodayDateString();
+      const targetDate = dateOverride || dashboardDateRef.current || getCapDayDateString();
       const prevCompletions = currentGroup.completions || {};
 
       applyOptimisticDailyCompletion(targetId, targetDate, offerId, memberId, nextDone);
@@ -2365,8 +2366,8 @@ export default function App() {
     if (!currentGroup?.id) return;
     cancelPendingCellEdits(currentGroup.id);
 
-    const targetDate = distributionDateRef.current || getTodayDateString();
-    const todayStr = getTodayDateString();
+    const targetDate = distributionDateRef.current || getCapDayDateString();
+    const todayStr = getCapDayDateString();
     const liveGroup = groupsRef.current.find((g) => g.id === currentGroup.id) || currentGroup;
     const liveMembers = liveGroup.members || [];
     const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
@@ -2453,8 +2454,8 @@ export default function App() {
     if (!currentGroup?.id) return;
     cancelPendingCellEdits(currentGroup.id);
 
-    const targetDate = distributionDateRef.current || getTodayDateString();
-    const todayStr = getTodayDateString();
+    const targetDate = distributionDateRef.current || getCapDayDateString();
+    const todayStr = getCapDayDateString();
     const liveGroup = groupsRef.current.find((g) => g.id === currentGroup.id) || currentGroup;
     const liveMembers = liveGroup.members || [];
     const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
@@ -2504,8 +2505,8 @@ export default function App() {
       }
       const targetGroupId = currentGroup?.id;
       if (!targetGroupId) return null;
-      const targetDate = distributionDateRef.current || getTodayDateString();
-      const todayStr = getTodayDateString();
+      const targetDate = distributionDateRef.current || getCapDayDateString();
+      const todayStr = getCapDayDateString();
       const isToday = targetDate === todayStr;
 
       const liveGroup = groupsRef.current.find((g) => g.id === targetGroupId) || currentGroup;
@@ -2730,7 +2731,7 @@ export default function App() {
       messageApi.info('Không còn thao tác nào để hoàn tác.');
       return false;
     }
-    const restoreDate = snap.date || distributionDateRef.current || getTodayDateString();
+    const restoreDate = snap.date || distributionDateRef.current || getCapDayDateString();
     const shouldRestoreMembers =
       snap.restoreMembers === true && Array.isArray(snap.members) && snap.members.length > 0;
     const hasLockedCellsSnap = snap.lockedCells !== undefined && snap.lockedCells !== null;
@@ -2786,8 +2787,8 @@ export default function App() {
     if (!currentGroup?.id) return false;
     cancelPendingCellEdits(currentGroup.id);
 
-    const targetDate = dateStr || distributionDateRef.current || getTodayDateString();
-    const todayStr = getTodayDateString();
+    const targetDate = dateStr || distributionDateRef.current || getCapDayDateString();
+    const todayStr = getCapDayDateString();
     const liveGroup = groupsRef.current.find((g) => g.id === currentGroup.id) || currentGroup;
     const liveMembers = liveGroup.members || [];
     const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
@@ -2867,13 +2868,13 @@ export default function App() {
       const lockKey = currentLockKeyRef.current;
       const currentGroup = activeGroupRef.current;
       if (!currentGroup?.id || !lockKey) return;
-      const targetDate = distributionDateRef.current || getTodayDateString();
+      const targetDate = distributionDateRef.current || getCapDayDateString();
       const liveGroup = groupsRef.current.find((g) => g.id === currentGroup.id) || currentGroup;
       const liveMembers = liveGroup.members || [];
       const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
       const liveDateState = resolveDateDistributionState({
         dateStr: targetDate,
-        todayStr: getTodayDateString(),
+        todayStr: getCapDayDateString(),
         dailyDrafts: liveGroup.dailyDrafts || {},
         history: historyRef.current,
         masterCampaigns: liveMaster,
@@ -2909,13 +2910,13 @@ export default function App() {
     const lockKey = currentLockKeyRef.current;
     const currentGroup = activeGroupRef.current;
     if (!currentGroup?.id || !lockKey) return;
-    const targetDate = distributionDateRef.current || getTodayDateString();
+    const targetDate = distributionDateRef.current || getCapDayDateString();
     const liveGroup = groupsRef.current.find((g) => g.id === currentGroup.id) || currentGroup;
     const liveMembers = liveGroup.members || [];
     const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
     const liveDateState = resolveDateDistributionState({
       dateStr: targetDate,
-      todayStr: getTodayDateString(),
+      todayStr: getCapDayDateString(),
       dailyDrafts: liveGroup.dailyDrafts || {},
       history: historyRef.current,
       masterCampaigns: liveMaster,
@@ -2949,8 +2950,8 @@ export default function App() {
       if (!currentGroup?.id) return false;
       cancelPendingCellEdits(currentGroup.id);
 
-      const targetDate = distributionDateRef.current || getTodayDateString();
-      const todayStr = getTodayDateString();
+      const targetDate = distributionDateRef.current || getCapDayDateString();
+      const todayStr = getCapDayDateString();
       const liveGroup = groupsRef.current.find((g) => g.id === currentGroup.id) || currentGroup;
       const liveMembers = liveGroup.members || [];
       const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
@@ -3035,7 +3036,7 @@ export default function App() {
         messageApi.warning('Chưa có bảng chia cap được lưu cho ngày này để xuất Excel.');
         return;
       }
-      const targetDate = record.date || dashboardDateRef.current || getTodayDateString();
+      const targetDate = record.date || dashboardDateRef.current || getCapDayDateString();
       const formattedDate = formatIsoToDdMmYyyy(targetDate);
       const { exportDistributionToExcel } = await import('./utils/excelService.js');
       const res = exportDistributionToExcel({
@@ -3065,14 +3066,14 @@ export default function App() {
       await handleExportRecordToExcel(savedForDashboard);
       return;
     }
-    const targetDate = distributionDateRef.current || getTodayDateString();
+    const targetDate = distributionDateRef.current || getCapDayDateString();
     const formattedDate = formatIsoToDdMmYyyy(targetDate);
     const liveGroup = groupsRef.current.find((g) => g.id === currentGroup.id) || currentGroup;
     const liveMembers = liveGroup.members || [];
     const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
     const liveDateState = resolveDateDistributionState({
       dateStr: targetDate,
-      todayStr: getTodayDateString(),
+      todayStr: getCapDayDateString(),
       dailyDrafts: liveGroup.dailyDrafts || {},
       history: historyRef.current,
       masterCampaigns: liveMaster,
@@ -3315,11 +3316,11 @@ export default function App() {
         return false;
       }
       const targetMember = liveMembers.find((m) => m.id === memberId);
-      const targetDate = distributionDateRef.current || getTodayDateString();
+      const targetDate = distributionDateRef.current || getCapDayDateString();
       const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
       const liveDateState = resolveDateDistributionState({
         dateStr: targetDate,
-        todayStr: getTodayDateString(),
+        todayStr: getCapDayDateString(),
         dailyDrafts: liveGroup.dailyDrafts || {},
         history: historyRef.current,
         masterCampaigns: liveMaster,
@@ -3358,7 +3359,7 @@ export default function App() {
 
   // Helper to preserve legacy unsaved today matrix as a draft before editing Master Catalog
   const preserveLegacyTodayDraftIfNeeded = useCallback((g) => {
-    const todayStr = getTodayDateString();
+    const todayStr = getCapDayDateString();
     const existingDrafts = g.dailyDrafts || {};
     if (existingDrafts[todayStr] || getSavedDistributionForDate(historyRef.current, todayStr)) {
       return existingDrafts;
@@ -3471,11 +3472,11 @@ export default function App() {
       const liveGroup = groupsRef.current.find((g) => g.id === currentGroup.id) || currentGroup;
       const liveMaster = sortOffersByPointsDesc(liveGroup.campaigns || []);
       const targetOffer = liveMaster.find((c) => c.id === offerId);
-      const targetDate = distributionDateRef.current || getTodayDateString();
+      const targetDate = distributionDateRef.current || getCapDayDateString();
       const liveMembers = liveGroup.members || [];
       const liveDateState = resolveDateDistributionState({
         dateStr: targetDate,
-        todayStr: getTodayDateString(),
+        todayStr: getCapDayDateString(),
         dailyDrafts: liveGroup.dailyDrafts || {},
         history: historyRef.current,
         masterCampaigns: liveMaster,
@@ -3756,6 +3757,7 @@ export default function App() {
         {
           preserveLatestMembers: true,
           preserveLatestWorkspace: true,
+          settingsOnly: true,
           auditAction: 'settings_update',
           auditSummary: 'Cập nhật cấu hình nhóm',
         }

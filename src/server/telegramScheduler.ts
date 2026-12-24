@@ -32,7 +32,10 @@ import {
   SCHEDULE_CATCHUP_WINDOW_MINUTES,
   findMatchingOffersForSchedule,
   formatOfferMembersTagHtml,
+  getPreviousIsoDate,
+  pickEffectiveOfferDayResult,
   renderCustomNotificationMessage,
+  shouldAllowPreviousDayOfferFallback,
   shouldRunCustomNotificationSchedule,
   summarizeMatrixTotals,
 } from '../utils/notificationSchedules.js';
@@ -462,19 +465,29 @@ export function createTelegramScheduler({
 
   async function loadEffectiveGroupDayContext(group: SharedGroupDoc, dateStr: string) {
     const savedRecord = await fetchGroupSavedDistributionForDate(group.id, dateStr);
-    const eff = getEffectiveRecordForDate(group, savedRecord ?? null);
-    let completionsForDate: Record<string, any> = (group.completions || {})[dateStr] || {};
+    let dsData: Record<string, any> | null = null;
     try {
       const dsSnap = await getDoc(doc(db, 'groups', group.id, 'dailyStates', dateStr));
       if (dsSnap.exists()) {
-        const dsCompletions = (dsSnap.data() as Record<string, any>)?.completions;
-        if (dsCompletions && typeof dsCompletions === 'object' && !Array.isArray(dsCompletions)) {
-          completionsForDate = dsCompletions as Record<string, any>;
-        }
+        dsData = dsSnap.data() as Record<string, any>;
       }
     } catch {
-      // fallback to parent group completions
+      // fallback to parent group completions / saved history
     }
+    const effectiveRecord =
+      savedRecord ??
+      (dsData?.matrix && typeof dsData.matrix === 'object'
+        ? {
+            campaigns: Array.isArray(dsData.campaigns) ? dsData.campaigns : [],
+            matrix: dsData.matrix,
+          }
+        : null);
+    const eff = getEffectiveRecordForDate(group, effectiveRecord);
+    const dsCompletions = dsData?.completions;
+    const completionsForDate: Record<string, any> =
+      dsCompletions && typeof dsCompletions === 'object' && !Array.isArray(dsCompletions)
+        ? (dsCompletions as Record<string, any>)
+        : (group.completions || {})[dateStr] || {};
     return { ...eff, completionsForDate };
   }
 
@@ -573,12 +586,21 @@ export function createTelegramScheduler({
           }
 
           const sentTimeLabel = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} VN`;
+          const prevDateStr = getPreviousIsoDate(dateStr);
           let cachedDayCtx: Awaited<ReturnType<typeof loadEffectiveGroupDayContext>> | null = null;
+          let cachedPrevDayCtx: Awaited<ReturnType<typeof loadEffectiveGroupDayContext>> | null = null;
           const getDayCtx = async () => {
             if (!cachedDayCtx) {
               cachedDayCtx = await loadEffectiveGroupDayContext(groupData, dateStr);
             }
             return cachedDayCtx;
+          };
+          const getPrevDayCtx = async () => {
+            if (!prevDateStr) return null;
+            if (!cachedPrevDayCtx) {
+              cachedPrevDayCtx = await loadEffectiveGroupDayContext(groupData, prevDateStr);
+            }
+            return cachedPrevDayCtx;
           };
 
           for (const schedule of dueCustom) {
@@ -609,19 +631,51 @@ export function createTelegramScheduler({
 
             let messageText = '';
             let skippedAllDone = false;
-            const dayCtx = await getDayCtx();
-            const offerMatchResult = findMatchingOffersForSchedule(
-              dayCtx.campaigns,
-              dayCtx.members,
-              dayCtx.matrix,
-              dayCtx.completionsForDate,
+            const todayCtx = await getDayCtx();
+            const todayOfferMatch = findMatchingOffersForSchedule(
+              todayCtx.campaigns,
+              todayCtx.members,
+              todayCtx.matrix,
+              todayCtx.completionsForDate,
               schedule.offerMatch
             );
 
+            let prevCtx: Awaited<ReturnType<typeof loadEffectiveGroupDayContext>> | null = null;
+            let prevOfferMatch: ReturnType<typeof findMatchingOffersForSchedule> | null = null;
+            if (
+              todayOfferMatch.hasFilter &&
+              !(todayCtx.hasSavedRecord && todayCtx.matrix && todayOfferMatch.hasMatch) &&
+              shouldAllowPreviousDayOfferFallback(schedule)
+            ) {
+              prevCtx = await getPrevDayCtx();
+              if (prevCtx) {
+                prevOfferMatch = findMatchingOffersForSchedule(
+                  prevCtx.campaigns,
+                  prevCtx.members,
+                  prevCtx.matrix,
+                  prevCtx.completionsForDate,
+                  schedule.offerMatch
+                );
+              }
+            }
+
+            const resolved = pickEffectiveOfferDayResult({
+              schedule,
+              dateStr,
+              todayCtx,
+              todayMatch: todayOfferMatch,
+              prevDateStr,
+              prevCtx,
+              prevMatch: prevOfferMatch,
+            });
+            const dayCtx = resolved.dayCtx;
+            const offerMatchResult = resolved.offerMatchResult;
+            const effectiveDateStr = resolved.effectiveDateStr;
+
             if (offerMatchResult.hasFilter) {
               if (!dayCtx.hasSavedRecord || !dayCtx.matrix || !offerMatchResult.hasMatch) {
-                // Offer is not present on today's saved cap table -> skip quietly without claiming
-                // so it can still fire if the leader adds the offer within the catch-up window.
+                // Offer is not present on today's saved cap table (or yesterday's for morning reminders)
+                // -> skip quietly without claiming so it can still fire if added within catch-up window.
                 continue;
               }
             }
@@ -633,14 +687,14 @@ export function createTelegramScheduler({
               messageText = formatTelegramCutoffNudgeMessage({
                 groupId,
                 groupName,
-                dateStr,
+                dateStr: effectiveDateStr,
                 members: dayCtx.members,
                 campaigns: offerMatchResult.hasFilter
                   ? offerMatchResult.matchedOffers
                   : dayCtx.campaigns,
                 matrix: dayCtx.matrix,
                 completionsForDate: dayCtx.completionsForDate,
-                appLink: buildDashboardShareLink(groupBaseUrl, groupId, dateStr),
+                appLink: buildDashboardShareLink(groupBaseUrl, groupId, effectiveDateStr),
               });
               if (!messageText) skippedAllDone = true;
             } else if (schedule.kind === 'daily_summary') {
@@ -670,7 +724,7 @@ export function createTelegramScheduler({
                     : offerMatchResult.assignedMembers;
                 messageText = renderCustomNotificationMessage(schedule, {
                   groupName,
-                  dateStr,
+                  dateStr: effectiveDateStr,
                   totalCap: totals.totalCap,
                   totalPoints: totals.totalPoints,
                   offerLabel: offerMatchResult.offerLabel,
@@ -678,7 +732,7 @@ export function createTelegramScheduler({
                   membersHtml: offerMatchResult.hasFilter
                     ? formatOfferMembersTagHtml(memberEntries)
                     : '',
-                  appLink: buildDashboardShareLink(groupBaseUrl, groupId, dateStr),
+                  appLink: buildDashboardShareLink(groupBaseUrl, groupId, effectiveDateStr),
                 });
               }
             }

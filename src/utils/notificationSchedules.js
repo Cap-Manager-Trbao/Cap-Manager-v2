@@ -12,6 +12,7 @@ export const MAX_SCHEDULE_NAME_LENGTH = 80;
 export const MAX_SCHEDULE_MESSAGE_LENGTH = 800;
 export const MAX_SCHEDULE_OFFER_MATCH_LENGTH = 120;
 export const SCHEDULE_CATCHUP_WINDOW_MINUTES = 10;
+export const MORNING_PREV_DAY_FALLBACK_END_HOUR = 15;
 export const DEFAULT_CUSTOM_SCHEDULE_MESSAGE =
   'Nhắc nhẹ **{group}** ngày {date}: mọi người kiểm tra bảng cap ({totalCap} cap · {totalPoints} point) và hoàn thành đúng giờ nhé!';
 export const DEFAULT_OFFER_SCHEDULE_MESSAGE =
@@ -97,6 +98,100 @@ export function getWeekdayForIsoDate(dateStr) {
     return -1;
   }
   return dt.getUTCDay();
+}
+
+/**
+ * Subtract 1 calendar day from a YYYY-MM-DD date string using UTC so server timezone never shifts the day.
+ * @param {string} dateStr
+ * @returns {string}
+ */
+export function getPreviousIsoDate(dateStr) {
+  if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return '';
+  }
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() !== m - 1 ||
+    dt.getUTCDate() !== d
+  ) {
+    return '';
+  }
+  dt.setUTCDate(dt.getUTCDate() - 1);
+  const py = dt.getUTCFullYear();
+  const pm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const pd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${py}-${pm}-${pd}`;
+}
+
+/**
+ * Whether an offer-filtered schedule is allowed to fall back to yesterday's saved cap table
+ * when today's table does not contain that offer.
+ * Only enabled for morning/next-day reminders (00:00–14:59 VN) so evening reminders (e.g. 22:00)
+ * never falsely re-send an expired offer from yesterday.
+ * @param {any} schedule
+ * @returns {boolean}
+ */
+export function shouldAllowPreviousDayOfferFallback(schedule) {
+  if (!schedule || !sanitizeOfferMatch(schedule.offerMatch)) return false;
+  const hhmm = normalizeTimeHHMM(schedule.time);
+  if (!hhmm) return false;
+  const hour = Number(hhmm.slice(0, 2));
+  return Number.isInteger(hour) && hour >= 0 && hour < MORNING_PREV_DAY_FALLBACK_END_HOUR;
+}
+
+/**
+ * Choose the effective day context & offer match for an offer-filtered notification schedule.
+ * Always prefers today's table when matched; falls back to yesterday only for morning offer reminders.
+ * @param {{
+ *   schedule: any,
+ *   dateStr: string,
+ *   todayCtx: any,
+ *   todayMatch: any,
+ *   prevDateStr?: string,
+ *   prevCtx?: any,
+ *   prevMatch?: any,
+ * }} params
+ */
+export function pickEffectiveOfferDayResult({
+  schedule,
+  dateStr,
+  todayCtx,
+  todayMatch,
+  prevDateStr = '',
+  prevCtx = null,
+  prevMatch = null,
+}) {
+  const hasTodayOffer = Boolean(todayCtx?.hasSavedRecord && todayCtx?.matrix && todayMatch?.hasMatch);
+  if (hasTodayOffer || !todayMatch?.hasFilter) {
+    return {
+      dayCtx: todayCtx,
+      offerMatchResult: todayMatch,
+      effectiveDateStr: dateStr,
+      usedPreviousDay: false,
+    };
+  }
+  if (
+    shouldAllowPreviousDayOfferFallback(schedule) &&
+    prevDateStr &&
+    prevCtx?.hasSavedRecord &&
+    prevCtx?.matrix &&
+    prevMatch?.hasMatch
+  ) {
+    return {
+      dayCtx: prevCtx,
+      offerMatchResult: prevMatch,
+      effectiveDateStr: prevDateStr,
+      usedPreviousDay: true,
+    };
+  }
+  return {
+    dayCtx: todayCtx,
+    offerMatchResult: todayMatch,
+    effectiveDateStr: dateStr,
+    usedPreviousDay: false,
+  };
 }
 
 export function sanitizeWeekdays(raw) {

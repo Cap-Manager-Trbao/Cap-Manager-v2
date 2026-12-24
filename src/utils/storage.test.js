@@ -6,6 +6,7 @@ import {
   formatIsoToDdMmYyyy,
   formatVietnamRealtimeClock,
   formatVietnamTimeHHMM,
+  getCapDayDateString,
   getDateRange,
   getTodayDateString,
   setVietnamServerTimeOffsetMs,
@@ -57,6 +58,21 @@ test('getTodayDateString and formatVietnamTimeHHMM always resolve to Asia/Ho_Chi
   // Midnight crossover check: 2026-12-03T17:05:00Z == 2026-12-04 00:05 +07:00
   assert.equal(getTodayDateString(new Date('2026-12-03T17:05:00Z')), '2026-12-04');
   assert.equal(formatVietnamTimeHHMM('2026-12-03T17:05:00Z'), '00:05');
+});
+
+test('getCapDayDateString rolls over at 12:00 Asia/Ho_Chi_Minh (+07:00)', () => {
+  // 2026-12-24 00:05 VN (2026-12-23T17:05:00Z) -> still 2026-12-23 cap day
+  assert.equal(getCapDayDateString(new Date('2026-12-23T17:05:00Z')), '2026-12-23');
+  // 2026-12-24 11:59 VN (2026-12-24T04:59:59Z) -> still 2026-12-23 cap day
+  assert.equal(getCapDayDateString(new Date('2026-12-24T04:59:59Z')), '2026-12-23');
+  // 2026-12-24 12:00 VN (2026-12-24T05:00:00Z) -> rolls over to 2026-12-24 cap day
+  assert.equal(getCapDayDateString(new Date('2026-12-24T05:00:00Z')), '2026-12-24');
+  // 2026-12-24 23:59 VN (2026-12-24T16:59:00Z) -> 2026-12-24 cap day
+  assert.equal(getCapDayDateString(new Date('2026-12-24T16:59:00Z')), '2026-12-24');
+  // Year boundary: 2027-01-01 09:00 VN (2027-01-01T02:00:00Z) -> 2026-12-31
+  assert.equal(getCapDayDateString(new Date('2027-01-01T02:00:00Z')), '2026-12-31');
+  // Year boundary: 2027-01-01 12:00 VN (2027-01-01T05:00:00Z) -> 2027-01-01
+  assert.equal(getCapDayDateString(new Date('2027-01-01T05:00:00Z')), '2027-01-01');
 });
 
 test('formatIsoToDdMmYyyy converts YYYY-MM-DD to dd/MM/yyyy cleanly', () => {

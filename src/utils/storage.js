@@ -169,6 +169,23 @@ export function getTodayDateString(now = null) {
   return getVietnamIsoDateParts(now || getVietnamNowDate()).dateStr;
 }
 
+export const CAP_DAY_RESET_HOUR_VN = 12;
+
+/**
+ * Return the active CAP business day (YYYY-MM-DD, Asia/Ho_Chi_Minh).
+ * Runs from 12:00 VN on day D until 11:59:59 VN on day D+1:
+ * - 00:00–11:59 VN → previous calendar day (D-1)
+ * - 12:00–23:59 VN → current calendar day (D)
+ */
+export function getCapDayDateString(now = null) {
+  const parts = getVietnamIsoDateParts(now || getVietnamNowDate());
+  const hour = Number(parts.hour);
+  if (Number.isInteger(hour) && hour < CAP_DAY_RESET_HOUR_VN) {
+    return addDaysToIso(parts.dateStr, -1);
+  }
+  return parts.dateStr;
+}
+
 const ADD_DAYS_CACHE = new Map();
 const MAX_ADD_DAYS_CACHE = 512;
 

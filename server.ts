@@ -75,8 +75,11 @@ import {
 import {
   findMatchingOffersForSchedule,
   formatOfferMembersTagHtml,
+  getPreviousIsoDate,
+  pickEffectiveOfferDayResult,
   renderCustomNotificationMessage,
   sanitizeNotificationSchedule,
+  shouldAllowPreviousDayOfferFallback,
   summarizeMatrixTotals,
 } from './src/utils/notificationSchedules.js';
 import {
@@ -1035,15 +1038,45 @@ async function startServer(): Promise<void> {
     }
 
     const { dateStr } = getVietnamDateTimeParts(new Date());
-    const appLink = buildDashboardShareLink(getAppBaseUrl(req, groupSettings), groupId, dateStr);
-    const dayCtx = await loadEffectiveGroupDayContext(groupDoc, dateStr);
-    const offerMatchResult = findMatchingOffersForSchedule(
-      dayCtx.campaigns,
-      dayCtx.members,
-      dayCtx.matrix,
-      dayCtx.completionsForDate,
+    const prevDateStr = getPreviousIsoDate(dateStr);
+    const todayCtx = await loadEffectiveGroupDayContext(groupDoc, dateStr);
+    const todayOfferMatch = findMatchingOffersForSchedule(
+      todayCtx.campaigns,
+      todayCtx.members,
+      todayCtx.matrix,
+      todayCtx.completionsForDate,
       schedule.offerMatch
     );
+    let prevCtx: Awaited<ReturnType<typeof loadEffectiveGroupDayContext>> | null = null;
+    let prevOfferMatch: ReturnType<typeof findMatchingOffersForSchedule> | null = null;
+    if (
+      todayOfferMatch.hasFilter &&
+      !(todayCtx.hasSavedRecord && todayCtx.matrix && todayOfferMatch.hasMatch) &&
+      shouldAllowPreviousDayOfferFallback(schedule) &&
+      prevDateStr
+    ) {
+      prevCtx = await loadEffectiveGroupDayContext(groupDoc, prevDateStr);
+      prevOfferMatch = findMatchingOffersForSchedule(
+        prevCtx.campaigns,
+        prevCtx.members,
+        prevCtx.matrix,
+        prevCtx.completionsForDate,
+        schedule.offerMatch
+      );
+    }
+    const resolvedOffer = pickEffectiveOfferDayResult({
+      schedule,
+      dateStr,
+      todayCtx,
+      todayMatch: todayOfferMatch,
+      prevDateStr,
+      prevCtx,
+      prevMatch: prevOfferMatch,
+    });
+    const dayCtx = resolvedOffer.dayCtx;
+    const offerMatchResult = resolvedOffer.offerMatchResult;
+    const effectiveDateStr = resolvedOffer.effectiveDateStr;
+    const appLink = buildDashboardShareLink(getAppBaseUrl(req, groupSettings), groupId, effectiveDateStr);
     const safeGroupName = groupName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const safeScheduleName = String(schedule.name || '')
       .replace(/&/g, '&amp;')
@@ -1065,7 +1098,7 @@ async function startServer(): Promise<void> {
           formatTelegramCutoffNudgeMessage({
             groupId,
             groupName,
-            dateStr,
+            dateStr: effectiveDateStr,
             members: dayCtx.members,
             campaigns: offerMatchResult.hasFilter ? offerMatchResult.matchedOffers : dayCtx.campaigns,
             matrix: dayCtx.matrix,
@@ -1103,7 +1136,7 @@ async function startServer(): Promise<void> {
           : offerMatchResult.assignedMembers;
       messageText = renderCustomNotificationMessage(schedule, {
         groupName,
-        dateStr,
+        dateStr: effectiveDateStr,
         totalCap: totals.totalCap,
         totalPoints: totals.totalPoints,
         offerLabel: offerMatchResult.offerLabel,
@@ -1573,7 +1606,19 @@ async function startServer(): Promise<void> {
         });
 
         telegramDiff = detectGroupTelegramSettingsDiff(latestData, mergedPayload);
-        tx.update(groupRef, mergedPayload);
+        const isSettingsOnly =
+          Boolean(options.settingsOnly) &&
+          !shouldSyncCredentials &&
+          Boolean(options.preserveLatestMembers) &&
+          Boolean(options.preserveLatestWorkspace);
+        if (isSettingsOnly) {
+          tx.update(groupRef, {
+            settings: mergedPayload.settings,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.update(groupRef, mergedPayload);
+        }
 
         if (shouldSyncCredentials) {
           const existingCred = existingCredSnap?.exists() ? existingCredSnap.data() : null;
@@ -1730,11 +1775,34 @@ async function startServer(): Promise<void> {
         const dbTarget = dbConfig?.projectId
           ? `project ${dbConfig.projectId}${dbConfig.firestoreDatabaseId ? ` (${dbConfig.firestoreDatabaseId})` : ''}`
           : 'Firestore';
-        console.error(`[API /api/leader/groups PATCH] Permission denied on ${dbTarget}:`, err);
+        const rawCode =
+          err && typeof err === 'object' && 'code' in err ? String((err as any).code || '') : '';
+        const rawSettings =
+          nextGroupObj?.settings && typeof nextGroupObj.settings === 'object'
+            ? (nextGroupObj.settings as Record<string, any>)
+            : null;
+        const firstSched =
+          rawSettings && Array.isArray(rawSettings.notificationSchedules)
+            ? rawSettings.notificationSchedules[0]
+            : null;
+        const diagParts = [
+          rawCode ? `code=${rawCode}` : '',
+          `settingsOnly=${Boolean(options.settingsOnly)}`,
+          rawSettings ? `sKeys=${Object.keys(rawSettings).length}` : '',
+          firstSched && typeof firstSched === 'object'
+            ? `sched0={keys:${Object.keys(firstSched).join(',')},name:${String(firstSched.name || '').length},msg:${String(firstSched.message || '').length},offer:${String(firstSched.offerMatch || '').length},freq:${String(firstSched.frequency || '')},time:${String(firstSched.time || '')},date:${String(firstSched.date || '')},kind:${String(firstSched.kind || '')}}`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' | ');
+        console.error(
+          `[API /api/leader/groups PATCH] Permission denied on ${dbTarget} (${diagParts}):`,
+          err
+        );
         res.status(403).json({
           ok: false,
           code: 'FIRESTORE_PERMISSION_DENIED',
-          error: `Firestore từ chối lưu thay đổi do firestore.rules chưa được cập nhật trên ${dbTarget}. Vui lòng dán nội dung file firestore.rules mới vào Firebase Console → Firestore → Rules và bấm Publish.`,
+          error: `Firestore từ chối lưu trên ${dbTarget}${diagParts ? ` [${diagParts}]` : ''}.`,
         });
         return;
       }

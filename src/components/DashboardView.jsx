@@ -42,7 +42,7 @@ import {
   formatCalendarDateHeader,
   formatIsoToDdMmYyyy,
   formatVietnamTimeHHMM,
-  getTodayDateString,
+  getCapDayDateString,
   loadFromStorage,
   saveToStorage,
 } from '../utils/storage.js';
@@ -131,11 +131,13 @@ function DashboardView({
   const isMobileViewport = useIsMobileViewport();
   const tableContainerRef = useRef(null);
 
-  const todayStr = getTodayDateString();
+  const todayStr = getCapDayDateString();
   const tomorrowStr = addDaysToIso(todayStr, 1);
   const selectedDate = dashboardDate || todayStr;
   const selectedDateDisplay = formatIsoToDdMmYyyy(selectedDate);
   const dateHeaderInfo = formatCalendarDateHeader(selectedDate);
+  const nextDateHeaderInfo = formatCalendarDateHeader(addDaysToIso(selectedDate, 1));
+  const capCycleLabel = `12h ${dateHeaderInfo.shortDate} → 12h ${nextDateHeaderInfo.shortDate}`;
 
   const savedRecord = useMemo(
     () => getSavedDistributionForDate(history, selectedDate),
@@ -821,7 +823,11 @@ function DashboardView({
           </div>
         </div>
 
-        <div className="text-xs font-medium">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium">
+          <span className="text-slate-500 dark:text-slate-400 font-tabular whitespace-nowrap">
+            {capCycleLabel}
+          </span>
+          <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
           {savedRecord ? (
             <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

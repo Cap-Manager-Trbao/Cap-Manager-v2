@@ -57,7 +57,7 @@ import {
   formatCalendarDateHeader,
   formatIsoToDdMmYyyy,
   formatVietnamTimeHHMM,
-  getTodayDateString,
+  getCapDayDateString,
 } from '../utils/storage.js';
 
 const SHIFT_BY_ID = new Map(SHIFTS.map((s) => [s.id, s]));
@@ -342,7 +342,7 @@ function DistributionView({
   }, [lockedCells, campaigns, members]);
 
   const sortedOffers = useMemo(() => sortOffersByPointsDesc(campaigns), [campaigns]);
-  const targetDate = distributionDate || getTodayDateString();
+  const targetDate = distributionDate || getCapDayDateString();
   const targetDateDisplay = formatIsoToDdMmYyyy(targetDate);
   const nextDate = addDaysToIso(targetDate, 1);
   const todayLabel = formatCalendarDateHeader(targetDate).shortDate;
@@ -735,8 +735,11 @@ function DistributionView({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
             <div>
-              <label htmlFor="cfg-dist-date" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5 whitespace-nowrap">
-                Ngày chia cap
+              <label htmlFor="cfg-dist-date" className="flex items-center justify-between gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5 whitespace-nowrap">
+                <span>Ngày chia cap</span>
+                <span className="text-[11px] font-normal text-slate-400 dark:text-slate-500 font-tabular">
+                  12h {todayLabel} → 12h {nextDayLabel}
+                </span>
               </label>
               <DatePicker
                 id="cfg-dist-date"

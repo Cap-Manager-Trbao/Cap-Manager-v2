@@ -5,6 +5,7 @@ import {
   Bot,
   CalendarDays,
   CheckCircle2,
+  Copy,
   KeyRound,
   MessageSquareText,
   Pencil,
@@ -17,27 +18,32 @@ import {
 } from 'lucide-react';
 import SafeSelect from './SafeSelect.jsx';
 import TelegramMessageCustomizer from './TelegramMessageCustomizer.jsx';
+import { getSavedDistributionForDate } from '../utils/dashboardSchedule.js';
 import {
   DEFAULT_CUSTOM_SCHEDULE_MESSAGE,
   DEFAULT_OFFER_SCHEDULE_MESSAGE,
   MAX_NOTIFICATION_SCHEDULES,
   MAX_SCHEDULE_MESSAGE_LENGTH,
   MAX_SCHEDULE_NAME_LENGTH,
+  MORNING_PREV_DAY_FALLBACK_END_HOUR,
   NOTIFICATION_KIND_OPTIONS,
   OFFER_MESSAGE_VARIABLES,
   SCHEDULE_MESSAGE_VARIABLES,
   WEEKDAY_OPTIONS,
   buildOfferScheduleSelectOptions,
   createDefaultScheduleDraft,
+  createScheduleId,
   findMatchingOffersForSchedule,
   formatOfferMembersTagHtml,
   formatScheduleFrequencyLabel,
   formatScheduleKindLabel,
   getEffectiveNotificationSchedules,
+  getPreviousIsoDate,
   normalizeOfferSearchText,
   renderCustomNotificationMessage,
   sanitizeNotificationSchedules,
   sanitizeOfferMatch,
+  shouldAllowPreviousDayOfferFallback,
   summarizeMatrixTotals,
   validateNotificationScheduleDraft,
 } from '../utils/notificationSchedules.js';
@@ -269,6 +275,12 @@ export default function NotificationsView({
   ]);
 
   const draftTimeParts = splitTimeHHMM(draft.time);
+  const draftHourNum = Number(draftTimeParts.hour);
+  const isDraftMorningSlot =
+    Number.isInteger(draftHourNum) &&
+    draftHourNum >= 0 &&
+    draftHourNum < MORNING_PREV_DAY_FALLBACK_END_HOUR;
+  const prevDateStr = useMemo(() => getPreviousIsoDate(todayStr), [todayStr]);
 
   const offerSelectOptions = useMemo(
     () =>
@@ -282,23 +294,66 @@ export default function NotificationsView({
     [activeGroup?.campaigns, activeGroup?.dailyDrafts, draft.offerMatch, history, offerSearchText]
   );
 
-  const draftOfferPreview = useMemo(
-    () =>
-      findMatchingOffersForSchedule(
-        activeGroup?.campaigns,
-        activeGroup?.members,
-        activeGroup?.matrix,
-        null,
-        draft.offerMatch
-      ),
-    [activeGroup?.campaigns, activeGroup?.matrix, activeGroup?.members, draft.offerMatch]
-  );
+  const draftOfferPreview = useMemo(() => {
+    const todayMatch = findMatchingOffersForSchedule(
+      activeGroup?.campaigns,
+      activeGroup?.members,
+      activeGroup?.matrix,
+      null,
+      draft.offerMatch
+    );
+    if (
+      todayMatch.hasFilter &&
+      !todayMatch.hasMatch &&
+      shouldAllowPreviousDayOfferFallback(draft) &&
+      prevDateStr
+    ) {
+      const prevHist = getSavedDistributionForDate(history, prevDateStr);
+      const prevDraft = activeGroup?.dailyDrafts?.[prevDateStr];
+      const prevSource = prevHist?.matrix ? prevHist : prevDraft?.matrix ? prevDraft : null;
+      if (prevSource) {
+        const prevCamps =
+          Array.isArray(prevSource.campaigns) && prevSource.campaigns.length > 0
+            ? prevSource.campaigns
+            : activeGroup?.campaigns;
+        const prevMembers =
+          Array.isArray(prevSource.members) && prevSource.members.length > 0
+            ? prevSource.members
+            : activeGroup?.members;
+        const prevMatch = findMatchingOffersForSchedule(
+          prevCamps,
+          prevMembers,
+          prevSource.matrix,
+          null,
+          draft.offerMatch
+        );
+        if (prevMatch.hasMatch) {
+          return { ...prevMatch, fromDateStr: prevDateStr, usedPreviousDay: true };
+        }
+      }
+    }
+    return { ...todayMatch, fromDateStr: todayStr, usedPreviousDay: false };
+  }, [
+    activeGroup?.campaigns,
+    activeGroup?.dailyDrafts,
+    activeGroup?.matrix,
+    activeGroup?.members,
+    draft,
+    history,
+    prevDateStr,
+    todayStr,
+  ]);
 
   const previewHtml = useMemo(() => {
     if (draft.kind !== 'custom') return '';
+    const effectivePreviewDate = draftOfferPreview.usedPreviousDay
+      ? draftOfferPreview.fromDateStr
+      : draft.frequency === 'once' && draft.date
+        ? draft.date
+        : todayStr;
     return renderCustomNotificationMessage(draft, {
       groupName: activeGroup?.name || 'Nhóm',
-      dateStr: draft.frequency === 'once' && draft.date ? draft.date : todayStr,
+      dateStr: effectivePreviewDate,
       totalCap: groupTotals.totalCap,
       totalPoints: groupTotals.totalPoints,
       offerLabel: draftOfferPreview.offerLabel,
@@ -313,10 +368,12 @@ export default function NotificationsView({
     activeGroup?.name,
     draft,
     draftOfferPreview.assignedMembers,
+    draftOfferPreview.fromDateStr,
     draftOfferPreview.hasFilter,
     draftOfferPreview.hasMatch,
     draftOfferPreview.offerLabel,
     draftOfferPreview.totalCap,
+    draftOfferPreview.usedPreviousDay,
     groupTotals.totalCap,
     groupTotals.totalPoints,
     todayStr,
@@ -522,6 +579,43 @@ export default function NotificationsView({
       offerMatch: item.offerMatch || '',
       weekdays: Array.isArray(item.weekdays) ? [...item.weekdays] : [],
       date: item.date || todayStr,
+    });
+    setModalOpen(true);
+  };
+
+  const handleDuplicateSchedule = (item) => {
+    if (schedules.length >= MAX_NOTIFICATION_SCHEDULES) {
+      onNotify?.('warning', `Tối đa ${MAX_NOTIFICATION_SCHEDULES} lịch thông báo mỗi nhóm.`);
+      return;
+    }
+    setEditingId(null);
+    setOfferSearchText('');
+    const detectedMode =
+      item.kind === 'cutoff_nudge'
+        ? 'cutoff'
+        : item.kind === 'daily_summary'
+          ? 'summary'
+          : item.offerMatch
+            ? 'offer'
+            : 'custom';
+    const origHour = Number(splitTimeHHMM(item.time).hour);
+    const suggestedTime =
+      Number.isInteger(origHour) && origHour >= MORNING_PREV_DAY_FALLBACK_END_HOUR
+        ? '10:00'
+        : '22:00';
+    setPresetMode(detectedMode);
+    setShowMessageEditor(detectedMode === 'custom');
+    setShowVars(false);
+    setShowNameInput(false);
+    setDraft({
+      ...item,
+      id: createScheduleId(),
+      name: '',
+      time: suggestedTime,
+      offerMatch: item.offerMatch || '',
+      weekdays: Array.isArray(item.weekdays) ? [...item.weekdays] : [],
+      date: item.date || todayStr,
+      enabled: true,
     });
     setModalOpen(true);
   };
@@ -978,6 +1072,14 @@ export default function NotificationsView({
                     </Button>
                     <Button
                       size="small"
+                      icon={<Copy className="w-3.5 h-3.5" />}
+                      title="Nhân bản lịch (ví dụ tạo thêm khung giờ 10:00 sáng hôm sau)"
+                      aria-label={`Nhân bản lịch ${item.name}`}
+                      disabled={schedules.length >= MAX_NOTIFICATION_SCHEDULES}
+                      onClick={() => handleDuplicateSchedule(item)}
+                    />
+                    <Button
+                      size="small"
                       icon={<Pencil className="w-3.5 h-3.5" />}
                       aria-label={`Sửa lịch ${item.name}`}
                       onClick={() => handleOpenEdit(item)}
@@ -1387,7 +1489,10 @@ export default function NotificationsView({
               {draftOfferPreview.hasFilter ? (
                 draftOfferPreview.hasMatch ? (
                   <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                    Hôm nay có: {draftOfferPreview.totalCap} cap ·{' '}
+                    {draftOfferPreview.usedPreviousDay
+                      ? `Hôm qua (${formatIsoToDdMmYyyy(draftOfferPreview.fromDateStr).slice(0, 5)}) có`
+                      : 'Hôm nay có'}
+                    : {draftOfferPreview.totalCap} cap ·{' '}
                     {draftOfferPreview.assignedMembers
                       .slice(0, 5)
                       .map((e) => `${e.member?.name || 'TV'} (${e.qty})`)
@@ -1398,7 +1503,9 @@ export default function NotificationsView({
                   </span>
                 ) : (
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Hôm nay chưa thấy offer này trong bảng cap — bot sẽ tự chờ ngày có.
+                    {isDraftMorningSlot
+                      ? 'Hôm nay và hôm qua chưa thấy offer này — bot sẽ tự chờ.'
+                      : 'Hôm nay chưa thấy offer này trong bảng cap — bot sẽ tự chờ ngày có.'}
                   </span>
                 )
               ) : (
@@ -1469,7 +1576,9 @@ export default function NotificationsView({
 
               {presetMode === 'offer' ? (
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Tự kiểm tra vào giờ này mỗi ngày — có offer mới nhắc.
+                  {isDraftMorningSlot
+                    ? 'Khung giờ sáng (00:00–14:59): nếu hôm nay chưa có offer này, bot tự kiểm tra bảng cap hôm qua.'
+                    : 'Offer mở qua đêm (vd: 18h→12h hôm sau)? Bấm nút Nhân bản trên lịch để tạo thêm khung 10:00 — bot sẽ tự lấy bảng hôm qua.'}
                 </span>
               ) : (
                 <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">

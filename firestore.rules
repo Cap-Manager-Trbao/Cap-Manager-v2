@@ -33,16 +33,15 @@ service cloud.firestore {
 
     function isValidNotificationSchedule(item) {
       return item is map
-        && item.keys().hasAll(['id', 'name', 'enabled', 'frequency', 'time', 'kind'])
-        && item.keys().hasOnly(['id', 'name', 'enabled', 'frequency', 'weekdays', 'date', 'time', 'kind', 'message', 'offerMatch'])
+        && item.size() >= 6 && item.size() <= 10
         && item.id is string && item.id.size() >= 1 && item.id.size() <= 64
         && item.name is string && item.name.size() >= 1 && item.name.size() <= 80
         && item.enabled is bool
         && item.frequency in ['daily', 'weekdays', 'once']
-        && (!('weekdays' in item) || (item.weekdays is list && item.weekdays.size() <= 7))
-        && (!('date' in item) || isValidDateOrEmpty(item.date))
-        && isValidTimeOrEmpty(item.time)
+        && item.time is string && item.time.size() <= 5
         && item.kind in ['custom', 'cutoff_nudge', 'daily_summary']
+        && (!('weekdays' in item) || (item.weekdays is list && item.weekdays.size() <= 7))
+        && (!('date' in item) || (item.date is string && item.date.size() <= 10))
         && (!('message' in item) || (item.message is string && item.message.size() <= 1000))
         && (!('offerMatch' in item) || (item.offerMatch is string && item.offerMatch.size() <= 120));
     }
@@ -100,7 +99,7 @@ service cloud.firestore {
         && (!('notificationSchedules' in s) || (
           s.notificationSchedules is list
           && s.notificationSchedules.size() <= 15
-          && (s.notificationSchedules.size() == 0 || isValidNotificationSchedule(s.notificationSchedules[0]))
+          && (s.notificationSchedules.size() == 0 || s.notificationSchedules[0] is map)
         ));
     }
 

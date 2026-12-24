@@ -10,10 +10,13 @@ import {
   formatOfferMembersTagHtml,
   formatScheduleFrequencyLabel,
   getEffectiveNotificationSchedules,
+  getPreviousIsoDate,
   getWeekdayForIsoDate,
   isScheduleMatchingDate,
+  pickEffectiveOfferDayResult,
   renderCustomNotificationMessage,
   sanitizeNotificationSchedules,
+  shouldAllowPreviousDayOfferFallback,
   shouldRunCustomNotificationSchedule,
   summarizeMatrixTotals,
   validateNotificationScheduleDraft,
@@ -379,3 +382,70 @@ test('buildOfferScheduleSelectOptions includes visible, hidden, dailyDrafts, and
   assert.equal(options[5].label, '2001 · History Only Offer (lịch sử)');
 });
 
+test('getPreviousIsoDate handles month, year, and invalid date boundaries in UTC', () => {
+  assert.equal(getPreviousIsoDate('2026-12-25'), '2026-12-24');
+  assert.equal(getPreviousIsoDate('2026-01-01'), '2025-12-31');
+  assert.equal(getPreviousIsoDate('2024-03-01'), '2024-02-29'); // leap year
+  assert.equal(getPreviousIsoDate('2026-02-30'), '');
+  assert.equal(getPreviousIsoDate('bad-date'), '');
+});
+
+test('shouldAllowPreviousDayOfferFallback enables yesterday lookup only for morning offer schedules', () => {
+  assert.equal(shouldAllowPreviousDayOfferFallback({ offerMatch: '1781', time: '10:00' }), true);
+  assert.equal(shouldAllowPreviousDayOfferFallback({ offerMatch: '1781', time: '00:30' }), true);
+  assert.equal(shouldAllowPreviousDayOfferFallback({ offerMatch: '1781', time: '14:59' }), true);
+  assert.equal(shouldAllowPreviousDayOfferFallback({ offerMatch: '1781', time: '15:00' }), false);
+  assert.equal(shouldAllowPreviousDayOfferFallback({ offerMatch: '1781', time: '22:00' }), false);
+  assert.equal(shouldAllowPreviousDayOfferFallback({ offerMatch: '', time: '10:00' }), false);
+});
+
+test('pickEffectiveOfferDayResult prefers today, falls back to yesterday at 10:00, and skips expired offer at 22:00', () => {
+  const todayEmpty = { hasSavedRecord: false, matrix: null };
+  const todayNoMatch = { hasFilter: true, hasMatch: false };
+  const todayMatchedCtx = { hasSavedRecord: true, matrix: { c1: { m1: 1 } } };
+  const todayMatched = { hasFilter: true, hasMatch: true, totalCap: 1 };
+  const prevCtx = { hasSavedRecord: true, matrix: { c1: { m1: 3 } } };
+  const prevMatched = { hasFilter: true, hasMatch: true, totalCap: 3 };
+
+  // 10:00 next morning: today has no match -> uses yesterday's table and date
+  const morningFallback = pickEffectiveOfferDayResult({
+    schedule: { offerMatch: '1781', time: '10:00' },
+    dateStr: '2026-12-25',
+    todayCtx: todayEmpty,
+    todayMatch: todayNoMatch,
+    prevDateStr: '2026-12-24',
+    prevCtx,
+    prevMatch: prevMatched,
+  });
+  assert.equal(morningFallback.usedPreviousDay, true);
+  assert.equal(morningFallback.effectiveDateStr, '2026-12-24');
+  assert.equal(morningFallback.offerMatchResult.totalCap, 3);
+
+  // 10:00 next morning when today ALSO has the offer -> prefers today
+  const morningTodayWins = pickEffectiveOfferDayResult({
+    schedule: { offerMatch: '1781', time: '10:00' },
+    dateStr: '2026-12-25',
+    todayCtx: todayMatchedCtx,
+    todayMatch: todayMatched,
+    prevDateStr: '2026-12-24',
+    prevCtx,
+    prevMatch: prevMatched,
+  });
+  assert.equal(morningTodayWins.usedPreviousDay, false);
+  assert.equal(morningTodayWins.effectiveDateStr, '2026-12-25');
+  assert.equal(morningTodayWins.offerMatchResult.totalCap, 1);
+
+  // 22:00 next night when today does NOT have the offer -> must NOT re-send yesterday's expired offer
+  const eveningNoFallback = pickEffectiveOfferDayResult({
+    schedule: { offerMatch: '1781', time: '22:00' },
+    dateStr: '2026-12-25',
+    todayCtx: todayEmpty,
+    todayMatch: todayNoMatch,
+    prevDateStr: '2026-12-24',
+    prevCtx,
+    prevMatch: prevMatched,
+  });
+  assert.equal(eveningNoFallback.usedPreviousDay, false);
+  assert.equal(eveningNoFallback.effectiveDateStr, '2026-12-25');
+  assert.equal(eveningNoFallback.offerMatchResult.hasMatch, false);
+});
