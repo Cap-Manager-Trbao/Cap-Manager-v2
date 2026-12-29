@@ -265,9 +265,6 @@ function LayoutShell({
           <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 leading-tight">
             Cap Manager
           </span>
-          <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap leading-tight mt-0.5">
-            Design by Trung Bảo
-          </span>
         </div>
         {renderSidebarContent(false)}
       </aside>
@@ -283,10 +280,7 @@ function LayoutShell({
           header: { backgroundColor: '#0B1528', borderBottom: '1px solid #1E293B', color: '#FFFFFF' },
         }}
         title={
-          <div className="flex flex-col leading-tight">
-            <span className="text-white font-bold">Cap Manager</span>
-            <span className="text-[11px] font-normal text-slate-400">Design by Trung Bảo</span>
-          </div>
+          <span className="text-white font-bold">Cap Manager</span>
         }
         closeIcon={<span className="text-slate-300 text-base">✕</span>}
       >
@@ -370,9 +364,6 @@ function LayoutShell({
         <main className="flex-1 min-w-0 p-3 sm:p-6 pb-20 lg:pb-6 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
-        <footer className="lg:hidden px-4 sm:px-6 pt-3 pb-20 border-t border-slate-200/80 dark:border-slate-800 text-center text-xs text-slate-400 dark:text-slate-500">
-          Design by <span className="font-medium text-slate-600 dark:text-slate-300">Trung Bảo</span>
-        </footer>
       </div>
 
       {/* Fixed Mobile Bottom Tab Bar (< lg) */}
